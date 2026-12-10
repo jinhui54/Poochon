@@ -1,0 +1,74 @@
+{
+  "mission_id": "POOCHON-PREVIEW-01",
+  "route": "production_delivery",
+  "owner": "fixture-author",
+  "assurer": "fixture-review-role",
+  "outcome": "Route both eligible open review requests without altering closed or unrelated requests.",
+  "target": "Local synthetic preview only",
+  "scope": "One isolated support-routing fixture and its local readback.",
+  "non_goals": "Customer, production, network, and model execution.",
+  "authority_ref": "Synthetic example scope only",
+  "baseline_ref": "Baseline policy of the preview",
+  "spec_ref": "SUPPORT-ROUTE-01 synthetic evidence contract",
+  "applicability_scope": "FIXTURE only",
+  "harness_version": "2.0",
+  "scope_revision": "preview-v1",
+  "ui_impact": "NO_UI",
+  "skill_pin_ref": "Reviewed Poochon commit and tree",
+  "claim_ref": "Preview requirement",
+  "dependency_preflight_ref": "Local Python and Git",
+  "g1_independence": "REQUIRED",
+  "first_slice_due": "2026-01-01T09:00:00Z",
+  "candidate_freeze": "2026-01-01T10:00:00Z",
+  "latest_safe_release": "2026-01-01T11:00:00Z",
+  "deadline": "2026-01-01T12:00:00Z",
+  "requirements": [
+    {
+      "id": "SUPPORT-ROUTE-01",
+      "clause": "Support policy fixture",
+      "requirement": "Route both open review request types to the manual queue.",
+      "negative_case": "Missing an open review request, changing a closed request or creating a duplicate queue item fails.",
+      "priority": "P0",
+      "applicable_gates": [
+        "G1"
+      ],
+      "hard_gate": true,
+      "role": "synthetic routing operator",
+      "data_shape": "Four synthetic support requests",
+      "preconditions": [
+        {
+          "id": "isolated-workspace",
+          "description": "Use a clean reviewed checkout and a fresh output directory."
+        }
+      ],
+      "entry": "examples/preview/run_demo.py",
+      "environment_mode": "FIXTURE",
+      "author": "fixture-author",
+      "independent_assurer": "fixture-review-role",
+      "steps": [
+        {
+          "action": "Apply routing policy and read back saved state.",
+          "expected": "Both open review types are routed, closed and unrelated requests are preserved, repeat adds no queue item."
+        }
+      ],
+      "invariants": [
+        "Only synthetic local state may change",
+        "A recorded result cannot replace a real readback"
+      ],
+      "allowed_evidence": [
+        {
+          "gate": "G1",
+          "level": "LOCAL",
+          "mode": "FIXTURE"
+        }
+      ]
+    }
+  ],
+  "gates": {
+    "G0": {
+      "verdict": "PASS",
+      "evidence_ref": "Example contract only"
+    }
+  },
+  "contract_sha256": "03887f6f0ab035487b1d64fac562ecf8da799ca1c0b1e7b6e4b5eaa5235ba69a"
+}

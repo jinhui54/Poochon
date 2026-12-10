@@ -1,0 +1,146 @@
+{
+  "mission_id": "",
+  "route": "production_delivery",
+  "owner": "",
+  "assurer": "",
+  "outcome": "",
+  "target": "",
+  "scope": "",
+  "non_goals": "",
+  "authority_ref": "",
+  "baseline_ref": "",
+  "spec_ref": "",
+  "contract_sha256": "",
+  "deadline": "",
+  "first_slice_due": "",
+  "candidate_freeze": "",
+  "latest_safe_release": "",
+  "requirements": [
+    {
+      "id": "",
+      "clause": "",
+      "requirement": "",
+      "negative_case": "",
+      "priority": "",
+      "applicable_gates": [],
+      "hard_gate": null,
+      "role": "",
+      "data_shape": "",
+      "preconditions": [
+        {
+          "id": "",
+          "description": ""
+        }
+      ],
+      "entry": "",
+      "environment_mode": "",
+      "steps": [
+        {
+          "action": "",
+          "expected": ""
+        }
+      ],
+      "invariants": [],
+      "allowed_evidence": [
+        {
+          "gate": "",
+          "level": "",
+          "mode": ""
+        }
+      ],
+      "independent_assurer": "",
+      "author": ""
+    }
+  ],
+  "gates": {
+    "G0": {
+      "verdict": "NOT_VERIFIED",
+      "evidence_ref": ""
+    },
+    "G1": {
+      "verdict": "NOT_VERIFIED",
+      "evidence_ref": "",
+      "slice_ref": "",
+      "developer_check_ref": "",
+      "independent_review_by": "",
+      "independent_review_verdict": "NOT_VERIFIED",
+      "independent_reviewed_slice_ref": "",
+      "independent_review_ref": ""
+    },
+    "G2": {
+      "verdict": "NOT_VERIFIED",
+      "evidence_ref": "",
+      "ui_acceptance": {
+        "functional": {
+          "verdict": "NOT_VERIFIED",
+          "evidence_ref": "",
+          "target_ref": ""
+        },
+        "experience": {
+          "verdict": "NOT_VERIFIED",
+          "evidence_ref": "",
+          "target_ref": ""
+        }
+      }
+    },
+    "G3": {
+      "verdict": "NOT_VERIFIED",
+      "evidence_ref": "",
+      "ui_acceptance": {
+        "functional": {
+          "verdict": "NOT_VERIFIED",
+          "evidence_ref": "",
+          "target_ref": ""
+        },
+        "experience": {
+          "verdict": "NOT_VERIFIED",
+          "evidence_ref": "",
+          "target_ref": ""
+        }
+      }
+    },
+    "G4": {
+      "verdict": "NOT_VERIFIED",
+      "evidence_ref": ""
+    }
+  },
+  "release": {
+    "base_sha": "",
+    "final_sha": "",
+    "final_tree": "",
+    "candidate_context_digest": "",
+    "integration_evidence_ref": "",
+    "combined_self_test_ref": "",
+    "ci_sha": "",
+    "ci_result": "NOT_VERIFIED",
+    "ci_ref": "",
+    "rollback_ref": "",
+    "candidate_review_by": "",
+    "candidate_review_ref": "",
+    "candidate_review_verdict": "NOT_VERIFIED",
+    "candidate_reviewed_sha": "",
+    "candidate_reviewed_tree": "",
+    "candidate_reviewed_context_digest": "",
+    "merge_artifact_ref": "",
+    "deployment_mapping_ref": "",
+    "production_readback_ref": "",
+    "production_review_by": "",
+    "production_review_ref": ""
+  },
+  "status": "NOT_VERIFIED",
+  "applicability_scope": "",
+  "harness_version": "2.0",
+  "skill_pin_ref": "",
+  "claim_ref": "",
+  "dependency_preflight_ref": "",
+  "g1_independence": "",
+  "g1_tailoring_reason": "",
+  "ui_impact": "",
+  "scope_revision": "",
+  "bac_results": {
+    "G1": {},
+    "G2": {},
+    "G3": {},
+    "G4": {}
+  }
+}
