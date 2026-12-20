@@ -4,7 +4,7 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 ## One download
 
-Save the [Codex kit](https://poochon.lynxworks.ai/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `3d478581f00ec5d6c48daf330ef3dff4b64ac56a9fa1d421bc96949e5fee9fdf`. The kit pins the client snapshot `851a2238843c3a049256eb2c935eb7efd4cdfa0c`. The installer checks the inner archive before using it.
+Save the [Codex kit](https://poochon.lynxworks.ai/preview-3.1/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `bd8e8f2c77d0bab6eeb567a2721d195a75f43933ed55ac0c7a768eebd4c4c6a6`. The kit pins the client snapshot `19c59e56c64539592e1f9d8ba4d407945be4a3c7`. The installer checks the inner archive before using it.
 
 From your project root, run
 
@@ -14,7 +14,7 @@ python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .
 
 To uninstall this version, use the same command with `--remove`. User edits are protected. Existing evidence is retained.
 
-If you tried a previous preview, remove that exact Skill using its matching kit before installing this one. Keep old reports for reference. Start a fresh comparison before relying on a result.
+If you installed an earlier preview, remove its matching Skill with that kit before installing this one. The installer preserves local Mission files and reports. Reopen the original Mission before requesting another design. [Download the unchanged Preview 3 kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3/poochon-kit.zip).
 
 ## Free access and feedback
 
@@ -30,7 +30,7 @@ For opted-in project commands with `--share-usage`, the client sends Poochon a r
 
 ## If you have the separate files
 
-The [installer](https://poochon.lynxworks.ai/poochon-install.py) and [client archive](https://poochon.lynxworks.ai/poochon-preview.zip) are also available separately. Save the matching pair together, keeping both filenames unchanged. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
+The [installer](https://poochon.lynxworks.ai/preview-3.1/poochon-install.py) and [client archive](https://poochon.lynxworks.ai/preview-3.1/poochon-preview.zip) are also available separately. Save the matching pair together, keeping both filenames unchanged. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
 
 Open a terminal at the root of the Git project you want to check. Replace `/path/to/` with the folder holding both files. Quote the full script path if it contains spaces.
 

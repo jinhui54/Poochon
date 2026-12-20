@@ -1,5 +1,9 @@
 # Changelog
 
+## R2.3 Preview 3.1
+
+Use the Codex managed loopback proxy for Remote QI. Retain HTTPS verification, local Mission state and the original Preview 3 download.
+
 ## Free Open Alpha
 
 - Present install-first access without signup, invitation, user quota or Poochon API key. Local checks and authorized remote professional design are available, with service safety and global budget controls.

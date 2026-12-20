@@ -23,6 +23,9 @@ site/metrics.js
 site/poochon-install.py
 site/poochon-kit.zip
 site/poochon-preview.zip
+site/preview-3.1/poochon-install.py
+site/preview-3.1/poochon-kit.zip
+site/preview-3.1/poochon-preview.zip
 site/rebate-evidence.html
 site/rebate.html
 site/robots.txt
