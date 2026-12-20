@@ -178,8 +178,28 @@ def render_project(task):
     if verdict == "PASS" and (not checks or any(check["status"] != "PASS" for check in checks)):
         raise ValueError("通过结论缺少逐项通过证据")
 
+    mission = task.get("missionVerdict")
+    if mission is not None:
+        expected_mission = "PARTIAL" if checks and all(
+            check["status"] == "PASS" for check in checks) else "FAIL"
+        if mission != expected_mission:
+            raise ValueError("项目整体结论与逐项证据不符")
     label, tone = statuses[verdict]
-    overview = (f'<section class="summary"><h2 class="{tone}">{label} · {text(task["title"])}</h2>'
+    mission_head = ""
+    if mission is not None:
+        mission_label, mission_tone = statuses[mission]
+        covered = "；".join(check["name"] for check in checks if check["status"] == "PASS") or "本次无通过项"
+        mission_head = (f'<h2 class="{mission_tone}">Mission整体裁决：{mission_label}</h2>'
+                        + facts(("已覆盖的本次检查", text(covered)),
+                                ("重要业务风险", text(task["impact"])),
+                                ("未知及未验证范围", text(task["gaps"])),
+                                ("发布建议", "本报告不足以建议发布。"),
+                                ("建议动作", text(task["next"])))
+                        + '<p>逐项通过仅适用于下列已选断言；业务义务覆盖尚未证明完整。</p>')
+    overview = (f'<section class="summary">{mission_head}<h2 class="{tone}">本次逐项结果：{label} · {text(task["title"])}</h2>'
+                if mission is not None else
+                f'<section class="summary"><h2 class="{tone}">{label} · {text(task["title"])}</h2>')
+    overview = (overview
                 + facts(("承诺交付", text(task["promise"])),
                         ("用户遇到的问题", text(task["problem"])),
                         ("业务影响", text(task["impact"])),

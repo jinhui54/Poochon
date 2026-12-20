@@ -73,10 +73,10 @@ def remote(token, packet=None):
         r=c.getresponse()
         if r.status!=200 and packet is not None:
             detail=dict(http=r.status,stage='UNKNOWN')
-            if r.status==409 and r.headers.get_content_type()=='application/json':
+            if r.status in (409,429,503) and r.headers.get_content_type()=='application/json':
                 failure=json.loads(r.read(4096),object_pairs_hook=unique)
                 if failure.get('error')=='NOT_VERIFIED' and failure.get('stage') in (
-                        'INPUT_COUNT','INFERENCE','RESPONSE','OUTPUT','PROPOSAL_REJECTED'):
+                        'INPUT_COUNT','INFERENCE','RESPONSE','OUTPUT','PROPOSAL_REJECTED','REMOTE_QI_FAILED','BUDGET_GUARD_TRIGGERED','REMOTE_QI_TIMEOUT','RECOVERY_FAILED','ABUSE_DETECTED'):
                     detail['stage']=failure['stage']
                     code=failure.get('providerHttpStatus')
                     if type(code) is int and 400<=code<=599:
@@ -432,6 +432,11 @@ def project_entry(args):
     require(not args.local_review or args.assign)
     if args.brief:
         args.design=True
+    require(bool(args.allow_remote)==bool(args.design or args.recover))
+    if args.design or args.recover:
+        require(not os.getenv('POOCHON_OFFLINE'))
+    if args.begin:
+        installation()
     actor=session
     require(bool(args.request)==bool(args.freeze or args.verify))
     if args.request:
@@ -448,23 +453,15 @@ def project_entry(args):
     store=Path.home()/'.poochon'/'requests'/project/digest(session)
     require(store.resolve()==store and not store.is_relative_to(root))
     def directory(d):
-        if args.begin or args.activate or args.scope:
+        if args.begin or args.scope:
             d.mkdir(mode=0o700,exist_ok=True)
         require(d.is_dir() and not d.is_symlink() and d.stat().st_uid==os.getuid() and not d.stat().st_mode&0o077)
     for d in (store.parents[2],store.parents[1],store.parent,store):
         directory(d)
-    seat=store.parent/'invitation'
     if args.scope:
         require(not args.request and not args.attachment and not args.mission)
-        if not seat.exists():
-            return dict(status='LOCAL_ONLY',remote='NOT_CALLED')
-        d=decode(read(seat),65536,versions=(3,))
-        require(d['scope']['reference']==project and digest(d['words'])==d['scope']['schema'])
-        return dict(status='ENROLLED' if d['scope']['expires']>time.time() else 'EXPIRED',
-                    vocabulary=d['words'],remote='NOT_CALLED')
-    if args.activate:
-        require(not args.request and not args.attachment and not args.candidate_worktree)
-        return enroll(args.activate,seat,project,root)
+        return dict(status='FREE_ALPHA',remote='NOT_CALLED',context='AUTHORIZED_BRIEF_ONLY')
+    require(not args.recover or args.mission)
     def evidence(p):
         require(p.is_absolute() and p.resolve(strict=True)==p)
         return sha256(read(p,16*1024*1024)).hexdigest()
@@ -519,7 +516,7 @@ def project_entry(args):
                     request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
                     dispatch='NOT_SENT',remote='NOT_CALLED',workingCopy='NOT_VERIFIED',verdict='NOT_VERIFIED')
         pinfile=folder/'review-pin'
-        if args.design or args.request or args.assign or (folder/'dispatch.json').exists() or (folder/'local-assignment').exists():
+        if args.design or args.recover or args.request or args.assign or (folder/'dispatch.json').exists() or (folder/'local-assignment').exists():
             if args.local_review:
                 require(not gaps and not (folder/'dispatch.json').exists() and not pinfile.exists()
                         and not (folder/'design.json').exists() and args.assign!=session
@@ -530,14 +527,11 @@ def project_entry(args):
                 require(decode(read(record),4096)['reviewer']==args.assign)
             if not (folder/'local-assignment').exists():
                 require((folder/'dispatch.json').exists() or args.design)
-            reviewed=project_checks(folder,seat,doc,revision,result,args,actor,current)
+            reviewed=project_checks(folder,doc,revision,result,args,actor,current)
             if args.candidate_worktree and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON'):
                 save(locator,str(work).encode())
             return reviewed
         result.update(next='Start a separate host reviewer and assign it with --local-review. No signup required.')
-        if seat.exists():
-            require(not args.review)
-            return result
         if args.review:
             require(not gaps and re.fullmatch('[a-f0-9]{64}',args.review_sha256))
             pin=args.review_sha256
@@ -617,27 +611,65 @@ def revision_at(root, path, ancestor=None, source=None):
     return rev
 
 
-def enroll(path, seat, project, root):
-    require(path.is_absolute() and path.resolve(strict=True)==path and not path.is_relative_to(root)
-            and path.stat().st_uid==os.getuid() and not path.stat().st_mode & 0o077)
-    invite=decode(read(path),65536,versions=(3,))
-    require(set(invite)=={'v','words','ticket'})
-    words=invite['words']
-    require(isinstance(words,list) and 1<=len(words)<=1800 and words==sorted(set(words))
-            and all(re.fullmatch('[a-z]{1,23}',w) for w in words))
-    scope=remote(invite['ticket'])
-    require(scope['v']==3 and scope['reference']==project and scope['schema']==digest(words)
-            and scope['tasks'] and scope['expires']>time.time())
-    revision_at(root,root,scope['baseline'])
-    save(seat,wire(dict(invite,scope=scope)))
-    return dict(status='PROJECT_ACTIVATED',expires=scope['expires'],version=scope['version'],
-                verdict='NOT_VERIFIED')
+def installation():
+    """Random install, never a Git identity. Keep renewal material outside every checkout."""
+    home=Path.home()/'.poochon'
+    require(home.resolve()==home and not home.is_relative_to(Path.cwd().resolve()))
+    home.mkdir(mode=0o700,exist_ok=True)
+    require(home.stat().st_uid==os.getuid() and not home.stat().st_mode&0o077)
+    path=home/'anonymous-v1'
+    with os.fdopen(os.open(home/'anonymous.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+b') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if not path.exists():
+            save(path,wire(dict(v=1,install=os.urandom(16).hex(),renew=os.urandom(32).hex())))
+        require(not path.is_symlink() and path.stat().st_uid==os.getuid() and
+                path.stat().st_nlink==1 and not path.stat().st_mode&0o077)
+        data=decode(read(path,512),512)
+        require(set(data)=={'v','install','renew'} and re.fullmatch('[0-9a-f]{32}',data['install'])
+                and re.fullmatch('[0-9a-f]{64}',data['renew']))
+        return data
 
 
-def project_packet(doc, consent, brief, version):
-    """Use only an enrolled, locally approved vocabulary. Never send source or user messages."""
-    scope=consent['scope']
-    require(scope['v']==3 and scope['reference']==doc['project'] and digest(consent['words'])==scope['schema'])
+def connect(path, key, data=None, timeout=15):
+    require(not os.getenv('POOCHON_OFFLINE'))
+    c=http.client.HTTPSConnection(HOST,timeout=timeout)
+    try:
+        c.request('GET' if data is None else 'POST',path,body=None if data is None else wire(data),
+                  headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
+        r=c.getresponse()
+        if r.status==204 and path=='/v1/usage':
+            return None
+        require(r.headers.get_content_type()=='application/json')
+        result=decode(r.read(65537),65536,versions=(1,3)) if r.status==200 else None
+        require(result is not None)
+        return result
+    finally:
+        c.close()
+
+
+def activate_anonymous(*, refresh=False, telemetry=False):
+    data=installation()
+    path=Path.home()/'.poochon'/'anonymous-session'
+    def valid(a):
+        return (set(a)=={'v','install','expires','version','token'} and a['install']==data['install']
+                and type(a['expires']) is int and a['expires']>time.time()+30
+                and re.fullmatch('[0-9a-f]{40}',a['version'])
+                and re.fullmatch('[a-zA-Z0-9_-]{100,1024}={0,2}',a['token']))
+    if not refresh and path.is_file() and not path.is_symlink() and not path.stat().st_mode&0o077:
+        try:
+            a=decode(read(path,2048),2048)
+            if valid(a):
+                return a
+        except (OSError,KeyError,TypeError,ValueError):
+            pass
+    a=connect('/v1/identity',data['renew'],dict(install=data['install']),1.5 if telemetry else 65)
+    require(valid(a))
+    save(path,wire(a))
+    return a
+
+
+def project_packet(doc, user, brief, version):
+    """The coding host sends only the specifically authorized abstract brief."""
     require(set(brief)=={'action','expected','mechanism','observables'})
     for k in ('action','expected','mechanism'):
         require(re.fullmatch(r"[a-z ,.'?-]{8,500}",brief[k]) and
@@ -646,14 +678,12 @@ def project_packet(doc, consent, brief, version):
     require(isinstance(fields,list) and 1<=len(fields)<=12 and len(set(fields))==len(fields))
     for name in fields:
         require(2<=len(name)<=64 and re.fullmatch('[a-z]+(?:_[a-z]+)*',name))
-    for value in [brief['action'],brief['expected'],brief['mechanism'],*fields]:
-        require(set(re.findall('[a-z]+',value)) <= set(consent['words']))
-    m=digest([scope['user'],scope['project'],doc['mission'],doc['contractDigest']])
+    m=digest([user,"open",doc['mission']])
     c=digest(brief)
-    # The service never sees a real commit id, path, thread or repository.
+    # No Git identifier, original request, path, or attachment leaves the machine.
     token=digest([m,version])[:40]
     return dict(v=3,brief=brief,mission=m,candidate=token,contractDigest=c,
-                requestId=digest([scope['user'],scope['project'],scope['reference'],m,token,c]))
+                requestId=digest([user,'open',digest(user),m,token,c]))
 
 
 def check_design(reply, packet, version):
@@ -681,7 +711,7 @@ def check_design(reply, packet, version):
     return plan
 
 
-def get_plan(folder, seat, request, revision, result, args, current):
+def get_plan(folder, request, revision, result, args, current):
     record=folder/'design.json'
     claim=folder/'dispatch.json'
     if args.design:
@@ -691,37 +721,54 @@ def get_plan(folder, seat, request, revision, result, args, current):
         require(len(wire(data))<=4096 and not result['attachmentGaps'])
     if not claim.exists():
         require(args.design and not record.exists() and current(request['candidate'])==revision)
-        consent=decode(read(seat),65536,versions=(3,))
-        scope=consent['scope']
-        require(current(scope['baseline'])==revision)
-        packet=project_packet(request,consent,data,revision)
-        require(scope['expires']>time.time() and remote(consent['ticket'])==scope and current()==revision)
-        # A lost reply must never silently spend a second allowance.
-        event=dict(v=1,packet=packet,version=scope['version'],target=revision,request=result['requestSha256'])
+        user=installation()['install']
+        packet=project_packet(request,user,data,revision)
+        try:
+            identity=activate_anonymous(refresh=True)
+        except Exception:
+            result.update(status='REMOTE_UNAVAILABLE',remote='UNAVAILABLE',dispatch='NOT_SENT',
+                next='Remote identity could not be confirmed. No model request sent. Continue this check when available or explicitly select a separate local review.')
+            return None
+        require(current()==revision and identity['install']==user)
+        event=dict(v=1,packet=packet,version=identity['version'],target=revision,
+                   request=result['requestSha256'],anonymous=True)
         save(claim,wire(event))
         try:
-            reply=remote(consent['ticket'],packet)
+            reply=remote(identity['token'],packet)
             require(type(reply) is Delivered)
             check_design(reply,packet,event['version'])
         except Exception as exc:
             detail=exc.args[0] if isinstance(exc,RejectedDesign) else dict(stage='NO_VERIFIED_RESPONSE')
             save(folder/'unverified.json',wire(dict(v=1,dispatch=digest(event),detail=detail)))
-            raise
-        save(record,wire(dict(v=1,dispatch=digest(event),reply=reply)))
-        save(folder/'design-pin',digest(reply).encode('ascii'))
+        else:
+            save(record,wire(dict(v=1,dispatch=digest(event),reply=reply)))
+            save(folder/'design-pin',digest(reply).encode('ascii'))
     event=decode(read(claim),65536)
     require(event['request']==result['requestSha256'])
     packet=event['packet']
     if args.design:
         require(data==packet['brief'])
+    if event.get('anonymous'):
+        result['requestId']=packet['requestId']
+    if args.recover and not (folder/'design-pin').exists():
+        require(event.get('anonymous') is True and current()==event['target'] and not result['attachmentGaps'])
+        identity=activate_anonymous(refresh=True)
+        require(project_packet(request,identity['install'],packet['brief'],revision)==packet)
+        # Read the persisted decision only. This path cannot issue a new design.
+        reply=connect('/v1/requests/'+packet['requestId'],identity['token'])
+        check_design(reply,packet,event['version'])
+        save(record,wire(dict(v=1,dispatch=digest(event),reply=reply)))
+        save(folder/'design-pin',digest(reply).encode('ascii'))
     if not (folder/'design-pin').exists():
         result.update(status='RESPONSE_UNKNOWN',dispatch='CLAIMED',remote='UNKNOWN',
-                      next='Preserve the claim. Do not submit again.')
+                      next='Preserve the original. Use read-only recovery for a lost anonymous response. Never resend.')
         failure=folder/'unverified.json'
         if failure.exists():
             saved=decode(read(failure),8192)
             require(saved['dispatch']==digest(event))
             result.update(problem=saved['detail'])
+            if saved['detail'].get('stage')=='BUDGET_GUARD_TRIGGERED':
+                result.update(status='BUDGET_GUARD_TRIGGERED',next='The shared service budget cannot cover a new reservation. No design was dispatched. Do not resubmit automatically.')
         return None
     receipt=decode(read(record,131072),131072)
     reply=receipt['reply']
@@ -795,12 +842,12 @@ def native_evidence(run,anchor,raw,observed,now):
     return replay
 
 
-def project_checks(folder, seat, doc, revision, result, args, actor, current):
+def project_checks(folder, doc, revision, result, args, actor, current):
     from display import render_project
     require(not args.review)
     local=(folder/'local-assignment').exists()
     if local:
-        require(not args.design and not (folder/'dispatch.json').exists())
+        require(not args.design and not args.recover and not (folder/'dispatch.json').exists())
         assignment=decode(read(folder/'local-assignment'),4096)
         owner=assignment['reviewer']
         require(assignment['request']==result['requestSha256'] and owner!=doc['thread']
@@ -830,7 +877,7 @@ def project_checks(folder, seat, doc, revision, result, args, actor, current):
         result.update(designDigest=digest(plan),assignment=plan)
         payload=assignment,reply,plan
     else:
-        payload=get_plan(folder,seat,doc,revision,result,args,current)
+        payload=get_plan(folder,doc,revision,result,args,current)
     if payload is None:
         return result
     event,reply,plan=payload
@@ -927,9 +974,14 @@ def project_checks(folder, seat, doc, revision, result, args, actor, current):
     measured=decode(payload,65536)
     rows=compare_project(plan,anchor,measured)
     decision='PASS' if all(row['status']=='PASS' for row in rows) else 'FAIL'
+    mission_verdict='FAIL' if decision=='FAIL' else 'PARTIAL'
     if args.verify:
-        last.update(proof=proof,decision=decision,pin=digest([anchor,proof,decision]))
+        last.update(proof=proof,decision=decision,missionVerdict=mission_verdict,
+                    pin=digest([anchor,proof,decision]))
     require(last['decision']==decision and last['pin']==digest([anchor,proof,decision]))
+    legacy='missionVerdict' not in last
+    if not legacy:
+        require(last['missionVerdict']==mission_verdict)
     age=(datetime.now(timezone.utc)-datetime.fromisoformat(proof['checkedAt'])).total_seconds()
     if not 0<=age<=86400:
         result.update(status='REVIEW_OUTDATED',next='Review the evidence again. No current verdict.')
@@ -955,20 +1007,30 @@ def project_checks(folder, seat, doc, revision, result, args, actor, current):
     for kind in ('control','variant'):
         events.append(('对照原件与复核' if kind=='control' else '变体原件与复核',' / '.join(run['extracts'][kind])))
     events.extend((x['commit'],x['decision']) for x in result['previous'])
-    report=render_project(dict(title='本次项目检查',promise=doc['original'] if local else packet_goal(event),verdict=decision,
+    report_fields=dict(title='本次项目检查',promise=doc['original'] if local else packet_goal(event),verdict=decision,
         problem='两组实测均符合本次判据。' if ok else '实测与独立判据有差异，见下方明细。',
         impact=plan['risk'],discovery=proof['review'],correction='此前失败项已复验通过' if ok and prior
         else ('本次未见差异' if ok else '尚未确认修复'),retest='已核对新版本' if prior else '首次核对',
         gaps=proof['gaps'],next='保留未验证范围，不据此发布。' if ok else plan['next'],
-        asOf=proof['checkedAt'],checks=rows,history=[dict(label=k,detail=v) for k,v in events])).encode()
+        asOf=proof['checkedAt'],checks=rows,history=[dict(label=k,detail=v) for k,v in events])
+    if not legacy:
+        report_fields['missionVerdict']=mission_verdict
+    report=render_project(report_fields).encode()
     output=folder/(last['pin']+'.html')
     require(current(source=anchor['source'])==revision)
     if args.verify:
         save(output,report)
         save(state,wire(dict(v=1,runs=history)))
     require(read(output,1048576)==report)
-    result.update(status='INDEPENDENT_COMPARISON',verdict=decision,report=str(output),checks=rows,scope='REVIEWED_OBSERVATIONS_ONLY',
-                  next='Keep scope limits.' if ok else plan['next'])
+    if legacy:
+        result.update(status='HISTORICAL_ONLY',verdict='NOT_VERIFIED',recordedDecision=decision,
+                      missionVerdict=mission_verdict,report=str(output),checks=rows,
+                      scope='REVIEWED_OBSERVATIONS_ONLY',acceptance='OPEN',
+                      next='Archived report is unchanged. Its selected-check result does not establish complete mission coverage; obtain a new bound review.')
+        return result
+    result.update(status='INDEPENDENT_COMPARISON',verdict=decision,missionVerdict=mission_verdict,
+                  report=str(output),checks=rows,scope='REVIEWED_OBSERVATIONS_ONLY',
+                  next='Keep scope limits; do not publish on this comparison.' if ok else plan['next'])
     return result
 
 

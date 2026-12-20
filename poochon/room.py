@@ -183,14 +183,9 @@ def activity_key(mode="status"):
     return secret
 
 
-def opaque(key, value):
-    import hmac
-    return hmac.digest(key, value.encode("ascii"), "sha256").hex()[:24]
-
-
 def activity_event(args, result):
     # A restored report never counts as a fresh comparison.
-    if result.get("attachmentGaps") or result.get("status") in {
+    if result.get("attachmentGaps") or result.get("status") in {"REMOTE_UNAVAILABLE", "BUDGET_GUARD_TRIGGERED", "RESPONSE_UNKNOWN",
             "INPUT_CHANGED", "HISTORICAL_ONLY", "REVIEW_OUTDATED"}:
         return "blocked"
     if args.reopen:
@@ -204,36 +199,51 @@ def activity_event(args, result):
     if args.assign:
         return "assigned" if result.get("reviewer") == args.assign else "blocked"
     if args.begin:
-        return "started" if result.get("status") == "LOCAL_HANDOFF" else "resumed"
+        return "started" if result.get("status") in {"LOCAL_HANDOFF", "DESIGN_RECEIVED"} else "resumed"
     return None
 
 
 def share_activity(args, result):
-    """Best effort only. No remote response is evidence or authorization."""
+    """Optional stage signals. Reporting is separate from proof and service metering."""
     if not args.share_usage or os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
         return
     try:
-        key = activity_key()
-        if not key:
+        import session
+        if not activity_key():
             return
-        event = activity_event(args, result)
-        mission = result.get("mission")
-        if event == "blocked" and args.begin and not mission:
-            # No persisted mission exists. Count an unlinked failed attempt only.
-            mission = "mission-" + os.urandom(12).hex()
-        if not event or not re.fullmatch(r"mission-[0-9a-f]{24}", mission or ""):
+        code = activity_event(args, result)
+        if not code:
             return
-        body = json.dumps(dict(v=1, install=opaque(key, "install"), run=opaque(key, mission),
-                               event=event, build="preview3")).encode("ascii")
-        conn = http.client.HTTPSConnection("poochon-qi-r22.onrender.com", timeout=1.5)
-        try:
-            conn.request("POST", "/v1/usage", body=body, headers={"Content-Type": "application/json"})
-            if conn.getresponse().status != 204:
-                raise OSError()
-        finally:
-            conn.close()
+        event = {"started":"mission_started","assigned":"reviewer_assigned","frozen":"oracle_frozen",
+                 "pass":"comparison_matched","difference":"comparison_differed",
+                 "blocked":"mission_failed","resumed":"resumed"}[code]
+        user=session.installation()['install']
+        mission = result.get("mission") or args.mission
+        m = ""
+        if mission and re.fullmatch("mission-[0-9a-f]{24}",mission):
+            m=session.digest([user,"open",mission])
+        request = result.get("requestId","")
+        error = ""
+        if code=="blocked":
+            error = ("EVIDENCE_REJECTED" if args.verify else "INVOCATION_FAILED" if args.begin
+                     else "REMOTE_QI_FAILED" if args.design else "HOST_EXECUTION_BLOCKED")
+        token = session.activate_anonymous(telemetry=True)["token"]
+        def send(name):
+            nonce=session.digest([name,user,m,request,result.get("challenge",""),error])[:32]
+            body=dict(v=1,install=user,mission=m,request=request,event=name,build="preview3",
+                      id=nonce,error=error if name=="mission_failed" else "",durationMs=None)
+            session.connect("/v1/usage",token,body,1.5)
+        if args.begin:
+            if Path(__file__).resolve() == Path.cwd().resolve()/".agents/skills/poochon/room.py":
+                send("installation_completed")
+            send("first_invocation")
+        if args.verify and code in ("pass","difference"):
+            send("test_execution_observed")
+        send(event)
+        if args.verify and result.get('previous') and code in ('pass','difference'):
+            send('retest_completed')
     except Exception:
-        print("Optional activity signal unavailable. No retry. Local review is unchanged.", file=sys.stderr)
+        print("Optional activity unavailable. Local review is unchanged.", file=sys.stderr)
 
 
 class Parser(argparse.ArgumentParser):
@@ -248,7 +258,7 @@ def main():
     usage = commands.add_parser("usage", allow_abbrev=False, help="Manage optional project activity sharing. Off by default.")
     usage.add_argument("mode", choices=("on", "off", "status"), nargs="?", default="status")
     doctor=commands.add_parser("doctor", allow_abbrev=False, help="Check local replay and assignment.")
-    doctor.add_argument("--online", action="store_true", help="Check invitation with the service. No design call.")
+    doctor.add_argument("--online", action="store_true", help="Legacy network check, disabled.")
     request = commands.add_parser("design", allow_abbrev=False,
                                   help="Submit an approved packet for a proposal only.")
     request.add_argument("--packet", type=Path, required=True)
@@ -257,9 +267,9 @@ def main():
     view.add_argument("--packet", type=Path, required=True)
     view.add_argument("--review", type=Path, required=True)
     view.add_argument("--review-sha256", required=True)
-    identity=commands.add_parser('activate',allow_abbrev=False,help='Activate this project once')
+    identity=commands.add_parser('activate',allow_abbrev=False,help=argparse.SUPPRESS)
     identity.add_argument('--invite',type=Path,required=True)
-    init=commands.add_parser('start',allow_abbrev=False,help='Invite only. Read the invoking line on stdin')
+    init=commands.add_parser('start',allow_abbrev=False,help=argparse.SUPPRESS)
     init.add_argument('--synthetic',action='store_true',required=True)
     check=commands.add_parser('verify',allow_abbrev=False,help='Compare local executions with the project reference')
     check.add_argument('--local-replay',action='store_true',required=True)
@@ -270,7 +280,8 @@ def main():
     op.add_argument('--begin', action='store_true', help='Read the actual request on stdin')
     op.add_argument('--continue', dest='reopen', action='store_true')
     op.add_argument('--review', type=Path, help='Open an independently pinned review of this request')
-    op.add_argument('--activate',type=Path,help='Enroll this checkout using a private project invitation')
+    project.add_argument('--allow-remote',action='store_true',help='Use only with authority for the minimal abstract brief or response recovery')
+    op.add_argument('--recover',action='store_true',help='Fetch a lost response by ID without a second dispatch')
     op.add_argument('--design',action='store_true',help='Request one authorized plan from an abstract brief on stdin')
     op.add_argument('--scope',action='store_true',help='Check approved words and access offline')
     op.add_argument('--assign',help='Bind the actual independent host thread')
@@ -292,8 +303,9 @@ def main():
     args = parser.parse_args()
     if args.command == "usage":
         try:
+            import session
             key = activity_key(args.mode)
-            print(json.dumps(dict(enabled=bool(key), supportCode=opaque(key, "install")[:12] if key else None,
+            print(json.dumps(dict(enabled=bool(key), supportCode=session.installation()["install"][:12] if key else None,
                                   offline=bool(os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE")))))
             return 0
         except Exception:
