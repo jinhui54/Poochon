@@ -1,10 +1,10 @@
-# Install the Poochon Developer Preview
+# Install Poochon · Free Open Alpha
 
 Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and Codex with project Skills. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
 
 ## One download
 
-Save the [Codex kit](https://poochon-web.vercel.app/poochon-kit.zip) from the [public website](https://poochon-web.vercel.app/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `699362e7d2aedaa89e8b7716a84f59615e7b38a5617569e86bd4d5287d7ed5c9`. The kit pins the client snapshot `c65bc4e385532c21676bf5c3d641792800707e2a`. The installer checks the inner archive before using it.
+Save the [Codex kit](https://poochon-web.vercel.app/poochon-kit.zip) from the [public website](https://poochon-web.vercel.app/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `3d478581f00ec5d6c48daf330ef3dff4b64ac56a9fa1d421bc96949e5fee9fdf`. The kit pins the client snapshot `851a2238843c3a049256eb2c935eb7efd4cdfa0c`. The installer checks the inner archive before using it.
 
 From your project root, run
 
@@ -18,15 +18,15 @@ If you tried a previous preview, remove that exact Skill using its matching kit 
 
 ## Free access and feedback
 
-The public Skill is available to everyone. Download it directly without an invitation, application, account or Poochon fee. Use it in your original Codex project with `$poochon` and a local independent reviewer. The Skill needs no service key. Your existing Codex usage terms apply, and remote model usage may have a cost.
+Free during open alpha. Install for Codex without signup, invitation or a Poochon API key. Use `$poochon` with a local independent reviewer. Your Coding Agent usage costs still apply. Hosted QI activation is pending. Local independent checks are available now. Once activated, professional remote design will use only a minimal sanitized brief you authorize. Code, paths, raw inputs and evidence stay local and tests run independently in your local environment. A random installation ID persists across projects, while a separate revocable credential authenticates service requests. Only necessary request safety and ledger data go to the service.
 
 You can [copy a local feedback note](https://poochon-web.vercel.app/access.html#feedback). Leave out secrets, source files, raw evidence and customer data. The timestamp summary is optional and stays in the browser until you copy or save it.
 
 ### Optional activity sharing
 
-Checks work without sharing. To help us see where checks stall, ask Codex to enable Poochon usage sharing for this project, or run `python3 -EsB .agents/skills/poochon/room.py usage on` at the project root. Use `usage status` to see your support code and `usage off` to stop and remove the local ID before uninstalling. Enabling it does not upload previous checks.
+Checks work without sharing. To help us see where checks stall, ask Codex to enable Poochon usage sharing for this project, or run `python3 -EsB .agents/skills/poochon/room.py usage on` from a project root. Use `usage status` to see your support code and `usage off` to disable these optional signals for this project. The shared anonymous installation and its renewal credential are separate, and remain available to other projects. Enabling it does not upload previous checks.
 
-For opted-in project commands with `--share-usage`, the client sends Poochon a random project-install ID, an opaque check ID, the client build, protocol version and a stage such as started, assigned, expectations frozen, blocked, resumed, comparison matched or differed. No account name, path, request, code, logs, model prompt or evidence is included. Network services can see normal connection metadata. Events go to the existing Poochon service logs and may remain there after opting out. A support code lets you identify your installation voluntarily. Offline checks and `POOCHON_OFFLINE=1` or `DO_NOT_TRACK=1` suppress these signals. A signal cannot certify a result.
+For opted-in project commands with `--share-usage`, the client sends Poochon a random installation ID, an opaque check ID, the client build, protocol version and a stage such as started, assigned, expectations frozen, blocked, resumed, comparison matched or differed. No account name, local path, raw input, code, logs, model prompt or evidence is included. This optional analytics event is separate from necessary service request safety and ledger data. Network services can see normal connection metadata. Events go to the existing Poochon service logs and may remain there after opting out. A support code lets you identify your installation voluntarily. Offline checks and `POOCHON_OFFLINE=1` or `DO_NOT_TRACK=1` suppress these signals. A signal cannot certify a result.
 
 ## If you have the separate files
 
@@ -46,7 +46,7 @@ The installation adds the project Skill under `.agents/skills/poochon/`. The fil
 python3 -ISB /path/to/install.py --project .
 ```
 
-## Confirm activation
+## Confirm installation
 
 Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. An installer success message only confirms installation. If Codex still cannot select the Skill, [share the activation block](https://poochon-web.vercel.app/access.html#feedback) without code or logs.
 

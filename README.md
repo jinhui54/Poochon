@@ -1,6 +1,6 @@
 # Poochon
 
-**AI Coding Independent Acceptance Agent for Codex** · Developer Preview
+**AI Coding Independent Acceptance Agent for Codex** · Free Open Alpha
 
 Your AI says it’s done. Is it really?
 
@@ -10,7 +10,7 @@ Poochon helps you check one promise to a user before you ship. Start with what t
 
 [Open the website](https://poochon-web.vercel.app) · [Download the Codex kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3/poochon-kit.zip) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](sample-report.html)
 
-Try the interactive demo on the [public website](https://poochon-web.vercel.app/). Download and use the Codex Skill now. Poochon needs no account, invitation, application or fee. Your existing Codex usage terms apply, and remote model use may have a cost. [Install and share feedback](https://poochon-web.vercel.app/access.html).
+Try the interactive demo on the [public website](https://poochon-web.vercel.app/). Install for Codex and run local independent checks now. Free during open alpha: no signup, invitation or Poochon API key. Your Coding Agent usage costs still apply. Hosted QI activation is pending. Local independent checks are available now. [Install and share feedback](https://poochon-web.vercel.app/access.html).
 
 ## Try it on your last change
 
@@ -33,7 +33,7 @@ A useful report gives you a decision you can check. For the account switch, look
 
 Poochon uses the tools your Codex environment already has permission to run. A browser check needs an available browser and local app. A database check needs an isolated database. Existing tests can help reproduce behavior. The expectation should come from the requirement, independently of what the code or its tests say.
 
-Use a macOS Git checkout, Python 3.10 or newer, a Codex host exposing a session identity and an independent reviewer. Check committed revisions. An uncommitted change, unavailable native test dependencies or an unverified reviewer can block a verdict. The supported Skill invocation is `$poochon`. Native @ mentions have not been verified. The Skill runs in your original Codex project with a local independent reviewer. Keep any use of remote models within your Codex terms.
+Use a macOS Git checkout, Python 3.10 or newer, a Codex host exposing a session identity and an independent reviewer. Check committed revisions. An uncommitted change, unavailable native test dependencies or an unverified reviewer can block a verdict. The supported Skill invocation is `$poochon`. Native @ mentions have not been verified. The Skill runs in your original Codex project with a local independent reviewer. Hosted QI activation is pending. Local checks remain available. Remote professional test design will use only a minimal sanitized brief you authorize. Actual tests remain local and independent.
 
 The optional Python shortcut covers a narrow set of integer rules in a self-contained function or command. It cannot establish what a user saw, which account had access or whether a payment settled.
 
@@ -47,6 +47,6 @@ Keep customer records, credentials, production endpoints and real payments out o
 
 Ask for a local check using the project’s existing tools. Review any information before sharing it with a remote model. No Poochon service key is needed. Existing Codex usage terms apply.
 
-Activity sharing is off by default. [See what it sends and how to turn it off](INSTALL.md#optional-activity-sharing). Poochon is free to use with Codex. The separate hosted model endpoint is not included in the anonymous client.
+Activity sharing is off by default. [See what it sends and how to turn it off](INSTALL.md#optional-activity-sharing). Poochon is free to use with Codex. Client usage sharing can be turned on or off without affecting normal quality work. A random installation ID is reused across projects. Service authentication uses a separate revocable credential. Code, paths, raw inputs and evidence remain local. Only necessary request safety and ledger data are sent by the service. Hosted QI activation is pending.
 
 To exit, follow [removal instructions](INSTALL.md). Review saved evidence separately. You can [copy a local feedback note](https://poochon-web.vercel.app/access.html#feedback) without attaching code or raw logs.
