@@ -194,6 +194,8 @@ def activity_event(args, result):
         if result.get("status") == "INDEPENDENT_COMPARISON" and result.get("scope") == "REVIEWED_OBSERVATIONS_ONLY":
             return {"PASS": "pass", "FAIL": "difference"}.get(result.get("verdict"), "blocked")
         return "blocked"
+    if args.retry_execution:
+        return "execution_retry" if result.get("challenge") else "blocked"
     if args.freeze:
         return "frozen" if result.get("challenge") else "blocked"
     if args.assign:
@@ -216,7 +218,7 @@ def share_activity(args, result):
             return
         event = {"started":"mission_started","assigned":"reviewer_assigned","frozen":"oracle_frozen",
                  "pass":"comparison_matched","difference":"comparison_differed",
-                 "blocked":"mission_failed","resumed":"resumed"}[code]
+                 "blocked":"mission_failed","resumed":"resumed","execution_retry":"oracle_frozen"}[code]
         user=session.installation()['install']
         mission = result.get("mission") or args.mission
         m = ""
@@ -228,10 +230,10 @@ def share_activity(args, result):
             error = ("EVIDENCE_REJECTED" if args.verify else "INVOCATION_FAILED" if args.begin
                      else "REMOTE_QI_FAILED" if args.design else "HOST_EXECUTION_BLOCKED")
         token = session.activate_anonymous(telemetry=True)["token"]
-        def send(name):
-            nonce=session.digest([name,user,m,request,result.get("challenge",""),error])[:32]
+        def send(name, failure="", challenge=None):
+            nonce=session.digest([name,user,m,request,challenge or result.get("challenge",""),failure])[:32]
             body=dict(v=1,install=user,mission=m,request=request,event=name,build="preview3",
-                      id=nonce,error=error if name=="mission_failed" else "",durationMs=None)
+                      id=nonce,error=failure,durationMs=None)
             session.connect("/v1/usage",token,body,1.5)
         if args.begin:
             if Path(__file__).resolve() == Path.cwd().resolve()/".agents/skills/poochon/room.py":
@@ -239,7 +241,12 @@ def share_activity(args, result):
             send("first_invocation")
         if args.verify and code in ("pass","difference"):
             send("test_execution_observed")
-        send(event)
+        if code=="execution_retry":
+            failure_kind=result["attempts"][-2]["failure"]["kind"]
+            error_code=("EVIDENCE_REJECTED" if failure_kind in {"EVIDENCE_INSUFFICIENT","INDEPENDENCE_INSUFFICIENT"}
+                        else "HOST_EXECUTION_BLOCKED")
+            send("mission_failed",error_code,result["attempts"][-2]["challenge"])
+        send(event,error)
         if args.verify and result.get('previous') and code in ('pass','difference'):
             send('retest_completed')
     except Exception:
@@ -286,6 +293,7 @@ def main():
     op.add_argument('--scope',action='store_true',help='Check approved words and access offline')
     op.add_argument('--assign',help='Bind the actual independent host thread')
     op.add_argument('--freeze',type=Path,help='Reviewer preflight of a script and independent expectations')
+    op.add_argument('--retry-execution',type=Path,help='Assigned reviewer records a failed attempt and binds a corrected execution')
     op.add_argument('--verify',type=Path,help='Reviewer observation and independent raw evidence readback')
     project.add_argument('--local-review',action='store_true',help='Assign a local independent reviewer without a service request')
     project.add_argument('--brief',type=Path,help='Start on the enrolled design path with the original request')

@@ -456,7 +456,7 @@ def project_entry(args):
     if args.begin:
         installation()
     actor=session
-    require(bool(args.request)==bool(args.freeze or args.verify))
+    require(bool(args.request)==bool(args.freeze or args.verify or args.retry_execution))
     if args.request:
         require(args.request.is_absolute() and args.request.resolve(strict=True)==args.request and
                 args.request.name=='request.json' and args.request.is_relative_to(Path.home()/'.poochon/requests'))
@@ -464,8 +464,8 @@ def project_entry(args):
         session=origin['thread']
         require(actor!=session and args.mission==origin['mission'])
     work=args.candidate_worktree or root
-    def current(ancestor=None,source=None):
-        return revision_at(root,work,ancestor,source)
+    def current(ancestor=None,source=None,clean=False):
+        return revision_at(root,work,ancestor,source,clean=clean)
     revision=current()
     project=digest(str(root))
     store=Path.home()/'.poochon'/'requests'/project/digest(session)
@@ -601,7 +601,7 @@ def project_entry(args):
                       acceptance='OPEN',next=detail['next'],reviewCount=len(detail['reviews']))
         return result
 
-def revision_at(root, path, ancestor=None, source=None):
+def revision_at(root, path, ancestor=None, source=None, *, clean=False):
     """Select an explicit registered checkout of the very same repository."""
     env=dict(PATH='/usr/bin:/bin',GIT_NO_LAZY_FETCH='1',GIT_ALLOW_PROTOCOL='',
              GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')
@@ -620,6 +620,8 @@ def revision_at(root, path, ancestor=None, source=None):
     if ancestor:
         require(re.fullmatch('[0-9a-f]{40}',ancestor))
         git(path,'merge-base','--is-ancestor',ancestor,rev['commit'])
+    if clean:
+        require(not git(path,'status','--porcelain','--untracked-files=no'))
     if source is not None:
         file=path/source['file']
         require(file.is_relative_to(path) and file.resolve(strict=True)==file and file!=path)
@@ -807,6 +809,74 @@ def snapshot(path):
     return dict(path=str(p),sha256=sha256(read(p,16*1024*1024)).hexdigest())
 
 
+def failed_execution(recovery, anchor):
+    """Authenticate the original attempt by its freeze and reviewed native receipt."""
+    need={'kind','review','execution','stdout','stderr'}
+    require(set(recovery)==need)
+    kind=recovery['kind']
+    require(kind in ('TEST_SCRIPT','ENVIRONMENT','INSTRUMENTATION','EVIDENCE_INSUFFICIENT',
+                     'INDEPENDENCE_INSUFFICIENT'))
+    note=recovery['review']
+    require(isinstance(note,str) and 12<=len(note.strip())<=1500)
+    paths=[snapshot(recovery[k]) for k in ('execution','stdout','stderr')]
+    require(len({item['path'] for item in paths})==3 and
+            all(item['path']!=anchor['script']['path'] for item in paths))
+    payloads=[read(Path(item['path']),16*1024*1024) for item in paths]
+    require(all(sha256(b).hexdigest()==item['sha256'] for item,b in zip(paths,payloads)))
+    require(len(payloads[0])<=65536 and any(b.strip() for b in payloads[1:]))
+    run=json.loads(payloads[0],object_pairs_hook=unique)
+    challenge=digest(anchor)
+    require(run['candidate']==anchor['target']['commit'] and run['tree']==anchor['target']['tree'] and
+            run['challenge']==challenge and run['scriptSha256']==anchor['script']['sha256'])
+    parse=lambda ts:datetime.fromisoformat(ts.replace("Z","+00:00"))
+    require(parse(anchor['frozenAt'])<=parse(run['startedAt'])<=parse(run['finishedAt'])<=datetime.now(timezone.utc))
+    command=run['command']
+    require(isinstance(command,str) and 4<=len(command.strip())<=1200 and challenge in command and
+            anchor['script']['path'] in command and
+            not re.search(r"(?i)bearer |sk-(?:proj-)?[A-Za-z_0-9-]{18,}|password=|api[_-]?key=",command))
+    code=run['exitCode']
+    require(type(code) is int and (code!=0 or kind in ('EVIDENCE_INSUFFICIENT','INDEPENDENCE_INSUFFICIENT')))
+    failure=dict(kind=kind,review=note,reviewer=anchor['reviewer'],exitCode=code,challenge=challenge,
+                 startedAt=run['startedAt'],finishedAt=run['finishedAt'])
+    return failure,dict(zip(('receipt','stdout','stderr'),zip(paths,payloads)))
+
+
+def archive_failure(folder, failure, files):
+    for role,(source,raw) in files.items():
+        dest=folder/('execution-'+source['sha256']+'.raw')
+        if not dest.exists():
+            save(dest,raw)
+        require(snapshot(dest)['sha256']==source['sha256'])
+        failure[role]=dict(path=str(dest),sha256=source['sha256'],original=source['path'])
+
+
+def attempt_history(history):
+    previous=None
+    attempts=[]
+    blocked=set()
+    for row in history:
+        anchor=row['anchor']
+        challenge=digest(anchor)
+        if 'retryOf' in row:
+            require(previous is not None and previous.get('failure') and
+                    row['retryOf']==anchor['retryOf']==digest(previous['anchor']) and
+                    all(anchor[k]==previous['anchor'][k] for k in ('target','source','design','reviewer','request')))
+        entry=dict(challenge=challenge,commit=anchor['target']['commit'],state=row.get('decision','AWAITING_EVIDENCE'))
+        if 'failure' in row:
+            failure=row['failure']
+            require(failure['challenge']==challenge and 'proof' not in row)
+            for role in ('receipt','stdout','stderr'):
+                item=failure[role]
+                require(snapshot(item['path'])==dict(path=item['path'],sha256=item['sha256']))
+                blocked.update((item['path'],item['sha256'],item['original']))
+            entry.update(state='EXECUTION_FAILED',failure=failure)
+        if 'retryOf' in row:
+            entry['retryOf']=row['retryOf']
+        attempts.append(entry)
+        previous=row
+    return attempts,blocked
+
+
 def compare_project(plan, anchor, measured):
     require(set(measured)=={'v','challenge','observations'} and measured['challenge']==digest(anchor))
     actual=measured['observations']
@@ -874,7 +944,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                       next='Ask the assigned reviewer to freeze a local comparison before testing.')
         selected=folder/'local-design.json'
         if not selected.exists() and not args.freeze:
-            require(not args.verify)
+            require(not args.verify and not args.retry_execution)
             return result
         if not selected.exists():
             require(not result['attachmentGaps'] and assignment['target']==revision)
@@ -924,12 +994,21 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     if last and not same:
         require(current(last['target']['commit'])==revision)
         result.update(status='RETEST_REQUIRED',next='Check the changed revision against the original design.')
-    if args.freeze:
-        if same and 'proof' in last:
+    if args.freeze or args.retry_execution:
+        if args.freeze and same and 'proof' in last:
             previous=datetime.fromisoformat(last['proof']['checkedAt'])
             same=last['proof'].get('readbackBound') is True and (datetime.now(timezone.utc)-previous).total_seconds()<=86400
-        require(not same and args.request)
-        review=decode(read(args.freeze),65536)
+        require(args.request)
+        recovery=None
+        if args.retry_execution:
+            require(same and last and 'proof' not in last and 'failure' not in last and
+                    current(source=last['anchor']['source'],clean=True)==revision)
+        else:
+            require(not same)
+        review=decode(read(args.retry_execution or args.freeze),65536)
+        if args.retry_execution:
+            recovery=review.pop('recovery')
+            require(type(recovery) is dict)
         if local and not selected.exists():
             review.pop('plan')
             require('designDigest' not in review)
@@ -945,24 +1024,38 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         anchor=dict(v=1,request=result['requestSha256'],design=digest(reply),target=revision,
                     reviewer=actor,source=source,script=snapshot(review['script']),
                     nonce=os.urandom(16).hex(),frozenAt=datetime.now(timezone.utc).isoformat())
+        if recovery is not None:
+            original=last['anchor']
+            require(source==original['source'] and original['design']==digest(reply))
+            require(snapshot(original['script']['path'])==original['script'])
+            failure,originals=failed_execution(recovery,original)
+            require(current(source=source,clean=True)==revision)
+            archive_failure(folder,failure,originals)
+            last['failure']=failure
+            anchor['retryOf']=failure['challenge']
         if local and not selected.exists():
             save(selected,wire(reply))
         last=dict(target=revision,anchor=anchor)
+        if recovery is not None:
+            last['retryOf']=anchor['retryOf']
         history.append(last)
         save(state,wire(dict(v=1,runs=history)))
         same=True
     result['previous']=[dict(commit=r['target']['commit'],decision=r.get('decision','NOT_VERIFIED'))
                         for r in history if r is not last or not same]
+    failed_inputs=set()
+    if any('failure' in item or 'retryOf' in item for item in history):
+        result['attempts'],failed_inputs=attempt_history(history)
     if not same:
         require(not args.verify)
         return result
     anchor=last['anchor']
     require(anchor['request']==result['requestSha256'] and anchor['design']==digest(reply)
             and anchor['reviewer']==result['reviewer'] and anchor['target']==revision)
-    require(current(source=anchor['source'])==revision)
+    require(current(source=anchor['source'],clean=bool(last.get('retryOf')))==revision)
     require(snapshot(anchor['script']['path'])==anchor['script'])
     result.update(challenge=digest(anchor),script=anchor['script'],status='AWAITING_EVIDENCE',
-                  next='Run the pinned test under project policy. Return the raw output to the independent reviewer.')
+                  next='Run the pinned test and send the raw output to the independent reviewer. If execution is blocked, keep the native receipt and logs for a reviewed retry on this Mission.')
     if args.verify:
         require('proof' not in last and args.request)
         receipt=decode(read(args.verify),65536)
@@ -974,6 +1067,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         now=datetime.now(timezone.utc).isoformat()
         run=receipt['execution']
         replay=native_evidence(run,anchor,raw,observed,now)
+        require(not failed_inputs.intersection(item[k] for item in (raw,observed,replay) for k in ('path','sha256')))
         proof=dict(readbackBound=True,raw=raw,observations=observed,review=receipt['review'],gaps=receipt['gaps'],
                    checkedAt=now,execution=run,replay=replay)
     elif 'proof' in last:
@@ -987,6 +1081,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         return result
     run=proof['execution']
     require(proof['replay']==native_evidence(run,anchor,proof['raw'],proof['observations'],proof['checkedAt']))
+    require(not failed_inputs.intersection(item[k] for item in (proof['raw'],proof['observations'],proof['replay'])
+                                           for k in ('path','sha256')))
     payload=read(Path(proof['observations']['path']))
     require(sha256(payload).hexdigest()==proof['observations']['sha256'])
     measured=decode(payload,65536)
@@ -1025,6 +1121,14 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     for kind in ('control','variant'):
         events.append(('对照原件与复核' if kind=='control' else '变体原件与复核',' / '.join(run['extracts'][kind])))
     events.extend((x['commit'],x['decision']) for x in result['previous'])
+    for entry in result.get('attempts',[]):
+        if 'failure' in entry:
+            fail=entry['failure']
+            events.append(('原执行异常',fail['kind']+' · 退出 '+str(fail['exitCode'])+' · '+
+                           fail['startedAt']+' → '+fail['finishedAt']+' · '+fail['review']))
+            events.append(('保留的原件摘要',' / '.join(fail[k]['sha256'] for k in ('receipt','stdout','stderr'))))
+    if last.get('retryOf'):
+        events.append(('执行恢复','独立复核保持同一候选及业务判据。新执行与独立读回各自绑定本轮挑战。'))
     report_fields=dict(title='本次项目检查',promise=doc['original'] if local else packet_goal(event),verdict=decision,
         problem='两组实测均符合本次判据。' if ok else '实测与独立判据有差异，见下方明细。',
         impact=plan['risk'],discovery=proof['review'],correction='此前失败项已复验通过' if ok and prior
@@ -1035,10 +1139,12 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         report_fields['missionVerdict']=mission_verdict
     report=render_project(report_fields).encode()
     output=folder/(last['pin']+'.html')
-    require(current(source=anchor['source'])==revision)
+    require(current(source=anchor['source'],clean=bool(last.get('retryOf')))==revision)
     if args.verify:
         save(output,report)
         save(state,wire(dict(v=1,runs=history)))
+        if 'attempts' in result:
+            result['attempts'],_=attempt_history(history)
     require(read(output,1048576)==report)
     if legacy:
         result.update(status='HISTORICAL_ONLY',verdict='NOT_VERIFIED',recordedDecision=decision,
