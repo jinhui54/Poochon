@@ -1,5 +1,9 @@
 # Changelog
 
+## R2.3 Preview 3.2
+
+An assigned independent reviewer can recover from an execution or evidence-collection failure on the same Mission and candidate. The retry preserves the failed attempt and original expectations, and requires fresh evidence and an independent readback.
+
 ## R2.3 Preview 3.1
 
 Use the Codex managed loopback proxy for Remote QI. Retain HTTPS verification, local Mission state and the original Preview 3 download.
