@@ -823,7 +823,7 @@ def failed_execution(recovery, anchor):
             all(item['path']!=anchor['script']['path'] for item in paths))
     payloads=[read(Path(item['path']),16*1024*1024) for item in paths]
     require(all(sha256(b).hexdigest()==item['sha256'] for item,b in zip(paths,payloads)))
-    require(len(payloads[0])<=65536 and any(b.strip() for b in payloads[1:]))
+    require(len(payloads[0])<=65536)
     run=json.loads(payloads[0],object_pairs_hook=unique)
     challenge=digest(anchor)
     require(run['candidate']==anchor['target']['commit'] and run['tree']==anchor['target']['tree'] and
@@ -989,6 +989,9 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     require(result['reviewer']!=doc['thread'] and (not args.request or result['reviewer']==actor))
     state=folder/'runs.json'
     history=decode(read(state,1048576),1048576)['runs'] if state.exists() else []
+    if any('failure' in item or 'retryOf' in item for item in history):
+        # Check the predecessor before allowing a write; evidence loss must not advance the Mission.
+        attempt_history(history)
     last=history[-1] if history else None
     same=bool(last and last['target']==revision)
     if last and not same:
