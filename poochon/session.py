@@ -531,7 +531,7 @@ def project_entry(args):
             if not (folder/'local-assignment').exists():
                 require((folder/'dispatch.json').exists() or args.design)
             reviewed=project_checks(folder,seat,doc,revision,result,args,actor,current)
-            if args.candidate_worktree and reviewed['status'] in ('DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON'):
+            if args.candidate_worktree and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON'):
                 save(locator,str(work).encode())
             return reviewed
         if seat.exists():
@@ -771,13 +771,28 @@ def native_evidence(run,anchor,raw,observed,now):
     require(len({x['sha256'] for x in (observed,raw,replay,anchor['script'])})==4)
     refs=run['extracts']
     require(set(refs)=={'control','variant'} and all(type(v) is list and len(v)==2 for v in refs.values()))
+    # Recompute both witnesses against this exact freeze, including on a cold read.
+    # The independent reviewer must still check their provenance and meaning.
+    payload=read(Path(observed['path']))
+    require(sha256(payload).hexdigest()==observed['sha256'])
+    measured=decode(payload,65536)
+    markers=(b'POOCHON_OBSERVATION ', b'POOCHON_READBACK ')
     for i,item in enumerate((raw,replay)):
-        original=b'\n'.join(line for line in read(Path(item['path']),16*1024*1024).splitlines()
-                              if not line.startswith(b'POOCHON_OBSERVATION '))
+        data=read(Path(item['path']),16*1024*1024)
+        require(sha256(data).hexdigest()==item['sha256'])
+        lines=data.splitlines()
+        prefix=markers[i]
+        records=[decode(line[len(prefix):],8192) for line in lines if line.startswith(prefix)]
+        require(len(records)==2 and not any(line.startswith(markers[1-i]) for line in lines))
+        for kind in ('control','variant'):
+            record,=[r for r in records if r['branch']==kind]
+            require(wire(record)==wire(dict(v=1,challenge=digest(anchor),branch=kind,
+                                            values=measured['observations'][kind])))
+        original=b'\n'.join(line for line in lines if not line.startswith(markers))
         require(refs['control'][i]!=refs['variant'][i])
         for pair in refs.values():
             part=pair[i]
-            require(type(part) is str and 6<=len(part.strip())<=500 and 'POOCHON_OBSERVATION' not in part
+            require(type(part) is str and 6<=len(part.strip())<=500 and all(m.decode().strip() not in part for m in markers)
                     and part.encode() in original)
     return replay
 
@@ -849,7 +864,7 @@ def project_checks(folder, seat, doc, revision, result, args, actor, current):
     if args.freeze:
         if same and 'proof' in last:
             previous=datetime.fromisoformat(last['proof']['checkedAt'])
-            same=(datetime.now(timezone.utc)-previous).total_seconds()<=86400
+            same=last['proof'].get('readbackBound') is True and (datetime.now(timezone.utc)-previous).total_seconds()<=86400
         require(not same and args.request)
         review=decode(read(args.freeze),65536)
         if local and not selected.exists():
@@ -896,7 +911,7 @@ def project_checks(folder, seat, doc, revision, result, args, actor, current):
         now=datetime.now(timezone.utc).isoformat()
         run=receipt['execution']
         replay=native_evidence(run,anchor,raw,observed,now)
-        proof=dict(raw=raw,observations=observed,review=receipt['review'],gaps=receipt['gaps'],
+        proof=dict(readbackBound=True,raw=raw,observations=observed,review=receipt['review'],gaps=receipt['gaps'],
                    checkedAt=now,execution=run,replay=replay)
     elif 'proof' in last:
         proof=last['proof']
@@ -904,21 +919,14 @@ def project_checks(folder, seat, doc, revision, result, args, actor, current):
         return result
     for file in (proof['raw'],proof['observations']):
         require(snapshot(file['path'])==file)
-    if 'execution' not in proof:
-        result.update(status='HISTORICAL_ONLY',next='The earlier comparison has no native replay binding.')
+    if 'execution' not in proof or proof.get('readbackBound') is not True:
+        result.update(status='HISTORICAL_ONLY',next='Keep the prior report as history. Freeze again for a bound independent readback.')
         return result
     run=proof['execution']
     require(proof['replay']==native_evidence(run,anchor,proof['raw'],proof['observations'],proof['checkedAt']))
-    measured=decode(read(Path(proof['observations']['path'])),65536)
-    # Require one record for each measured branch in the test output itself.
-    lines=read(Path(proof['raw']['path']),16*1024*1024).splitlines()
-    records=[decode(line[len(b'POOCHON_OBSERVATION '):],8192)
-             for line in lines if line.startswith(b'POOCHON_OBSERVATION ')]
-    require(len(records)==2)
-    for kind in ('control','variant'):
-        item,=[r for r in records if r['branch']==kind]
-        require(wire(item)==wire(dict(v=1,challenge=digest(anchor),branch=kind,
-                                      values=measured['observations'][kind])))
+    payload=read(Path(proof['observations']['path']))
+    require(sha256(payload).hexdigest()==proof['observations']['sha256'])
+    measured=decode(payload,65536)
     rows=compare_project(plan,anchor,measured)
     decision='PASS' if all(row['status']=='PASS' for row in rows) else 'FAIL'
     if args.verify:
