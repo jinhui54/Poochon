@@ -8,15 +8,15 @@ A buyer accepts a $29 price. By checkout the same code points to $39. In an isol
 
 Poochon helps you check one promise to a user before you ship. Start with what the user should see, choose a case that could prove the change wrong, then compare the expected result with evidence from your project. You decide whether to accept the change.
 
-[Open the website](https://poochon-web.vercel.app) · [Download the Codex kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3/poochon-kit.zip) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](sample-report.html)
+[Open the website](https://poochon.lynxworks.ai/) · [Download the Codex kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3/poochon-kit.zip) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](https://poochon.lynxworks.ai/rebate.html)
 
-Try the interactive demo on the [public website](https://poochon-web.vercel.app/). Install for Codex and run local independent checks now. Free during open alpha: no signup, invitation or Poochon API key. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. [Install and share feedback](https://poochon-web.vercel.app/access.html).
+Try the interactive demo on the [public website](https://poochon.lynxworks.ai/). Install for Codex and run local independent checks now. Free during open alpha: no signup, invitation or Poochon API key. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. [Install and share feedback](https://poochon.lynxworks.ai/access.html).
 
 ## Try it on your last change
 
 1. Open the Git project in Codex. Pick a change you would otherwise check by hand. Use a disposable local setup with synthetic data.
 2. Follow the [installation guide](INSTALL.md) with the public kit. Check the archive and proposed writes before running the installer. The project Skill lives in `.agents/skills/poochon/` and can appear as untracked files.
-3. Check the Skill list in that project. If Poochon is missing, refresh the list or reopen the project. If it still does not appear, stop at installation and [share the blocked step](https://poochon-web.vercel.app/access.html#feedback).
+3. Check the Skill list in that project. If Poochon is missing, refresh the list or reopen the project. If it still does not appear, stop at installation and [share the blocked step](https://poochon.lynxworks.ai/access.html#feedback).
 4. Select `$poochon` in Codex and describe one outcome in your own words. Adapt this example to a feature you already have.
 
 > $poochon Check the account switch we just changed. Use two local test accounts. After I switch to B, a delayed response from A must never put A’s links back on screen. Write down what would count as a failure before looking at the implementation. Use only approved local tools. Leave product files untouched. Show what happened and anything you could not verify.
@@ -49,4 +49,4 @@ Ask for a local check using the project’s existing tools. Review any informati
 
 Activity sharing is off by default. [See what it sends and how to turn it off](INSTALL.md#optional-activity-sharing). Poochon is free to use with Codex. Client usage sharing can be turned on or off without affecting normal quality work. A random installation ID is reused across projects. Service authentication uses a separate revocable credential. Code, paths, raw inputs and evidence remain local. Only necessary request safety and ledger data are sent by the service. Optional website statistics use a separate browser ID and, after consent, may send a coarse channel from an allowlisted `?src` value without the page address.
 
-To exit, follow [removal instructions](INSTALL.md). Review saved evidence separately. You can [copy a local feedback note](https://poochon-web.vercel.app/access.html#feedback) without attaching code or raw logs.
+To exit, follow [removal instructions](INSTALL.md). Review saved evidence separately. You can [copy a local feedback note](https://poochon.lynxworks.ai/access.html#feedback) without attaching code or raw logs.

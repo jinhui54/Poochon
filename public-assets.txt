@@ -25,5 +25,8 @@ site/poochon-kit.zip
 site/poochon-preview.zip
 site/rebate-evidence.html
 site/rebate.html
+site/robots.txt
+site/sitemap.xml
+site/social-card.png
 site/style.css
 site/work.html

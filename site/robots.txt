@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /v1/
+Disallow: /private/
+Sitemap: https://poochon.lynxworks.ai/sitemap.xml

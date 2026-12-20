@@ -4,7 +4,7 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 ## One download
 
-Save the [Codex kit](https://poochon-web.vercel.app/poochon-kit.zip) from the [public website](https://poochon-web.vercel.app/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `3d478581f00ec5d6c48daf330ef3dff4b64ac56a9fa1d421bc96949e5fee9fdf`. The kit pins the client snapshot `851a2238843c3a049256eb2c935eb7efd4cdfa0c`. The installer checks the inner archive before using it.
+Save the [Codex kit](https://poochon.lynxworks.ai/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `3d478581f00ec5d6c48daf330ef3dff4b64ac56a9fa1d421bc96949e5fee9fdf`. The kit pins the client snapshot `851a2238843c3a049256eb2c935eb7efd4cdfa0c`. The installer checks the inner archive before using it.
 
 From your project root, run
 
@@ -20,7 +20,7 @@ If you tried a previous preview, remove that exact Skill using its matching kit 
 
 Free during open alpha. Install for Codex without signup, invitation or a Poochon API key. Use `$poochon` with a local independent reviewer. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. Remote design uses only a minimal sanitized brief you authorize. Code, paths, raw inputs and evidence stay local and tests run independently in your local environment. A random installation ID persists across projects, while a separate revocable credential authenticates service requests. Only necessary request safety and ledger data go to the service.
 
-You can [copy a local feedback note](https://poochon-web.vercel.app/access.html#feedback). Leave out secrets, source files, raw evidence and customer data. The timestamp summary is optional and stays in the browser until you copy or save it.
+You can [copy a local feedback note](https://poochon.lynxworks.ai/access.html#feedback). Leave out secrets, source files, raw evidence and customer data. The timestamp summary is optional and stays in the browser until you copy or save it.
 
 ### Optional activity sharing
 
@@ -30,7 +30,7 @@ For opted-in project commands with `--share-usage`, the client sends Poochon a r
 
 ## If you have the separate files
 
-The [installer](https://poochon-web.vercel.app/poochon-install.py) and [client archive](https://poochon-web.vercel.app/poochon-preview.zip) are also available separately. Save the matching pair together, keeping both filenames unchanged. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
+The [installer](https://poochon.lynxworks.ai/poochon-install.py) and [client archive](https://poochon.lynxworks.ai/poochon-preview.zip) are also available separately. Save the matching pair together, keeping both filenames unchanged. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
 
 Open a terminal at the root of the Git project you want to check. Replace `/path/to/` with the folder holding both files. Quote the full script path if it contains spaces.
 
@@ -48,13 +48,13 @@ python3 -ISB /path/to/install.py --project .
 
 ## Confirm installation
 
-Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. An installer success message only confirms installation. If Codex still cannot select the Skill, [share the activation block](https://poochon-web.vercel.app/access.html#feedback) without code or logs.
+Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. An installer success message only confirms installation. If Codex still cannot select the Skill, [share the activation block](https://poochon.lynxworks.ai/access.html#feedback) without code or logs.
 
 Try one requirement from a change you just made. For example, if your app supports account switching, ask in Codex.
 
 > $poochon Check whether a slow response from account A can restore A’s links after I switch to B. Set the expectation from this requirement first. Use the existing project tests or a local browser with synthetic accounts only. Keep the code unchanged. Show the actual response order, visible links and any gaps.
 
-Ask for the tested version, the expected and observed behavior and the local evidence you can inspect. If a browser or fixture is unavailable, keep that part unverified. The [demo](https://poochon-web.vercel.app/#demo) and [sample report](https://poochon-web.vercel.app/rebate.html) are examples only.
+Ask for the tested version, the expected and observed behavior and the local evidence you can inspect. If a browser or fixture is unavailable, keep that part unverified. The [demo](https://poochon.lynxworks.ai/#demo) and [sample report](https://poochon.lynxworks.ai/rebate.html) are examples only.
 
 Keep local checks labeled as local. Review information before sharing it with a remote model. Keep credentials, raw project files, private reports and customer records out of remote requests. Your Codex usage terms still apply.
 
