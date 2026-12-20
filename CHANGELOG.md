@@ -1,5 +1,11 @@
 # Changelog
 
+## Developer Preview
+
+- Publish the Codex client and installation kit through GitHub and the website.
+- Keep local project checks available without an Alpha invitation; the optional remote quality service still requires a scoped invitation and explicit consent.
+- Provide three bounded cases, an interactive demo and a sample report. Their evidence stays labeled by tested scope.
+
 ## Invited project preview
 
 - Begin with an existing project and a native test. Pin the reviewer and the expectation before execution.

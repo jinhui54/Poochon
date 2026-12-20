@@ -18,6 +18,7 @@
     trail[name] = load()[name] || Date.now();
     try { localStorage.setItem(key, JSON.stringify(trail)); } catch (_) {}
   };
+  window.poochonEvent("Landing Viewed");
   document.addEventListener("click", e => {
     const link = e.target.closest?.("a[href]");
     if (!link || link.origin !== location.origin) return;
@@ -27,24 +28,27 @@
     }
   }, {capture:true});
   const el = id => document.getElementById(id);
-  if (!el("request")) return;
+  if (!el("feedback-draft")) return;
   const render = () => {
-    const lines = ["Poochon preview / " + el("kind").value];
-    for(const id of ["stack","goal","check","interest","stage"]) {
-      const box = el(id);
-      lines.push(box.dataset.title + " | " + box.value);
-    }
+    const lines = ["Poochon Alpha feedback", "My reported step | " + el("stage").value];
     if(el("times").checked) {
-      for(const name of names) lines.push(name + " | " + (trail[name]? new Date(trail[name]).toISOString() : "unknown"));
+      const labels = {
+        "Landing Viewed": "First page view",
+        "Demo Started": "First demo interaction",
+        "Demo Completed": "First demo boundary completion",
+        "Check Started": "First check link click",
+        "Install Clicked": "First kit link click"
+      };
+      for(const name of names) lines.push(labels[name] + " | " + (trail[name]? new Date(trail[name]).toISOString() : "not recorded"));
+      lines.push("Link clicks do not confirm installation or activation.");
     }
     el("card").value = lines.join("\n");
     el("status").textContent = "Your draft stays here until you share it.";
     el("save").href = "data:text/plain;charset=utf-8," + encodeURIComponent(el("card").value);
   };
-  if(location.hash === "#feedback") el("kind").selectedIndex = 1;
-  el("request").addEventListener("change",render);
+  el("feedback-draft").addEventListener("change",render);
   el("copy").addEventListener("click",async () => {
-    try {await navigator.clipboard.writeText(el("card").value); el("status").textContent = "Copied. Reply to the person who invited you."; }
+    try {await navigator.clipboard.writeText(el("card").value); el("status").textContent = "Copied. Share it with your inviter when you choose."; }
     catch (_) {el("card").select(); el("status").textContent="Press ⌘C or Ctrl+C to copy the selected text.";}
   });
   el("clear").addEventListener("click",()=>{
