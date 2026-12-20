@@ -4,7 +4,7 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 ## One download
 
-Save the [Codex kit](https://poochon-web.vercel.app/poochon-kit.zip) from the [public website](https://poochon-web.vercel.app/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `0745c0cc5a325a257b7ea51571c390788e32239f909995f395c44c00268787e7`. The kit pins the client snapshot `25f0eb05eff625e5720ecbe3dc64f329449c209d`. The installer checks the inner archive before using it.
+Save the [Codex kit](https://poochon-web.vercel.app/poochon-kit.zip) from the [public website](https://poochon-web.vercel.app/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `da07104a411f4120b29c4f8bbf3305b6e1ae87756ecd1af8b925c2336414a9e8`. The kit pins the client snapshot `467202be7ad6768b2fdad964abd13ce615b54ff3`. The installer checks the inner archive before using it.
 
 From your project root, run
 
@@ -13,6 +13,8 @@ python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .
 ```
 
 To uninstall this version, use the same command with `--remove`. User edits are protected. Existing evidence is retained.
+
+If you tried a previous preview, remove that exact Skill using its matching kit before installing this one. Keep old reports for reference. Start a fresh comparison before relying on a result.
 
 ## Alpha service and feedback
 

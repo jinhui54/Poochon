@@ -1,6 +1,11 @@
 # Changelog
 
-## Developer Preview
+## Developer Preview 2
+
+- Check both independent readback branches against the current run. A missing or conflicting record leaves the result unverified.
+- Resume a pending repair in its selected worktree. Keep older reports as history.
+
+## Developer Preview 1
 
 - Publish the Codex client and installation kit through GitHub and the website.
 - Keep local project checks available without an Alpha invitation; the optional remote quality service still requires a scoped invitation and explicit consent.

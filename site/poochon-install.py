@@ -1,6 +1,6 @@
 import hashlib, os, pathlib, stat, subprocess, sys, tempfile, zipfile
-EXPECTED = '46c872651b074c5c587d04258d6a6e2f34b2bdbbe43ad9de7b40a94a47117444'
-ALLOWED = ('CASES.md', 'CHANGELOG.md', 'INSTALL.md', 'LICENSE', 'README.md', 'RELEASE.md', 'index.html', 'install.py', 'poochon/README.md', 'poochon/SKILL.md', 'poochon/check.py', 'poochon/display.py', 'poochon/room.py', 'poochon/session.py', 'public-assets.txt', 'sample-report.html')
+EXPECTED = 'f30af2ebaf09e12b7d47faa2dce917e82582bc623e56cd5ed6c68f4d6dcf712d'
+ALLOWED = ('LICENSE', 'install.py', 'poochon/SKILL.md', 'poochon/check.py', 'poochon/display.py', 'poochon/room.py', 'poochon/session.py')
 if sys.version_info < (3, 10):
     raise SystemExit('Python 3.10+ is required')
 import argparse

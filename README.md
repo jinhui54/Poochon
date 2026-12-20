@@ -8,7 +8,7 @@ A buyer accepts a $29 price. By checkout the same code points to $39. In an isol
 
 Poochon helps you check one promise to a user before you ship. Start with what the user should see, choose a case that could prove the change wrong, then compare the expected result with evidence from your project. You decide whether to accept the change.
 
-[Open the website](https://poochon-web.vercel.app) · [Download the Codex kit](site/poochon-kit.zip) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](sample-report.html)
+[Open the website](https://poochon-web.vercel.app) · [Download the Codex kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.2/poochon-kit.zip) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](sample-report.html)
 
 Try the interactive demo on the [public website](https://poochon-web.vercel.app/). The Codex client is available to install now. [Request access](https://poochon-web.vercel.app/access.html) if you want the optional Alpha review service.
 
