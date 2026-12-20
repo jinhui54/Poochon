@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project-local checks and independent review. Project design requires an invitation."""
+"""Project-local checks and independent review. Free to use with an independent host reviewer."""
 
 import argparse
 import hashlib
@@ -149,6 +149,93 @@ def resume(packet, report, pin, *, project=False):
                 next=view["next"], acceptance=view["acceptance"], workingCopy="NOT_VERIFIED")
 
 
+def activity_key(mode="status"):
+    """Local opt-in for this project only. Never derive a public ID from a path."""
+    root = Path.cwd().resolve()
+    require((root / ".git").exists() and not (root / ".git").is_symlink())
+    base = Path.home() / ".poochon"
+    folder = base / "usage"
+    require(not folder.is_relative_to(root) and folder.resolve() == folder)
+    for directory in (base, folder):
+        if mode == "on":
+            directory.mkdir(mode=0o700, exist_ok=True)
+        if not directory.exists():
+            return None
+        require(directory.is_dir() and not directory.is_symlink() and
+                directory.stat().st_uid == os.getuid() and not directory.stat().st_mode & 0o077)
+    path = folder / hashlib.sha256(os.fsencode(root)).hexdigest()
+    require(not path.is_symlink())
+    if path.exists():
+        st = path.stat()
+        require(path.is_file() and st.st_uid == os.getuid() and not st.st_mode & 0o077
+                and st.st_size == 64 and st.st_nlink == 1)
+        if mode == "off":
+            path.unlink()
+            return None
+    elif mode == "on":
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600), "wb") as out:
+            out.write(os.urandom(32).hex().encode("ascii"))
+    else:
+        return None
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+        secret = stream.read(65)
+    require(re.fullmatch(b"[a-f0-9]{64}", secret))
+    return secret
+
+
+def opaque(key, value):
+    import hmac
+    return hmac.digest(key, value.encode("ascii"), "sha256").hex()[:24]
+
+
+def activity_event(args, result):
+    # A restored report never counts as a fresh comparison.
+    if result.get("attachmentGaps") or result.get("status") in {
+            "INPUT_CHANGED", "HISTORICAL_ONLY", "REVIEW_OUTDATED"}:
+        return "blocked"
+    if args.reopen:
+        return "resumed"
+    if args.verify:
+        if result.get("status") == "INDEPENDENT_COMPARISON" and result.get("scope") == "REVIEWED_OBSERVATIONS_ONLY":
+            return {"PASS": "pass", "FAIL": "difference"}.get(result.get("verdict"), "blocked")
+        return "blocked"
+    if args.freeze:
+        return "frozen" if result.get("challenge") else "blocked"
+    if args.assign:
+        return "assigned" if result.get("reviewer") == args.assign else "blocked"
+    if args.begin:
+        return "started" if result.get("status") == "LOCAL_HANDOFF" else "resumed"
+    return None
+
+
+def share_activity(args, result):
+    """Best effort only. No remote response is evidence or authorization."""
+    if not args.share_usage or os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
+        return
+    try:
+        key = activity_key()
+        if not key:
+            return
+        event = activity_event(args, result)
+        mission = result.get("mission")
+        if event == "blocked" and args.begin and not mission:
+            # No persisted mission exists. Count an unlinked failed attempt only.
+            mission = "mission-" + os.urandom(12).hex()
+        if not event or not re.fullmatch(r"mission-[0-9a-f]{24}", mission or ""):
+            return
+        body = json.dumps(dict(v=1, install=opaque(key, "install"), run=opaque(key, mission),
+                               event=event, build="preview3")).encode("ascii")
+        conn = http.client.HTTPSConnection("poochon-qi-r22.onrender.com", timeout=1.5)
+        try:
+            conn.request("POST", "/v1/usage", body=body, headers={"Content-Type": "application/json"})
+            if conn.getresponse().status != 204:
+                raise OSError()
+        finally:
+            conn.close()
+    except Exception:
+        print("Optional activity signal unavailable. No retry. Local review is unchanged.", file=sys.stderr)
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         self.exit(2, "Invalid command. See --help.\n")
@@ -158,6 +245,8 @@ def main():
     parser = Parser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("status", help="Check local installation only.")
+    usage = commands.add_parser("usage", allow_abbrev=False, help="Manage optional project activity sharing. Off by default.")
+    usage.add_argument("mode", choices=("on", "off", "status"), nargs="?", default="status")
     doctor=commands.add_parser("doctor", allow_abbrev=False, help="Check local replay and assignment.")
     doctor.add_argument("--online", action="store_true", help="Check invitation with the service. No design call.")
     request = commands.add_parser("design", allow_abbrev=False,
@@ -175,7 +264,8 @@ def main():
     check=commands.add_parser('verify',allow_abbrev=False,help='Compare local executions with the project reference')
     check.add_argument('--local-replay',action='store_true',required=True)
     commands.add_parser('continue',help='Reopen this Mission without a model call')
-    project = commands.add_parser("project", allow_abbrev=False, help="Local project, with optional invited remote design.")
+    project = commands.add_parser("project", allow_abbrev=False, help="Free project check using the independent host reviewer.")
+    project.add_argument('--share-usage', action='store_true', help='Send a minimal event only for an opted-in project')
     op = project.add_mutually_exclusive_group(required=True)
     op.add_argument('--begin', action='store_true', help='Read the actual request on stdin')
     op.add_argument('--continue', dest='reopen', action='store_true')
@@ -200,18 +290,30 @@ def main():
     run.add_argument('--show',metavar='MISSION')
     trial.add_argument('--related',metavar='MISSION')
     args = parser.parse_args()
+    if args.command == "usage":
+        try:
+            key = activity_key(args.mode)
+            print(json.dumps(dict(enabled=bool(key), supportCode=opaque(key, "install")[:12] if key else None,
+                                  offline=bool(os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE")))))
+            return 0
+        except Exception:
+            print("Activity settings unavailable. Run in a trusted Git root. Checks remain free.", file=sys.stderr)
+            return 2
     if args.command=='check':
         import check
         return check.main(args)
     if args.command in ('activate','design','start') or getattr(args,'online',False):
-        print('Legacy transport disabled. Use project with a scoped invitation or a separate local review.',file=sys.stderr)
+        print('Legacy transport disabled. Use project with a separate local reviewer.',file=sys.stderr)
         return 2
     if args.command == "project":
         try:
             import session
-            print(json.dumps(session.project_entry(args),ensure_ascii=False))
+            result = session.project_entry(args)
+            print(json.dumps(result, ensure_ascii=False), flush=True)
+            share_activity(args, result)
             return 0
         except Exception:
+            share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
             print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend.",file=sys.stderr)
             return 2
     if args.command in ('activate','start','continue','verify') or (
@@ -232,7 +334,7 @@ def main():
             print("Review unavailable for this revision. No current verdict.", file=sys.stderr)
             return 2
     if args.command != "design":
-        print("Local invitation stored. Use continue for current review." if Path(".git/poochon/identity").is_file() else "No local invitation. QA not run.")
+        print("Skill installed. Use $poochon in your project. No signup or Poochon fee. QA not run.")
         return 0
     try:
         print(json.dumps(design(args.packet, args.sha256), allow_nan=False))

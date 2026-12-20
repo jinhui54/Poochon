@@ -1,4 +1,4 @@
-"""Thin invited client. Only a scoped brief and opaque references may leave the project."""
+"""Free local project checks and compatibility with previously authorized designs."""
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -534,11 +534,9 @@ def project_entry(args):
             if args.candidate_worktree and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON'):
                 save(locator,str(work).encode())
             return reviewed
+        result.update(next='Start a separate host reviewer and assign it with --local-review. No signup required.')
         if seat.exists():
             require(not args.review)
-            result.update(activation='ENROLLED',next='Check scope and send one approved abstract design brief.')
-
-        if seat.exists():
             return result
         if args.review:
             require(not gaps and re.fullmatch('[a-f0-9]{64}',args.review_sha256))
