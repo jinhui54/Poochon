@@ -11,11 +11,29 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlsplit
+from urllib.request import getproxies_environment
 
 from room import decode, require, unique
 
 HOST = 'poochon-qi-r22.onrender.com'
 ROOT = Path('.git/poochon')
+
+
+def service_connection(timeout):
+    """Use the Codex host's managed loopback proxy when it is configured."""
+    configured = getproxies_environment().get('https')
+    if not configured:
+        return http.client.HTTPSConnection(HOST, timeout=timeout)
+    proxy = urlsplit(configured)
+    require(proxy.scheme == 'http' and proxy.hostname in ('127.0.0.1', '::1', 'localhost'))
+    require(proxy.port is not None and 1 <= proxy.port <= 65535)
+    require(proxy.username is None and proxy.password is None and proxy.path in ('', '/')
+            and not proxy.query and not proxy.fragment)
+    address = '127.0.0.1' if proxy.hostname == 'localhost' else proxy.hostname
+    connection = http.client.HTTPSConnection(address, proxy.port, timeout=timeout)
+    connection.set_tunnel(HOST, port=443)
+    return connection
 
 
 def wire(value):
@@ -63,7 +81,7 @@ class RejectedDesign(ValueError):
 def remote(token, packet=None):
     require(packet is None or packet.get('v')==3)
     require(re.fullmatch(r'[A-Za-z0-9_-]{100,6144}={0,2}',token) and not token.startswith('sk-'))
-    c = http.client.HTTPSConnection(HOST,timeout=200)
+    c = service_connection(200)
     try:
         headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'}
         if packet is None:
@@ -632,7 +650,7 @@ def installation():
 
 def connect(path, key, data=None, timeout=15):
     require(not os.getenv('POOCHON_OFFLINE'))
-    c=http.client.HTTPSConnection(HOST,timeout=timeout)
+    c=service_connection(timeout)
     try:
         c.request('GET' if data is None else 'POST',path,body=None if data is None else wire(data),
                   headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
