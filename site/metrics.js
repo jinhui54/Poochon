@@ -18,6 +18,14 @@
     trail[name] = load()[name] || Date.now();
     try { localStorage.setItem(key, JSON.stringify(trail)); } catch (_) {}
   };
+  document.addEventListener("click", e => {
+    const link = e.target.closest?.("a[href]");
+    if (!link || link.origin !== location.origin) return;
+    if (link.hash === "#install") window.poochonEvent("Check Started");
+    if (link.hasAttribute("download") && /\/poochon-(kit\.zip|install\.py|preview\.zip)$/.test(link.pathname)) {
+      window.poochonEvent("Install Clicked");
+    }
+  }, {capture:true});
   const el = id => document.getElementById(id);
   if (!el("request")) return;
   const render = () => {

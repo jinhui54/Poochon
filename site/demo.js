@@ -7,7 +7,6 @@
   const verdict = document.getElementById("demo-verdict");
   let started = false;
   let completed = false;
-  let installed = false;
   const event = name => {
     try { window.poochonEvent?.(name); } catch (_) { /* Analytics must not affect the page. */ }
   };
@@ -46,9 +45,5 @@
   document.getElementById("increase").addEventListener("click", () => interact((Number(input.value) || 0) + 1));
   document.getElementById("boundary").addEventListener("click", () => interact(1950));
   input.addEventListener("input", () => { if (!started) { started = true; event("Demo Started"); } render(); });
-  document.querySelectorAll("[data-check-start]").forEach(link => link.addEventListener("click", () => event("Check Started")));
-  document.querySelectorAll("[data-install-click]").forEach(link => link.addEventListener("click", () => {
-    if (!installed) { installed = true; event("Install Clicked"); }
-  }));
   render();
 })();
