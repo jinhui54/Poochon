@@ -4,7 +4,7 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 ## One download
 
-Save the [Codex kit](https://poochon-web.vercel.app/poochon-kit.zip) from the [public website](https://poochon-web.vercel.app/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `da07104a411f4120b29c4f8bbf3305b6e1ae87756ecd1af8b925c2336414a9e8`. The kit pins the client snapshot `467202be7ad6768b2fdad964abd13ce615b54ff3`. The installer checks the inner archive before using it.
+Save the [Codex kit](https://poochon-web.vercel.app/poochon-kit.zip) from the [public website](https://poochon-web.vercel.app/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `699362e7d2aedaa89e8b7716a84f59615e7b38a5617569e86bd4d5287d7ed5c9`. The kit pins the client snapshot `c65bc4e385532c21676bf5c3d641792800707e2a`. The installer checks the inner archive before using it.
 
 From your project root, run
 
@@ -16,11 +16,17 @@ To uninstall this version, use the same command with `--remove`. User edits are 
 
 If you tried a previous preview, remove that exact Skill using its matching kit before installing this one. Keep old reports for reference. Start a fresh comparison before relying on a result.
 
-## Alpha service and feedback
+## Free access and feedback
 
-[Request optional Alpha service access](https://poochon-web.vercel.app/access.html). The public client works without an invitation for local checks. Remote quality review requires a scoped invitation and explicit consent to the brief shared with the service. Keep the invitation file outside Git and activate it once with the Skill. No AI credentials belong in the client. A download or install does not activate remote access. Codex usage may still cost you money.
+The public Skill is available to everyone. Download it directly without an invitation, application, account or Poochon fee. Use it in your original Codex project with `$poochon` and a local independent reviewer. The Skill needs no service key. Your existing Codex usage terms apply, and remote model usage may have a cost.
 
-Invited users can [copy a local feedback note](https://poochon-web.vercel.app/access.html#feedback) and send it to their inviter. Leave out secrets, source files, raw evidence and customer data. The timestamp summary is optional and stays in the browser until you copy or save it.
+You can [copy a local feedback note](https://poochon-web.vercel.app/access.html#feedback). Leave out secrets, source files, raw evidence and customer data. The timestamp summary is optional and stays in the browser until you copy or save it.
+
+### Optional activity sharing
+
+Checks work without sharing. To help us see where checks stall, ask Codex to enable Poochon usage sharing for this project, or run `python3 -EsB .agents/skills/poochon/room.py usage on` at the project root. Use `usage status` to see your support code and `usage off` to stop and remove the local ID before uninstalling. Enabling it does not upload previous checks.
+
+For opted-in project commands with `--share-usage`, the client sends Poochon a random project-install ID, an opaque check ID, the client build, protocol version and a stage such as started, assigned, expectations frozen, blocked, resumed, comparison matched or differed. No account name, path, request, code, logs, model prompt or evidence is included. Network services can see normal connection metadata. Events go to the existing Poochon service logs and may remain there after opting out. A support code lets you identify your installation voluntarily. Offline checks and `POOCHON_OFFLINE=1` or `DO_NOT_TRACK=1` suppress these signals. A signal cannot certify a result.
 
 ## If you have the separate files
 
@@ -50,7 +56,7 @@ Try one requirement from a change you just made. For example, if your app suppor
 
 Ask for the tested version, the expected and observed behavior and the local evidence you can inspect. If a browser or fixture is unavailable, keep that part unverified. The [demo](https://poochon-web.vercel.app/#demo) and [sample report](https://poochon-web.vercel.app/rebate.html) are examples only.
 
-Keep local checks labeled as local. Remote quality review requires an Alpha invitation and separate approval of the minimum information to share. Keep credentials, raw project files, private reports and customer records out of remote requests. Your Codex usage terms still apply.
+Keep local checks labeled as local. Review information before sharing it with a remote model. Keep credentials, raw project files, private reports and customer records out of remote requests. Your Codex usage terms still apply.
 
 ## Remove the project Skill
 

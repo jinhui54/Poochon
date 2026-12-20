@@ -1,5 +1,10 @@
 # Changelog
 
+## Developer Preview 3
+
+- Direct download and a free local independent check. No account, invitation, application, user quota or Poochon fee.
+- Add optional project activity sharing. It is off by default and has no effect on checks or decisions.
+
 ## Developer Preview 2
 
 - Check both independent readback branches against the current run. A missing or conflicting record leaves the result unverified.

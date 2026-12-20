@@ -24,13 +24,14 @@
     if (!link || link.origin !== location.origin) return;
     if (link.hash === "#install") window.poochonEvent("Check Started");
     if (link.hasAttribute("download") && /\/poochon-(kit\.zip|install\.py|preview\.zip)$/.test(link.pathname)) {
+      window.poochonEvent("Check Started");
       window.poochonEvent("Install Clicked");
     }
   }, {capture:true});
   const el = id => document.getElementById(id);
   if (!el("feedback-draft")) return;
   const render = () => {
-    const lines = ["Poochon Alpha feedback", "My reported step | " + el("stage").value];
+    const lines = ["Poochon Skill feedback", "My reported step | " + el("stage").value];
     if(el("times").checked) {
       const labels = {
         "Landing Viewed": "First page view",
@@ -48,7 +49,7 @@
   };
   el("feedback-draft").addEventListener("change",render);
   el("copy").addEventListener("click",async () => {
-    try {await navigator.clipboard.writeText(el("card").value); el("status").textContent = "Copied. Share it with your inviter when you choose."; }
+    try {await navigator.clipboard.writeText(el("card").value); el("status").textContent = "Copied. Share it only if you choose."; }
     catch (_) {el("card").select(); el("status").textContent="Press ⌘C or Ctrl+C to copy the selected text.";}
   });
   el("clear").addEventListener("click",()=>{
