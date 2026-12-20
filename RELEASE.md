@@ -1,0 +1,1 @@
+Unpublished preview. Allow only the files in public-assets.txt. Audit all reachable revisions, archive contents and installed files before release. No credential or customer asset is part of the distribution. Serving credentials belong only on the service. Never publish a user invitation.

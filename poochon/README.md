@@ -1,0 +1,1 @@
+Select `$poochon` in the active Codex project and describe what must work. Use the installed Skill in that project. Local review needs a separate reviewer and project tools. A remote design needs a compatible invitation and permission. Raw evidence stays local. Keep the matching installer for removal.

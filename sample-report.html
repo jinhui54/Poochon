@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Poochon | Sample acceptance report for account switching</title>
+<style>
+:root {
+  --ink:#162f33; --sub:#4b6062; --paper:#f6f3ec; --surface:#fffefa;
+  --rule:#bac8c4; --green:#155242; --mint:#dfeee3; --red:#9d361f;
+  --rose:#f9e5dc; --amber:#714d13; --ochre:#f8ecd1; --slate:#e7edec;
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:17px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+a{color:inherit;text-underline-offset:.22em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--red);outline-offset:4px}
+main,header,footer{width:min(100% - 3rem,1040px);margin-inline:auto}
+header,footer,nav,.row{display:flex;gap:1rem;flex-wrap:wrap;align-items:center}
+header,footer{justify-content:space-between}
+header{padding:1.25rem 0;border-bottom:1px solid var(--ink)}
+.brand{display:flex;gap:.65rem;align-items:center;font-size:1.2rem;font-weight:800;letter-spacing:-.04em}
+.mark{display:grid;place-items:center;width:1.8rem;height:1.8rem;color:white;background:var(--ink);border-radius:50%;font:700 1.25rem Georgia,serif}
+.eyebrow,dt,.kicker{font-size:.74rem;font-weight:780;letter-spacing:.12em;text-transform:uppercase}
+.eyebrow{color:var(--red)}
+h1,h2,h3,p,dl{margin:0}
+h1,h2{font:400 clamp(2.4rem,5.3vw,4.4rem)/1.04 Georgia,serif;letter-spacing:-.045em;text-wrap:balance}
+h1{max-width:17ch;margin:.7rem 0 1rem}
+h2{font-size:clamp(2rem,3.3vw,2.8rem)}
+h3{font-size:1.03rem;line-height:1.35}
+p{max-width:65ch}
+.hero{display:grid;grid-template-columns:1.4fr 1fr;align-items:start;gap:clamp(2rem,5vw,5rem);padding:2.5rem 0}
+small,.muted,.intro,footer{font-size:.9rem;color:var(--sub)}
+.intro{margin-top:.75rem;max-width:none}
+.panel{background:var(--surface);border-top:4px solid var(--green);padding:1.35rem;box-shadow:.5rem .5rem 0 #dfe6e1}
+.row{gap:.5rem;margin:.7rem 0}
+.panel p{font-size:.97rem}
+.panel p+p{margin-top:.8rem;border-top:1px solid var(--rule);padding-top:.8rem}
+.state{font-size:.78rem;font-weight:750;display:inline-block;border-radius:.25rem;padding:.22rem .58rem}
+.fail{color:var(--red);background:var(--rose)}
+.pass{color:var(--green);background:var(--mint)}
+.open{color:var(--amber);background:var(--ochre)}
+nav{font-size:.9rem;font-weight:700;border-block:1px solid var(--rule);padding:.78rem 0;gap:1.7rem}
+section{padding:2.2rem 0;scroll-margin-top:.6rem}
+section+section{border-top:1px solid var(--rule)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1.25rem}
+article{padding:1.3rem;background:var(--surface);border-top:3px solid var(--rule)}
+article.original{border-color:var(--red)}
+article.retest{border-color:var(--green)}
+article h3{margin:.75rem 0 .5rem}
+article p,dd,li{font-size:.96rem}
+dt{margin:.95rem 0 .2rem;color:var(--sub)}
+dd{margin:0}
+.follow{margin-top:1.5rem;display:grid;grid-template-columns:12rem 1fr;gap:1rem}
+ol{margin:1.3rem 0 1.3rem 1.35rem;padding:0}
+li{padding:.22rem 0 .55rem .45rem}
+li::marker{color:var(--green);font-weight:800}
+.callout{border-left:3px solid var(--ink);background:var(--slate);padding:1rem 1.2rem}
+.callout p{max-width:none;margin-top:.4rem;font-size:.94rem}
+footer{border-top:1px solid var(--ink);padding:1.25rem 0 2rem}
+@media (max-width:730px){
+  body{font-size:16px}
+  main,header,footer{width:calc(100% - 2.1rem)}
+  .hero,.cols,.follow{grid-template-columns:1fr}
+  .hero{gap:1.45rem;padding:1.6rem 0 1.8rem}
+  .panel,article{padding:1rem}
+  .follow{gap:.65rem}
+  nav{gap:1rem}
+  section{padding:1.6rem 0}
+  .eyebrow,.kicker,dt{font-size:.7rem}
+  footer{gap:.7rem}
+}
+@media print{
+  body{background:white;font-size:11pt}
+  main,header,footer{width:100%}
+  .hero,section,footer{padding:1rem 0}
+  nav,footer a{display:none}
+  .panel{box-shadow:none}
+  article,.callout,.follow,li{break-inside:avoid}
+  h1{font-size:32pt}
+  h2{font-size:22pt}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark" aria-hidden="true">P</span>Poochon</div>
+  <span class="kicker">Sample report</span>
+</header>
+<main>
+  <p class="intro"><strong>Illustration only.</strong> Both builds, accounts and observations below are fictional. This page contains no project data or live test results.</p>
+  <div class="hero">
+    <div>
+      <span class="eyebrow">Account switching</span>
+      <h1>Can the old account come back?</h1>
+      <p>After switching to B, the user should only see B’s links, even if a request from A finishes last.</p>
+    </div>
+    <aside class="panel" aria-label="Illustrative decision">
+      <div class="kicker">Decision for this check</div>
+      <div class="row"><span class="state fail">Original failed</span><span aria-hidden="true">→</span><span class="state pass">Repair passed</span></div>
+      <p>The repaired screen kept the current account’s links when the delayed response arrived.</p>
+      <p><strong>Still open</strong><br>Could the second account open a private destination directly? This UI check cannot answer that.</p>
+    </aside>
+  </div>
+  <nav aria-label="Report sections">
+    <a href="#results">Test results</a>
+    <a href="#process">Execution steps</a>
+  </nav>
+  <section id="results">
+    <h2>Test results</h2>
+    <p class="muted" style="margin-top:.65rem">Same two test accounts, same response order, one change to the screen.</p>
+    <div class="cols">
+      <article class="original">
+        <span class="state fail">Failed · First build</span>
+        <h3>An old shortcut reappeared</h3>
+        <p>B’s page first showed “Blue folder” alone. After A’s delayed response, the sidebar also showed “Amber folder” from A.</p>
+        <dl>
+          <dt>Why it matters</dt>
+          <dd>Someone sharing this machine could see a private folder name. A later refresh hid the problem.</dd>
+        </dl>
+      </article>
+      <article class="retest">
+        <span class="state pass">Passed · Repair</span>
+        <h3>Only the current shortcut remained</h3>
+        <p>“Blue folder” stayed visible when A’s response arrived. “Amber folder” did not reappear during the switch or after a reload.</p>
+        <dl>
+          <dt>Scope of the pass</dt>
+          <dd>The observed sidebar handled this delayed success. A late error and a switch back to A remain untested.</dd>
+        </dl>
+      </article>
+    </div>
+    <div class="follow">
+      <div><span class="state open">Access check unverified</span></div>
+      <p>Before relying on access isolation, use an authorized local session for B to request A’s destination directly. Verify that the server denies access and returns no private content.</p>
+    </div>
+  </section>
+  <section id="process">
+    <h2>Execution steps</h2>
+    <ol>
+      <li>Write down which account owns each link. Define failure as any appearance of A’s link after the switch to B.</li>
+      <li>Open A in a local browser. Delay the response that contains “Amber folder”.</li>
+      <li>Switch to B. Let B’s response finish and check the sidebar for “Blue folder”.</li>
+      <li>Release A’s response, inspect the sidebar immediately and then reload. Keep the observations from both moments.</li>
+      <li>Repeat the sequence on the repair with the same inputs. Preserve the first failure alongside the retest.</li>
+    </ol>
+    <div class="callout">
+      <h3>What a reviewer would need</h3>
+      <p>Keep each build identifier, a trace showing response order and a record of the visible links at each step. Protect those originals in the test environment. This example includes no raw evidence and cannot certify a release.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <span>Poochon · Illustrative acceptance report</span>
+  <a href="CASES.md">Explore three checks</a>
+  <a href="index.html">Try the demo</a>
+</footer>
+</body>
+</html>

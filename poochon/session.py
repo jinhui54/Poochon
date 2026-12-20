@@ -1,0 +1,970 @@
+"""Thin invited client. Only a scoped brief and opaque references may leave the project."""
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
+import fcntl
+import http.client
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from room import decode, require, unique
+
+HOST = 'poochon-qi-r22.onrender.com'
+ROOT = Path('.git/poochon')
+
+
+def wire(value):
+    return json.dumps(value,ensure_ascii=False,sort_keys=True,allow_nan=False,separators=(',',':')).encode()
+
+
+def digest(value):
+    return sha256(wire(value)).hexdigest()
+
+
+def read(path, maximum=65536):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size <= maximum)
+    return path.read_bytes()
+
+
+def save(path, raw):
+    require(not path.is_symlink())
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, path)
+
+
+def target():
+    def git(*args):
+        return subprocess.check_output(['git','--no-replace-objects','-c','core.hooksPath=/dev/null',
+            '-c','core.fsmonitor=false',*args],stderr=subprocess.DEVNULL,timeout=6,
+            env=dict(PATH='/usr/bin:/bin',GIT_NO_LAZY_FETCH='1',GIT_ALLOW_PROTOCOL='',GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null'))
+    commit,tree = git('rev-parse','HEAD','HEAD^{tree}').decode().splitlines()
+    require(re.fullmatch('[0-9a-f]{40}',commit) and re.fullmatch('[0-9a-f]{40}',tree))
+    for name in ('app.py','reference.py','spec.txt','requirement.txt'):
+        require(git('show','HEAD:'+name)==read(Path(name)))
+    return dict(commit=commit,tree=tree)
+
+
+class Delivered(dict):
+    """Local-only observation, not a field an endpoint can supply."""
+
+
+class RejectedDesign(ValueError):
+    pass
+
+
+def remote(token, packet=None):
+    require(packet is None or packet.get('v')==3)
+    require(re.fullmatch(r'[A-Za-z0-9_-]{100,6144}={0,2}',token) and not token.startswith('sk-'))
+    c = http.client.HTTPSConnection(HOST,timeout=200)
+    try:
+        headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'}
+        if packet is None:
+            c.request('GET','/v1/identity',headers=headers)
+        else:
+            c.request('POST','/v1/design',body=wire(packet),headers=headers)
+        r=c.getresponse()
+        if r.status!=200 and packet is not None:
+            detail=dict(http=r.status,stage='UNKNOWN')
+            if r.status==409 and r.headers.get_content_type()=='application/json':
+                failure=json.loads(r.read(4096),object_pairs_hook=unique)
+                if failure.get('error')=='NOT_VERIFIED' and failure.get('stage') in (
+                        'INPUT_COUNT','INFERENCE','RESPONSE','OUTPUT','PROPOSAL_REJECTED'):
+                    detail['stage']=failure['stage']
+                    code=failure.get('providerHttpStatus')
+                    if type(code) is int and 400<=code<=599:
+                        detail['providerHttpStatus']=code
+                    rated=failure.get('rated',{})
+                    if re.fullmatch(r'gpt-6\.2-sol(?:-\d{4}-\d\d-\d\d)?',rated.get('actualModel','')) and re.fullmatch(
+                            '[a-zA-Z0-9_-]{4,96}',rated.get('providerRequestId','')) and not rated['providerRequestId'].startswith('sk-'):
+                        detail.update(actualModel=rated['actualModel'],providerRequestId=rated['providerRequestId'])
+                        usage=rated.get('usage',{})
+                        if all(type(usage.get(k)) is int and 0<=usage[k]<=6600 for k in ('input_tokens','output_tokens')):
+                            detail.update(inputTokens=usage['input_tokens'],outputTokens=usage['output_tokens'])
+                        for k in ('latencyMs','standardRateUSD'):
+                            if type(rated.get(k)) in (int,float) and 0<=rated[k]<=300000:
+                                detail[k]=rated[k]
+            raise RejectedDesign(detail)
+        require(r.status==200 and r.headers.get_content_type()=='application/json')
+        reply = decode(r.read(65537),65536,versions=(1,2,3))
+        if packet is not None:
+            require(reply["requestSha256"]==digest(packet))
+            return Delivered(reply)
+        return reply
+    finally:
+        c.close()
+
+
+def obj(value):
+    require(type(value) is dict and 0 < len(value) <= 40 and all(
+        re.fullmatch('[a-zA-Z_][a-zA-Z_0-9]{0,63}',k) and type(n) is int and abs(n)<2**53
+        for k,n in value.items()))
+    return value
+
+
+def samples(design):
+    rows=[obj(json.loads(design['proposal'][name],object_pairs_hook=unique)) for name in ('variant','control')]
+    require(rows[0]!=rows[1])
+    return rows
+
+
+def activate(path):
+    old=decode(read(ROOT/'identity'),16384) if (ROOT/'identity').exists() else None
+    require(not path.resolve().is_relative_to(Path.cwd()) and not path.stat().st_mode & 0o077)
+    token=read(path,8192).decode('ascii').strip()
+    identity=remote(token)
+    require(identity['baseline']==target()['commit'] and identity['expires']>time.time())
+    source(identity)
+    if old:
+        require('pending' not in old and 'writing' not in old and not old.get('snapshots') and identity['tasks'])
+        require(not any(ROOT.glob("*.json")))
+        prior=old['scope']
+        if prior['tasks']:
+            # A replacement for an unused grant must change only the serving process.
+            require(prior['boot']!=identity['boot'] and dict(prior,boot=identity['boot'])==identity)
+        require(all(identity[k]==old['scope'][k] for k in ('user','project','reference','baseline','schema')))
+    save(ROOT/'identity',wire(dict(v=1,token=token,scope=identity)))
+    return dict(status='ACTIVATED',project=identity['project'],user=identity['user'],
+                expires=identity['expires'],slots=len(identity['tasks']),verdict='NOT_RUN')
+
+
+def source(scope):
+    require(sha256(read(Path('reference.py'))).hexdigest()==scope['reference'])
+    action=read(Path('requirement.txt'),2048).decode().strip()
+    expected=' '.join(read(Path('spec.txt'),2048).decode().splitlines())
+    require(digest(expected)==scope['schema'])
+    for text in [action,expected]:
+        require(0<len(text)<=500 and text.isprintable() and not re.search(
+            r'(sk-|Bearer |://|/Users/|@|-----BEGIN)',text))
+    return action,expected
+
+
+def invocation():
+    # The active agent forwards only the invoking line locally. Do not scan unrelated sessions.
+    line=sys.stdin.buffer.read(4097).decode().strip()
+    require(0<len(line)<=4096 and re.search(r'(?<!\S)[$@]poochon(?![\w-])',line))
+    return dict(line=line,thread=os.environ.get('CODEX_THREAD_ID'),origin='AGENT_SUPPLIED')
+
+
+def validate(state, scope):
+    packet,design=state['packet'],state['design']
+    require(state["pinned"]==digest([packet,design,state["origin"]]))
+    require(design['serviceVersion']==scope['version'] and design['mode']=='REMOTE_LLM'
+            and design['requestSha256']==digest(packet) and design['inference'])
+    require(all(design[k]==packet[k] for k in ('mission','contractDigest','candidate','requestId')))
+    require(all(m['fallback'] is False and m['providerRequestId'] for m in design['inference']))
+    binding=design['methodBinding']
+    require(binding==dict(requirementDigest=packet['contractDigest'],riskDigest=digest(design['proposal']['risk']),
+             selected=design['proposal']['knowledgeIds'],designDigest=digest(design['proposal']),subject='CANDIDATE_ONLY'))
+    require(design['proposal']['knowledgeIds']==design['inference'][-1]['selected'])
+    require(all(design['proposal'][k]==design['inference'][-1][k] for k in ('risk','control','variant')))
+    require(state['reviews'] == [] or state['reviews'][0]['target']['commit']==packet['candidate'])
+    require(type(design['v']) is int and design['v']==packet['v']==scope['v'])
+    if packet['v']==1:
+        require('adviceTrace' not in design and not any('uses' in step for step in design['inference']))
+        require(not any('source' in review for review in state['reviews']))
+    if packet['v']==2:
+        plan=design['proposal']
+        trace=design['adviceTrace']
+        require(design['v']==2 and trace['subject']=='DESIGN_ONLY'
+                and trace['arm'] in {t['arm'] for t in scope['tasks']}
+                and trace['designDigest']==binding['designDigest']
+                and trace['mechanism']==plan['interpretation']
+                and trace['investigation']==plan['investigation']
+                and trace['oracleCandidate']==plan['oracleDesign'])
+        require(trace['uses']==design['inference'][-1]['uses'])
+        require(1<=len(trace['uses'])<=2 and [x['id'] for x in trace['uses']]==plan['knowledgeIds'])
+        a,b=samples(design)
+        for use in trace['uses']:
+            require(use['id'] in trace['visible'] and use['id'] in trace['eligible'])
+            require(set(use)=={'id','field','why'} and a[use['field']]!=b[use['field']])
+            require(isinstance(use['why'],str) and 0<len(use['why'].strip())<=300)
+    for r in state['reviews']:
+        parts=[design,r['target'],r['rows']]
+        if packet['v']==2:
+            require(r['source']['candidate']==r['target']['commit']
+                    and r['source']['question']==digest(design['proposal']['investigation'])
+                    and r['source']['reference']==scope['reference'])
+            parts.append(r['source'])
+        require(r['proof']==digest(parts))
+        require([a['input'] for a in r['rows']]==samples(design))
+        require(r['decision']==decision(r['rows']))
+
+
+def decision(rows):
+    return 'PASS' if all(obj(r['actual'])==obj(r['expected']) for r in rows) else 'FAIL'
+
+
+def source_receipt(check,current,question):
+    # Agent interpretation is advisory. Only check the excerpt against the frozen source.
+    require(set(check)=={'candidate','first','last','quote','answer'})
+    first,last=check['first'],check['last']
+    raw=read(Path('app.py'),32000)
+    lines=raw.decode().splitlines()
+    require(check['candidate']==current['commit'] and type(first) is int and type(last) is int
+            and 1<=first<=last<=len(lines) and last-first<16)
+    quote='\n'.join(lines[first-1:last])
+    require(quote.strip() and quote==check['quote'] and isinstance(check['answer'],str)
+            and 0<len(check['answer'].strip())<=400 and check['answer'].isprintable())
+    return dict(candidate=current['commit'],first=first,last=last,excerpt=digest(quote),
+                file=sha256(raw).hexdigest(),answer=check['answer'],question=digest(question),
+                reference=sha256(read(Path('reference.py'))).hexdigest())
+
+
+def compare(state, observed, current):
+    # No commands or code from a proposal. Only local, explicitly authorised CLI files.
+    v2=state['packet']['v']==2
+    if v2:
+        require(type(observed) is dict and set(observed)=={'source','rows'})
+        evidence=source_receipt(observed['source'],current,state['design']['proposal']['investigation'])
+        observed=observed['rows']
+    values=samples(state['design'])
+    require(type(observed) is list and len(observed)==len(values))
+    rows=[]
+    for example,trace in zip(values,observed):
+        require(set(trace)=={'input','actual'} and obj(trace['input'])==example)
+        actual=obj(trace['actual'])
+        require(actual==local_check('app.py',example))
+        expected=local_check('reference.py',example)
+        rows.append(dict(input=example,actual=actual,expected=expected))
+    require(current==target())
+    history=state['reviews']
+    if history and current==history[-1]['target']:
+        require(rows==history[-1]['rows'] and (not v2 or evidence==history[-1]['source']))
+        return
+    require(history or current['commit']==state['packet']['candidate'])
+    require(not any(r['target']==current for r in history))
+    parts=[state['design'],current,rows]
+    if v2:
+        parts.append(evidence)
+    history.append(dict(target=current,decision=decision(rows),rows=rows,
+        proof=digest(parts),reviewedAt=datetime.now(timezone.utc).isoformat(),
+        **({'source':evidence} if v2 else {})))
+
+
+def local_check(name,value):
+    return isolated(read(Path(name),32000),value)
+
+
+def isolated(source_bytes,value):
+    # Isolated cold readback. Never give the subject access to the invitation,
+    # the oracle, network, other files in the project or the parent environment.
+    profile='''(version 1)
+    (allow default)
+    (deny file-read* (subpath (param "PROJECT"))(subpath "/Users")(subpath "/Volumes")(subpath "/private/tmp")(subpath "/private/var/folders")(subpath "/private/var/root")(subpath "/Library/Keychains"))
+    (deny file-write* network* appleevent-send process-fork process-exec)(deny mach-lookup (global-name "com.apple.securityd"))
+    (allow process-exec (subpath "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework"))
+    (allow sysctl-read)(allow mach-lookup (global-name "com.apple.system.logger"))
+
+    (allow file-read-metadata (literal "/Users"))'''
+    out=subprocess.run(['/usr/bin/sandbox-exec','-D','PROJECT='+str(Path.cwd()),'-p',profile,
+          '/Library/Developer/CommandLineTools/usr/bin/python3','-IBS','-c',source_bytes.decode()],
+          input=wire(value),capture_output=True,env={'LC_ALL':'C'},timeout=4,cwd='/')
+    require(out.returncode==0 and len(out.stdout)<8192 and not out.stderr)
+    return obj(json.loads(out.stdout,object_pairs_hook=unique))
+
+
+def ready():
+    try:
+        return isolated(b"import json;print(json.dumps(dict(ok=1)))",{})=={"ok":1}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def run(args):
+    from display import render
+    require(Path('.git').is_dir() and not Path('.git').is_symlink())
+    os.umask(0o077)
+    ROOT.mkdir(exist_ok=True,mode=0o700)
+    require(not ROOT.is_symlink() and not ROOT.stat().st_mode & 0o077)
+    require(not (ROOT/'lock').is_symlink())
+    with (ROOT/'lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if args.command=='activate':
+            return activate(args.invite)
+        identity=decode(read(ROOT/'identity'),16384)
+        scope=identity['scope']
+        if args.command=='doctor':
+            available=ready()
+            online=getattr(args,'online',False)
+            access='UNCHECKED'
+            if online:
+                try:
+                    answer=remote(identity['token'])
+                    if answer==scope:
+                        access='MATCHED'
+                    elif scope['v']==2 and answer==dict(v=2,status='IDENTITY_ONLY',remaining=None,
+                          **{k:scope[k] for k in ('user','project','version','expires')}):
+                        access='IDENTITY_ONLY'
+                    else:
+                        access='NOT_VERIFIED'
+                except (ValueError, OSError, http.client.HTTPException):
+                    access='NOT_VERIFIED'
+            used=len(identity.get('snapshots',{}))
+            pending='pending' in identity or 'writing' in identity
+            can_start=(available and not pending and used<len(scope['tasks'])
+                       and time.time()<scope['expires'] and access in ('MATCHED','UNCHECKED'))
+            action='CHECK_PRIOR_REQUEST' if pending else 'START_IF_AUTHORIZED' if can_start else (
+                'READ_SAVED_REVIEW' if used else 'CHECK_ACCESS' if access in ('NOT_VERIFIED','IDENTITY_ONLY') else 'HISTORY_ONLY')
+            return dict(status='ACCESS_CHECK' if online else 'LOCAL_ONLY',replayAvailable=available,
+                        nextAction=action, protocol=scope['v'], remoteScope=access, savedReviews=used,
+                        pendingRequest=pending, invitationExpired=time.time()>=scope['expires'],
+                        assignedSlots=len(scope['tasks']),verdict='NOT_VERIFIED')
+        action,expected=source(scope)
+        contract=digest([action,expected])
+        mission=digest([scope['user'],scope['project'],contract])
+        record=ROOT/(mission+'.json')
+        candidate=scope['baseline']
+        current=target()
+        packet=dict(v=scope['v'],action=action,expected=expected,contractDigest=contract,mission=mission,
+                    candidate=candidate,requestId=digest([mission,candidate]))
+        if record.exists():
+            raw=read(record,1048576)
+            state=decode(raw,1048576)
+            require(state['packet']==packet and raw==wire(state))
+            if 'writing' in identity:
+                # Only finish a previously pinned local write. Never trust a file on its own.
+                require(args.command=='continue')
+                require(identity['writing']==[mission,packet['requestId'],digest(state)])
+                validate(state,scope)
+                if mission not in identity.get('snapshots',{}):
+                    require(identity.pop('pending',None)==packet['requestId'] and not state['reviews'])
+                else:
+                    require('pending' not in identity)
+                identity.pop('writing')
+                identity.setdefault('snapshots',{})[mission]=digest(state)
+                save(ROOT/'identity',wire(identity))
+            require(identity.get('snapshots',{}).get(mission)==digest(state))
+        else:
+            require('writing' not in identity and mission not in identity.get('snapshots',{}))
+            require(args.command=='start' and args.synthetic and current['commit']==candidate)
+            origin=invocation()
+            if not scope['tasks']:
+                print('No design credits assigned. No request sent.',file=sys.stderr)
+                raise ValueError()
+            if time.time()>=scope['expires']:
+                print('Invitation expired. Historical review only.',file=sys.stderr)
+                raise ValueError()
+            if not ready():
+                print('Local replay isolation unavailable. No request sent.',file=sys.stderr)
+                raise ValueError()
+            require('pending' not in identity and len(identity.get('snapshots',{}))<len(scope['tasks']))
+            require(remote(identity['token'])==scope)
+            # A missing response cannot establish that a paid request never started.
+            identity['pending']=packet['requestId']
+            save(ROOT/'identity',wire(identity))
+            design=remote(identity['token'],packet)
+            origin['serviceReplyDigest']=digest(design) if type(design) is Delivered else None
+            state=dict(v=1,packet=packet,origin=origin,design=design,reviews=[],pinned=digest([packet,design,origin]))
+        validate(state,scope)
+        design=state['design']
+        cases=samples(design)
+        if args.command=='verify':
+            require(args.local_replay)
+            compare(state,json.loads(sys.stdin.buffer.read(65537),object_pairs_hook=unique),current)
+        reviews=state['reviews']
+        latest=reviews[-1] if reviews and reviews[-1]['target']==current else None
+        if args.command!='continue' and (not record.exists() or identity['snapshots'][mission]!=digest(state)):
+            if record.exists():
+                require(identity['snapshots'][mission]==sha256(read(record,1048576)).hexdigest())
+            # Persist intent under the same lock before replacing either version of the record.
+            save(ROOT/'identity',wire(dict(identity,writing=[mission,packet['requestId'],digest(state)])))
+            if not record.exists():
+                require(identity.pop('pending')==packet['requestId'])
+            identity.setdefault('snapshots',{})[mission]=digest(state)
+            save(record,wire(state))
+            save(ROOT/'identity',wire(identity))
+        else:
+            require(identity['snapshots'][mission]==digest(state))
+        report=ROOT/(mission+'.html')
+        if latest or not reviews:
+            delivered=state['origin'].get('serviceReplyDigest')==digest(design)
+            save(report,render(packet,design,reviews,service_reply=delivered).encode())
+        progress={}
+        if scope['v']==2:
+            if latest:
+                require(latest['source']['file']==sha256(read(Path('app.py'),32000)).hexdigest())
+            progress=dict(sourceRequired=not latest,source=latest['source'] if latest else None,
+                          methodApplications=design['adviceTrace']['uses'],
+                          nextAction=design['proposal']['investigation'] if not latest else
+                              design['proposal']['next'] if latest['decision']=='FAIL' else 'REVIEW_REMAINING_SCOPE',
+                          observedDifferences=[i for i,row in enumerate(latest['rows'],1)
+                                               if row['actual']!=row['expected']] if latest else [],
+                          incrementalContribution='NOT_MEASURED')
+        return dict(status='REVIEWED' if latest else 'EXECUTION_REQUIRED', **progress,
+                    verdict=latest['decision'] if latest else 'NOT_VERIFIED',
+                    mission=mission, candidate=current['commit'],cases=cases,
+                    analysis=design['proposal'], roundCount=len(reviews),
+                    comparison=latest['rows'] if latest else [],
+                    report=str(report.resolve()) if latest or not reviews else None,
+                    acceptance='FOUNDER_DECISION_OPEN')
+
+
+def review_window(view):
+    def instant(value):
+        require(isinstance(value,str) and re.fullmatch(
+            r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})',value))
+        return datetime.fromisoformat(value.replace('Z','+00:00'))
+    require(set(view)=={'v','project','thread','mission','contractDigest','requestSha256',
+                        'evidence','report','next','reviews','acceptance','validUntil'} and view['v']==1)
+    dates=[instant(row['reviewedAt']) for row in view['reviews']]
+    require(dates and dates==sorted(dates) and instant(view['report']['asOf'])==dates[-1])
+    return dates[-1] <= datetime.now(timezone.utc) < instant(view['validUntil'])
+
+
+def project_entry(args):
+    """Local transport of one explicit request. A review is pinned by the independent recipient."""
+    from room import resume
+    from display import render_project
+    os.umask(0o077)
+    root=Path.cwd().resolve()
+    session=os.environ.get('CODEX_THREAD_ID') or os.environ.get('CODEX_SESSION_ID')
+    require(session and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}',session))
+    require((root/'.git').exists() and not (root/'.git').is_symlink())
+    require(not args.brief or args.begin)
+    require(not args.local_review or args.assign)
+    if args.brief:
+        args.design=True
+    actor=session
+    require(bool(args.request)==bool(args.freeze or args.verify))
+    if args.request:
+        require(args.request.is_absolute() and args.request.resolve(strict=True)==args.request and
+                args.request.name=='request.json' and args.request.is_relative_to(Path.home()/'.poochon/requests'))
+        origin=decode(read(args.request,1048576),1048576)
+        session=origin['thread']
+        require(actor!=session and args.mission==origin['mission'])
+    work=args.candidate_worktree or root
+    def current(ancestor=None,source=None):
+        return revision_at(root,work,ancestor,source)
+    revision=current()
+    project=digest(str(root))
+    store=Path.home()/'.poochon'/'requests'/project/digest(session)
+    require(store.resolve()==store and not store.is_relative_to(root))
+    def directory(d):
+        if args.begin or args.activate or args.scope:
+            d.mkdir(mode=0o700,exist_ok=True)
+        require(d.is_dir() and not d.is_symlink() and d.stat().st_uid==os.getuid() and not d.stat().st_mode&0o077)
+    for d in (store.parents[2],store.parents[1],store.parent,store):
+        directory(d)
+    seat=store.parent/'invitation'
+    if args.scope:
+        require(not args.request and not args.attachment and not args.mission)
+        if not seat.exists():
+            return dict(status='LOCAL_ONLY',remote='NOT_CALLED')
+        d=decode(read(seat),65536,versions=(3,))
+        require(d['scope']['reference']==project and digest(d['words'])==d['scope']['schema'])
+        return dict(status='ENROLLED' if d['scope']['expires']>time.time() else 'EXPIRED',
+                    vocabulary=d['words'],remote='NOT_CALLED')
+    if args.activate:
+        require(not args.request and not args.attachment and not args.candidate_worktree)
+        return enroll(args.activate,seat,project,root)
+    def evidence(p):
+        require(p.is_absolute() and p.resolve(strict=True)==p)
+        return sha256(read(p,16*1024*1024)).hexdigest()
+    def selected(p):
+        p=p.absolute()
+        try:
+            require(p.suffix.lower() in ['.png','.jpg','.jpeg','.webp','.md','.txt','.pdf','.csv','.json','.html'])
+            return dict(path=str(p),sha256=evidence(p))
+        except (ValueError,RuntimeError,OSError):
+            return dict(path=str(p),sha256=None)
+    require(bool(args.review)==bool(args.review_sha256))
+    if args.review:
+        require(args.review.is_absolute() and args.review.resolve(strict=True)==args.review)
+    require(not args.attachment or args.begin)
+    if args.begin:
+        require(not args.mission and len(args.attachment)<=20)
+        raw=sys.stdin.buffer.read(131073)
+        require(0<len(raw)<=131072)
+        msg=raw.decode()
+        require(msg.strip() and not re.search(r'sk-(?:proj-)?[a-zA-Z0-9_-]{18,}|-----BEGIN .*PRIVATE KEY', msg))
+        mission='mission-'+digest([project,session,sha256(raw).hexdigest()])[:24]
+        files=[selected(p) for p in args.attachment]
+    else:
+        choices=[p.name for p in store.glob('mission-*') if (p/'request.json').is_file()]
+        if args.mission is None:
+            require(len(choices)==1)
+        mission=args.mission or choices[0]
+        require(mission in choices)
+    require(re.fullmatch('mission-[0-9a-f]{24}',mission))
+    folder=store/mission
+    directory(folder)
+    packet=folder/'request.json'
+    require(not args.request or args.request==packet)
+    with os.fdopen(os.open(folder/'lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+b') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if args.begin and not packet.exists():
+            save(packet,wire(dict(v=1,mission=mission,project=project,thread=session,
+                candidate=revision['commit'],tree=revision['tree'],original=msg,files=files,
+                origin='AGENT_SUPPLIED_LOCAL',contractDigest=digest([msg,files]))))
+        doc=decode(read(packet,1048576),1048576)
+        require(doc['mission']==mission and doc['project']==project and doc['thread']==session)
+        require(mission=='mission-'+digest([project,session,sha256(doc['original'].encode()).hexdigest()])[:24])
+        require(doc['contractDigest']==digest([doc['original'],doc['files']]))
+        if args.begin:
+            require(files==doc['files'] and msg==doc['original'])
+        locator=folder/'active-worktree'
+        if not args.candidate_worktree and locator.exists():
+            work=Path(read(locator,4096).decode())
+            revision=current(doc['candidate'])
+        gaps=[i for i,f in enumerate(doc['files']) if selected(Path(f['path']))!=f or not f['sha256']]
+        result=dict(status='LOCAL_HANDOFF',mission=mission,candidate=revision,initial=doc['candidate'],
+                    request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
+                    dispatch='NOT_SENT',remote='NOT_CALLED',workingCopy='NOT_VERIFIED',verdict='NOT_VERIFIED')
+        pinfile=folder/'review-pin'
+        if args.design or args.request or args.assign or (folder/'dispatch.json').exists() or (folder/'local-assignment').exists():
+            if args.local_review:
+                require(not gaps and not (folder/'dispatch.json').exists() and not pinfile.exists()
+                        and not (folder/'design.json').exists() and args.assign!=session
+                        and re.fullmatch('[a-zA-Z0-9_-]{6,128}',args.assign))
+                record=folder/'local-assignment'
+                if not record.exists():
+                    save(record,wire(dict(v=1,reviewer=args.assign,target=revision,request=evidence(packet))))
+                require(decode(read(record),4096)['reviewer']==args.assign)
+            if not (folder/'local-assignment').exists():
+                require((folder/'dispatch.json').exists() or args.design)
+            reviewed=project_checks(folder,seat,doc,revision,result,args,actor,current)
+            if args.candidate_worktree and reviewed['status'] in ('DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON'):
+                save(locator,str(work).encode())
+            return reviewed
+        if seat.exists():
+            require(not args.review)
+            result.update(activation='ENROLLED',next='Check scope and send one approved abstract design brief.')
+
+        if seat.exists():
+            return result
+        if args.review:
+            require(not gaps and re.fullmatch('[a-f0-9]{64}',args.review_sha256))
+            pin=args.review_sha256
+        elif pinfile.exists():
+            pin=read(pinfile).decode('ascii')
+            require(re.fullmatch('[a-f0-9]{64}',pin))
+        else:
+            return result
+        snapshot=folder/(pin+'.json')
+        path=args.review or snapshot
+        blob=read(path)
+        require(sha256(blob).hexdigest()==pin)
+        review=decode(blob,65536)
+        if not args.review and (gaps or review['reviews'][-1]['target']!=revision):
+            result.update(status='REVIEW_OUTDATED')
+            return result
+        if not review_window(review):
+            require(not args.review)
+            result.update(status='REVIEW_OUTDATED')
+            return result
+        detail=resume(packet,path,pin,project=True)
+        latest=detail['reviews'][-1]
+        require(detail['reviews'][0]['target']['tree']==doc['tree'])
+        require(latest['target']==revision and review['acceptance']=='OPEN')
+        require(review['project']==project and review['thread']==session)
+        payload=review['report']
+        expected='NOT_VERIFIED' if payload['verdict']=='PARTIAL' else payload['verdict']
+        require(latest['decision']==expected and review['evidence'])
+        require(latest['proof']==digest(review['evidence']))
+        for item in review['evidence']:
+            if evidence(Path(item['path']))!=item['sha256']:
+                raise ValueError()
+        if pinfile.exists() and args.review:
+            prev=read(pinfile).decode('ascii')
+            old=read(folder/(prev+'.json'))
+            require(sha256(old).hexdigest()==prev)
+            prior=decode(old,65536)['reviews']
+            require(pin==prev or (len(detail['reviews'])>len(prior) and detail['reviews'][:len(prior)]==prior))
+        require(current()==revision)
+        html=render_project(payload).encode()
+        require(review_window(review))
+        output=folder/(pin+'.html')
+        if args.review:
+            save(snapshot,blob)
+            save(output,html)
+            save(pinfile,pin.encode('ascii'))
+        require(read(output,1048576)==html)
+        result.update(status='HISTORICAL_ONLY',recordedDecision=latest['decision'],report=str(output),
+                      acceptance='OPEN',next=detail['next'],reviewCount=len(detail['reviews']))
+        return result
+
+def revision_at(root, path, ancestor=None, source=None):
+    """Select an explicit registered checkout of the very same repository."""
+    env=dict(PATH='/usr/bin:/bin',GIT_NO_LAZY_FETCH='1',GIT_ALLOW_PROTOCOL='',
+             GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')
+    def git(d,*args):
+        return subprocess.check_output(['/usr/bin/git','--no-replace-objects','-c','core.hooksPath=/dev/null',
+            '-c','core.fsmonitor=false','-C',str(d),*args],env=env,timeout=8,stderr=subprocess.DEVNULL)
+    require(path.is_absolute() and path.resolve(strict=True)==path)
+    def identity(d):
+        top,common,head,tree=git(d,'rev-parse','--path-format=absolute','--show-toplevel',
+                                  '--git-common-dir','HEAD','HEAD^{tree}').decode().splitlines()
+        require(Path(top).resolve()==d and all(re.fullmatch('[a-f0-9]{40}',x) for x in (head,tree)))
+        return Path(common).resolve(),dict(commit=head,tree=tree)
+    common,rev=identity(path)
+    require(identity(root)[0]==common and b'worktree '+os.fsencode(path) in
+            git(root,'worktree','list','--porcelain','-z').split(b'\0'))
+    if ancestor:
+        require(re.fullmatch('[0-9a-f]{40}',ancestor))
+        git(path,'merge-base','--is-ancestor',ancestor,rev['commit'])
+    if source is not None:
+        file=path/source['file']
+        require(file.is_relative_to(path) and file.resolve(strict=True)==file and file!=path)
+        blob=read(file,16*1024*1024)
+        require(sha256(blob).hexdigest()==source['sha256'] and
+                git(path,'show',rev['commit']+':'+str(file.relative_to(path)))==blob)
+    return rev
+
+
+def enroll(path, seat, project, root):
+    require(path.is_absolute() and path.resolve(strict=True)==path and not path.is_relative_to(root)
+            and path.stat().st_uid==os.getuid() and not path.stat().st_mode & 0o077)
+    invite=decode(read(path),65536,versions=(3,))
+    require(set(invite)=={'v','words','ticket'})
+    words=invite['words']
+    require(isinstance(words,list) and 1<=len(words)<=1800 and words==sorted(set(words))
+            and all(re.fullmatch('[a-z]{1,23}',w) for w in words))
+    scope=remote(invite['ticket'])
+    require(scope['v']==3 and scope['reference']==project and scope['schema']==digest(words)
+            and scope['tasks'] and scope['expires']>time.time())
+    revision_at(root,root,scope['baseline'])
+    save(seat,wire(dict(invite,scope=scope)))
+    return dict(status='PROJECT_ACTIVATED',expires=scope['expires'],version=scope['version'],
+                verdict='NOT_VERIFIED')
+
+
+def project_packet(doc, consent, brief, version):
+    """Use only an enrolled, locally approved vocabulary. Never send source or user messages."""
+    scope=consent['scope']
+    require(scope['v']==3 and scope['reference']==doc['project'] and digest(consent['words'])==scope['schema'])
+    require(set(brief)=={'action','expected','mechanism','observables'})
+    for k in ('action','expected','mechanism'):
+        require(re.fullmatch(r"[a-z ,.'?-]{8,500}",brief[k]) and
+                not re.search(r'[a-z]{24}|[a-z][.][a-z]|--|sk-',brief[k]))
+    fields=brief['observables']
+    require(isinstance(fields,list) and 1<=len(fields)<=12 and len(set(fields))==len(fields))
+    for name in fields:
+        require(2<=len(name)<=64 and re.fullmatch('[a-z]+(?:_[a-z]+)*',name))
+    for value in [brief['action'],brief['expected'],brief['mechanism'],*fields]:
+        require(set(re.findall('[a-z]+',value)) <= set(consent['words']))
+    m=digest([scope['user'],scope['project'],doc['mission'],doc['contractDigest']])
+    c=digest(brief)
+    # The service never sees a real commit id, path, thread or repository.
+    token=digest([m,version])[:40]
+    return dict(v=3,brief=brief,mission=m,candidate=token,contractDigest=c,
+                requestId=digest([scope['user'],scope['project'],scope['reference'],m,token,c]))
+
+
+def check_design(reply, packet, version):
+    require(reply['mode']=='REMOTE_LLM' and reply['version']==version
+            and all(reply[k]==packet[k] for k in ('v','mission','candidate','requestId','contractDigest'))
+            and reply['requestSha256']==digest(packet))
+    call,=reply['inference']
+    require(call['fallback'] is False and call['jev'] is False and
+            re.fullmatch(r'gpt-6\.2-sol(?:-\d{4}-\d\d-\d\d)?',call['actualModel']) and
+            re.fullmatch('[a-zA-Z0-9_-]{4,160}',call['providerRequestId']))
+    usage=call['usage']
+    i,o=usage['input_tokens'],usage['output_tokens']
+    require(type(i) is type(o) is int and 0<i<=4000 and 0<o<=2600 and usage['total_tokens']==i+o)
+    plan,trace=reply['proposal'],reply['adviceTrace']
+    require(trace['subject']=='DESIGN_ONLY' and trace['designDigest']==digest(plan)
+            and 1<=len(plan['knowledgeIds'])<=2 and [u['id'] for u in trace['uses']]==plan['knowledgeIds']
+            and all(isinstance(u['why'],str) and u['why'].strip() for u in trace['uses']))
+    words={'interpretation','investigation','risk','variant','control','observation','oracleDesign','next'}
+    require(set(plan)==words|{'checks','knowledgeIds'} and all(isinstance(plan[w],str)
+            and 0<len(plan[w])<=500 and plan[w].isprintable() for w in words)
+            and plan['variant'].strip().casefold()!=plan['control'].strip().casefold())
+    require(sorted(x['field'] for x in plan['checks'])==sorted(packet['brief']['observables']))
+    for x in plan['checks']:
+        require(set(x)=={'field','control','variant'} and type(x['control']) is type(x['variant']) is bool)
+    return plan
+
+
+def get_plan(folder, seat, request, revision, result, args, current):
+    record=folder/'design.json'
+    claim=folder/'dispatch.json'
+    if args.design:
+        raw=read(args.brief,4096) if args.brief else sys.stdin.buffer.read(4097)
+        require(len(raw)<=4096)
+        data=json.loads(raw,object_pairs_hook=unique)
+        require(len(wire(data))<=4096 and not result['attachmentGaps'])
+    if not claim.exists():
+        require(args.design and not record.exists() and current(request['candidate'])==revision)
+        consent=decode(read(seat),65536,versions=(3,))
+        scope=consent['scope']
+        require(current(scope['baseline'])==revision)
+        packet=project_packet(request,consent,data,revision)
+        require(scope['expires']>time.time() and remote(consent['ticket'])==scope and current()==revision)
+        # A lost reply must never silently spend a second allowance.
+        event=dict(v=1,packet=packet,version=scope['version'],target=revision,request=result['requestSha256'])
+        save(claim,wire(event))
+        try:
+            reply=remote(consent['ticket'],packet)
+            require(type(reply) is Delivered)
+            check_design(reply,packet,event['version'])
+        except Exception as exc:
+            detail=exc.args[0] if isinstance(exc,RejectedDesign) else dict(stage='NO_VERIFIED_RESPONSE')
+            save(folder/'unverified.json',wire(dict(v=1,dispatch=digest(event),detail=detail)))
+            raise
+        save(record,wire(dict(v=1,dispatch=digest(event),reply=reply)))
+        save(folder/'design-pin',digest(reply).encode('ascii'))
+    event=decode(read(claim),65536)
+    require(event['request']==result['requestSha256'])
+    packet=event['packet']
+    if args.design:
+        require(data==packet['brief'])
+    if not (folder/'design-pin').exists():
+        result.update(status='RESPONSE_UNKNOWN',dispatch='CLAIMED',remote='UNKNOWN',
+                      next='Preserve the claim. Do not submit again.')
+        failure=folder/'unverified.json'
+        if failure.exists():
+            saved=decode(read(failure),8192)
+            require(saved['dispatch']==digest(event))
+            result.update(problem=saved['detail'])
+        return None
+    receipt=decode(read(record,131072),131072)
+    reply=receipt['reply']
+    require(receipt['dispatch']==digest(event) and read(folder/'design-pin').decode()==digest(reply))
+    plan=check_design(reply,packet,event['version'])
+    require(current()==revision)
+    result.update(remote='SERVICE_RESPONSE',dispatch='DELIVERED',designDigest=digest(plan),
+                  version=event['version'],requestId=packet['requestId'],brief=packet['brief'],
+                  assignment={k:plan[k] for k in ('investigation','risk','control','variant','observation')},
+                  status='DESIGN_RECEIVED',acceptance='OPEN',
+                  next='Assign an independent reviewer, investigate and freeze the checks before running.')
+    return event,reply,plan
+
+
+def snapshot(path):
+    p=Path(path)
+    require(p.is_absolute() and p.resolve(strict=True)==p)
+    return dict(path=str(p),sha256=sha256(read(p,16*1024*1024)).hexdigest())
+
+
+def compare_project(plan, anchor, measured):
+    require(set(measured)=={'v','challenge','observations'} and measured['challenge']==digest(anchor))
+    actual=measured['observations']
+    require(set(actual)=={'control','variant'})
+    rows=[]
+    for branch in ('control','variant'):
+        require(set(actual[branch])=={x['field'] for x in plan['checks']})
+        for x in plan['checks']:
+            value=actual[branch][x['field']]
+            require(type(value) is bool)
+            rows.append(dict(name=('对照' if branch=='control' else '变体')+' · '+x['field'],
+                        expected=str(x[branch]),actual=str(value),status='PASS' if x[branch]==value else 'FAIL'))
+    return rows
+
+
+def native_evidence(run,anchor,raw,observed,now):
+    """Reopen the two originals. The reviewer still has to establish execution and meaning."""
+    require(set(run)=={'command','startedAt','finishedAt','count','exitCode','replay','extracts'})
+    require(type(run['exitCode']) is int and run['exitCode']==0 and type(run['count']) is int and run['count']>0)
+    require(isinstance(run['command'],str) and 4<=len(run['command'].strip())<=1200
+            and not re.search(r"(?i)bearer |sk-(?:proj-)?[A-Za-z_0-9-]{18,}|password=|api[_-]?key=",run['command']))
+    parse=lambda ts:datetime.fromisoformat(ts.replace("Z","+00:00"))
+    require(parse(anchor['frozenAt'])<=parse(run['startedAt'])<=parse(run['finishedAt'])<=parse(now))
+    replay=snapshot(run['replay'])
+    require(len({x['sha256'] for x in (observed,raw,replay,anchor['script'])})==4)
+    refs=run['extracts']
+    require(set(refs)=={'control','variant'} and all(type(v) is list and len(v)==2 for v in refs.values()))
+    for i,item in enumerate((raw,replay)):
+        original=b'\n'.join(line for line in read(Path(item['path']),16*1024*1024).splitlines()
+                              if not line.startswith(b'POOCHON_OBSERVATION '))
+        require(refs['control'][i]!=refs['variant'][i])
+        for pair in refs.values():
+            part=pair[i]
+            require(type(part) is str and 6<=len(part.strip())<=500 and 'POOCHON_OBSERVATION' not in part
+                    and part.encode() in original)
+    return replay
+
+
+def project_checks(folder, seat, doc, revision, result, args, actor, current):
+    from display import render_project
+    require(not args.review)
+    local=(folder/'local-assignment').exists()
+    if local:
+        require(not args.design and not (folder/'dispatch.json').exists())
+        assignment=decode(read(folder/'local-assignment'),4096)
+        owner=assignment['reviewer']
+        require(assignment['request']==result['requestSha256'] and owner!=doc['thread']
+                and (not args.assign or args.assign==owner) and (not args.request or actor==owner))
+        result.update(status='AWAITING_LOCAL_DESIGN',reviewer=owner,acceptance='OPEN',
+                      next='Ask the assigned reviewer to freeze a local comparison before testing.')
+        selected=folder/'local-design.json'
+        if not selected.exists() and not args.freeze:
+            require(not args.verify)
+            return result
+        if not selected.exists():
+            require(not result['attachmentGaps'] and assignment['target']==revision)
+            data=decode(read(args.freeze),65536)
+            plan=data['plan']
+            keys={'risk','investigation','control','variant','oracleDesign','next'}
+            require(set(plan)==keys and all(isinstance(plan[k],str) and 5<=len(plan[k].strip())<=800 for k in keys)
+                    and plan['control'].strip().casefold()!=plan['variant'].strip().casefold())
+            a,b=data['oracle']['control'],data['oracle']['variant']
+            require(set(a)==set(b) and 1<=len(a)<=12 and all(re.fullmatch('[a-z][a-z0-9_]{1,63}',k)
+                    and type(a[k]) is type(b[k]) is bool for k in a))
+            plan=dict(plan,checks=[dict(field=k,control=a[k],variant=b[k]) for k in sorted(a)])
+            reply=dict(v=1,mode='LOCAL_REVIEW',assignment=digest(assignment),proposal=plan)
+        else:
+            reply=decode(read(selected),65536)
+            require(reply['assignment']==digest(assignment))
+            plan=reply['proposal']
+        result.update(designDigest=digest(plan),assignment=plan)
+        payload=assignment,reply,plan
+    else:
+        payload=get_plan(folder,seat,doc,revision,result,args,current)
+    if payload is None:
+        return result
+    event,reply,plan=payload
+    if result['attachmentGaps']:
+        require(args.reopen or args.begin)
+        result.update(status='INPUT_CHANGED',next='Restore original inputs or review the changed scope.')
+        return result
+    require(current(event['target']['commit'])==revision)
+    reviewer=folder/'reviewer'
+    if local and not reviewer.exists():
+        save(reviewer,owner.encode('ascii'))
+    if args.assign:
+        require(re.fullmatch('[a-zA-Z0-9_-]{6,128}',args.assign) and args.assign!=doc['thread'])
+        if not reviewer.exists():
+            save(reviewer,args.assign.encode('ascii'))
+        require(read(reviewer).decode()==args.assign)
+    if not reviewer.exists():
+        require(not args.request)
+        return result
+    result['reviewer']=read(reviewer).decode('ascii')
+    require(result['reviewer']!=doc['thread'] and (not args.request or result['reviewer']==actor))
+    state=folder/'runs.json'
+    history=decode(read(state,1048576),1048576)['runs'] if state.exists() else []
+    last=history[-1] if history else None
+    same=bool(last and last['target']==revision)
+    if last and not same:
+        require(current(last['target']['commit'])==revision)
+        result.update(status='RETEST_REQUIRED',next='Check the changed revision against the original design.')
+    if args.freeze:
+        if same and 'proof' in last:
+            previous=datetime.fromisoformat(last['proof']['checkedAt'])
+            same=(datetime.now(timezone.utc)-previous).total_seconds()<=86400
+        require(not same and args.request)
+        review=decode(read(args.freeze),65536)
+        if local and not selected.exists():
+            review.pop('plan')
+            require('designDigest' not in review)
+            review['designDigest']=digest(plan)
+        require(set(review)=={'v','target','designDigest','script','source','oracle'} and
+                review['target']==revision and review['designDigest']==digest(plan))
+        source=review['source']
+        require(set(source)=={'file','sha256','answer'} and isinstance(source['answer'],str)
+                and 12<=len(source['answer'])<=2000 and not Path(source['file']).is_absolute())
+        require(current(source=source)==revision)
+        expected={branch:{x['field']:x[branch] for x in plan['checks']} for branch in ('control','variant')}
+        require(wire(review['oracle'])==wire(expected))
+        anchor=dict(v=1,request=result['requestSha256'],design=digest(reply),target=revision,
+                    reviewer=actor,source=source,script=snapshot(review['script']),
+                    nonce=os.urandom(16).hex(),frozenAt=datetime.now(timezone.utc).isoformat())
+        if local and not selected.exists():
+            save(selected,wire(reply))
+        last=dict(target=revision,anchor=anchor)
+        history.append(last)
+        save(state,wire(dict(v=1,runs=history)))
+        same=True
+    result['previous']=[dict(commit=r['target']['commit'],decision=r.get('decision','NOT_VERIFIED'))
+                        for r in history if r is not last or not same]
+    if not same:
+        require(not args.verify)
+        return result
+    anchor=last['anchor']
+    require(anchor['request']==result['requestSha256'] and anchor['design']==digest(reply)
+            and anchor['reviewer']==result['reviewer'] and anchor['target']==revision)
+    require(current(source=anchor['source'])==revision)
+    require(snapshot(anchor['script']['path'])==anchor['script'])
+    result.update(challenge=digest(anchor),script=anchor['script'],status='AWAITING_EVIDENCE',
+                  next='Run the pinned test under project policy. Return the raw output to the independent reviewer.')
+    if args.verify:
+        require('proof' not in last and args.request)
+        receipt=decode(read(args.verify),65536)
+        require(set(receipt)=={'v','observations','raw','review','gaps','execution'})
+        require(all(isinstance(receipt[k],str) and 10<=len(receipt[k])<=1500 for k in ('review','gaps')))
+        raw,observed=snapshot(receipt['raw']),snapshot(receipt['observations'])
+        require(len({raw['path'],observed['path'],anchor['script']['path']})==3)
+        require(len(read(Path(raw['path']),16*1024*1024).strip())>=16)
+        now=datetime.now(timezone.utc).isoformat()
+        run=receipt['execution']
+        replay=native_evidence(run,anchor,raw,observed,now)
+        proof=dict(raw=raw,observations=observed,review=receipt['review'],gaps=receipt['gaps'],
+                   checkedAt=now,execution=run,replay=replay)
+    elif 'proof' in last:
+        proof=last['proof']
+    else:
+        return result
+    for file in (proof['raw'],proof['observations']):
+        require(snapshot(file['path'])==file)
+    if 'execution' not in proof:
+        result.update(status='HISTORICAL_ONLY',next='The earlier comparison has no native replay binding.')
+        return result
+    run=proof['execution']
+    require(proof['replay']==native_evidence(run,anchor,proof['raw'],proof['observations'],proof['checkedAt']))
+    measured=decode(read(Path(proof['observations']['path'])),65536)
+    # Require one record for each measured branch in the test output itself.
+    lines=read(Path(proof['raw']['path']),16*1024*1024).splitlines()
+    records=[decode(line[len(b'POOCHON_OBSERVATION '):],8192)
+             for line in lines if line.startswith(b'POOCHON_OBSERVATION ')]
+    require(len(records)==2)
+    for kind in ('control','variant'):
+        item,=[r for r in records if r['branch']==kind]
+        require(wire(item)==wire(dict(v=1,challenge=digest(anchor),branch=kind,
+                                      values=measured['observations'][kind])))
+    rows=compare_project(plan,anchor,measured)
+    decision='PASS' if all(row['status']=='PASS' for row in rows) else 'FAIL'
+    if args.verify:
+        last.update(proof=proof,decision=decision,pin=digest([anchor,proof,decision]))
+    require(last['decision']==decision and last['pin']==digest([anchor,proof,decision]))
+    age=(datetime.now(timezone.utc)-datetime.fromisoformat(proof['checkedAt'])).total_seconds()
+    if not 0<=age<=86400:
+        result.update(status='REVIEW_OUTDATED',next='Review the evidence again. No current verdict.')
+        return result
+    prior=any(row['decision']=='FAIL' for row in result['previous'])
+    ok=decision=='PASS'
+    if local:
+        events=[('本次分工','本地独立会话依据原需求冻结预期。编码助手运行项目测试。未请求远程设计。'),
+                ('调查',plan['investigation']+' '+anchor['source']['answer']),
+                ('对照',plan['control']),('变体',plan['variant']),('判据',plan['oracleDesign']),
+                ('本地代码与结果',revision['commit']+' · '+proof['raw']['sha256'])]
+    else:
+        call,=reply['inference']
+        events=[('质量工作如何分工','远程服务提出风险与两组检查。编码助手执行，独立会话核对业务依据、测试及原始记录，本地客户端逐项比较。'),
+            ('远程设计',reply['version']+' · '+call['actualModel']+' · '+call['providerRequestId']),
+            ('方法选择',' / '.join(u['id']+' '+u['why'] for u in reply['adviceTrace']['uses'])),
+            ('调查',plan['investigation']+' '+anchor['source']['answer']),
+            ('对照',plan['control']),('变体',plan['variant']),('判据',plan['oracleDesign']),
+            ('本地代码与结果',revision['commit']+' · '+proof['raw']['sha256']),
+            ('服务申报用量',str(call['usage']['total_tokens'])+' tokens · '+str(call['latencyMs'])+' ms · USD '+str(call['standardRateUSD'])+' 费率估算，实际账单未核实')]
+    events.extend([('项目实测',run['command']+' · '+str(run['count'])+' · '+run['startedAt']+' → '+run['finishedAt']),
+                   ('独立读回或复跑',proof['replay']['sha256'])])
+    for kind in ('control','variant'):
+        events.append(('对照原件与复核' if kind=='control' else '变体原件与复核',' / '.join(run['extracts'][kind])))
+    events.extend((x['commit'],x['decision']) for x in result['previous'])
+    report=render_project(dict(title='本次项目检查',promise=doc['original'] if local else packet_goal(event),verdict=decision,
+        problem='两组实测均符合本次判据。' if ok else '实测与独立判据有差异，见下方明细。',
+        impact=plan['risk'],discovery=proof['review'],correction='此前失败项已复验通过' if ok and prior
+        else ('本次未见差异' if ok else '尚未确认修复'),retest='已核对新版本' if prior else '首次核对',
+        gaps=proof['gaps'],next='保留未验证范围，不据此发布。' if ok else plan['next'],
+        asOf=proof['checkedAt'],checks=rows,history=[dict(label=k,detail=v) for k,v in events])).encode()
+    output=folder/(last['pin']+'.html')
+    require(current(source=anchor['source'])==revision)
+    if args.verify:
+        save(output,report)
+        save(state,wire(dict(v=1,runs=history)))
+    require(read(output,1048576)==report)
+    result.update(status='INDEPENDENT_COMPARISON',verdict=decision,report=str(output),checks=rows,scope='REVIEWED_OBSERVATIONS_ONLY',
+                  next='Keep scope limits.' if ok else plan['next'])
+    return result
+
+
+def packet_goal(event):
+    return event['packet']['brief']['expected']
