@@ -1,9 +1,9 @@
 # Changelog
 
-## Free Open Alpha website candidate
+## Free Open Alpha
 
-- Present install-first access without signup, invitation, user quota or Poochon API key. Hosted QI activation remains pending. Local independent checks are available.
-- Add optional website statistics with explicit browser consent, separate random browser identity and privacy-signal refusal. Client usage sharing remains optional.
+- Present install-first access without signup, invitation, user quota or Poochon API key. Local checks and authorized remote professional design are available, with service safety and global budget controls.
+- Add optional website statistics with explicit browser consent, separate random browser identity and privacy-signal refusal. Client usage sharing remains optional. Consented website events include only an allowlisted coarse channel from `?src`, without the page address.
 
 
 ## Developer Preview 3

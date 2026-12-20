@@ -6,7 +6,18 @@
   const names = ["Landing Viewed", "Demo Started", "Demo Completed", "Check Started", "Install Clicked"];
   const events = {"Landing Viewed":"landing_viewed", "Demo Started":"demo_started", "Demo Completed":"demo_completed", "Install Clicked":"install_clicked"};
   const hosts = new Set(["poochon.lynxworks.ai", "poochon-web.vercel.app"]);
+  const channels = new Set(["reddit", "x", "cn", "directory"]);
+  const source = new URLSearchParams(location.search).get("src");
+  const channel = channels.has(source) ? source : "unknown";
   const blocked = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === "1" || window.doNotTrack === "1";
+  // Carry only the coarse tag to our consent page. Never forward a raw query.
+  if (channel !== "unknown" && !blocked()) {
+    for (const link of document.querySelectorAll("a[href]")) {
+      if (link.origin === location.origin && link.pathname === "/access.html" && !link.search) {
+        link.search = "?src=" + channel;
+      }
+    }
+  }
   const hex = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const load = () => {
     const safe = {};
@@ -26,7 +37,7 @@
     try {
       let install = localStorage.getItem(identityKey);
       if (!/^[0-9a-f]{32}$/.test(install || "")) { install = hex(); localStorage.setItem(identityKey, install); }
-      const body = {v:1, install, event:events[name], id:hex(), mission:"", request:"", error:"", build:"preview3", durationMs:null};
+      const body = {v:1, install, event:events[name], id:hex(), mission:"", request:"", error:"", build:"preview3", durationMs:null, channel};
       sentThisPage.add(name);
       fetch("https://poochon-qi-r22.onrender.com/v1/usage/web", {
         method:"POST", mode:"cors", credentials:"omit", referrerPolicy:"no-referrer", keepalive:true,
