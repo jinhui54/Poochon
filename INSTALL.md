@@ -2,7 +2,23 @@
 
 Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and Codex with project Skills. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
 
-## Install from your invitation
+## One download
+
+Save the [Codex kit](site/poochon-kit.zip) using **Download raw file**. Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `0745c0cc5a325a257b7ea51571c390788e32239f909995f395c44c00268787e7`. The kit pins the client snapshot `25f0eb05eff625e5720ecbe3dc64f329449c209d`. The installer checks the inner archive before using it.
+
+From your project root, run
+
+```sh
+python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .
+```
+
+To uninstall this version, use the same command with `--remove`. User edits are protected. Existing evidence is retained.
+
+## Invitation and feedback
+
+Reply to your inviter with your test stack, the outcome you want to check and the point where you got stuck. Skip secrets, source files and customer data. The first invited review is free. Codex usage may still cost you money. Activate a scoped invitation once with the Skill, keeping the file outside Git. A download does not activate remote access.
+
+## If your invitation included two separate files
 
 If your invitation includes the separate two-file kit, save its verified installer and preview archive together, keeping both filenames unchanged. Use the matching pair from your invitation. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
 

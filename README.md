@@ -2,11 +2,15 @@
 
 **AI Coding Independent Acceptance Agent for Codex** · Invite-only preview
 
-Your coding agent says account switching is done. The dashboard clears. Then a slow request finishes and a link from the previous account appears. Would your last check have caught that?
+Your AI says it’s done. Is it really?
+
+A buyer accepts a $29 price. By checkout the same code points to $39. In an isolated test, the app could reserve the higher amount without fresh consent. [See the failed check and the repair](CASES.md).
 
 Poochon helps you check one promise to a user before you ship. Start with what the user should see, choose a case that could prove the change wrong, then compare the expected result with evidence from your project. You decide whether to accept the change.
 
-[Try the demo](index.html) · [Read a sample report](sample-report.html) · [Explore three cases](CASES.md) · [Install or remove](INSTALL.md)
+[Download the Codex kit](site/poochon-kit.zip) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](sample-report.html)
+
+To try the interactive demo, open `site/index.html` from a downloaded copy. To request the invitation-only alpha or share feedback, follow [the access guide](INSTALL.md#invitation-and-feedback).
 
 ## Try it on your last change
 

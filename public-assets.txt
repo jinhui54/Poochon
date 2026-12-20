@@ -14,3 +14,16 @@ poochon/room.py
 poochon/session.py
 public-assets.txt
 sample-report.html
+site/access.html
+site/cases.css
+site/checkout.html
+site/demo.js
+site/index.html
+site/metrics.js
+site/poochon-install.py
+site/poochon-kit.zip
+site/poochon-preview.zip
+site/rebate-evidence.html
+site/rebate.html
+site/style.css
+site/work.html
