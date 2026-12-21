@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install Poochon R2.3 Preview 3.3 for Codex</title>
+  <meta name="description" content="Official versioned guide and verified Codex installer for Poochon Preview 3.3.">
+  <link rel="canonical" href="https://poochon.lynxworks.ai/preview-3.3/">
+  <link rel="stylesheet" href="../cases.css">
+</head>
+<body>
+  <header><div class="wrap"><nav>
+    <a class="brand" href="../index.html">✳ Poochon.</a>
+    <a href="#verify">Downloads and checksums</a>
+  </nav></div></header>
+  <main class="wrap">
+    <h1>Install Poochon Preview 3.3</h1>
+    <p>Use this guide in your existing Codex project or follow the same steps in a terminal.</p>
+    <section class="panel accent" id="install">
+      <h2>Install in the current Git project</h2>
+      <ol>
+        <li>Check that Codex supports project Skills in a local macOS Git checkout. Confirm Python 3.10 or newer with <code>python3 --version</code> and find the project root with <code>git rev-parse --show-toplevel</code>. If any requirement is missing, report which one and stop.</li>
+        <li>Check for a Poochon Skill in the project’s <code>.agents/skills/poochon/</code> and the user’s <code>~/.agents/skills/poochon/</code> and <code>~/.codex/skills/poochon/</code>. Keep the existing scope. If multiple installs exist or the owner customized the files, stop and report the conflict.</li>
+        <li>Use the Preview 3.3 assets and SHA-256 checks below. Verify the complete kit before extracting, or use the matching installer and archive pair. Leave the inner ZIP closed. Run the verified installer from the project root, with both files in the same download directory.</li>
+      </ol>
+      <pre><code>python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .</code></pre>
+      <p>Add <code>--upgrade</code> for a pristine Preview 3.2 install. A supported upgrade swaps the installed Skill directory in one operation and keeps existing Mission evidence. Other versions and modified files need the original kit or manual review. Use <code>--user</code> in place of <code>--project .</code> only to explicitly manage a user-wide installation.</p>
+    </section>
+    <section class="panel" id="verify">
+      <h2>Verify the official release</h2>
+      <ul>
+        <li><a href="./poochon-kit.zip" download>Download the complete kit</a></li>
+        <li><a href="./poochon-install.py" download>Download the installer</a> and <a href="./poochon-preview.zip" download>client archive</a> separately</li>
+        <li><a href="./SHA256SUMS">SHA-256 checksums for Preview 3.3</a></li>
+      </ul>
+      <p>Compare the SHA-256 of each downloaded file with its entry in the official versioned checksum file. When using the kit, check the extracted installer and archive against those entries as well. Keep the published names. Stop if a file or checksum is missing or differs. The installer verifies the archive before running the bundled code.</p>
+      <pre><code>shasum -a 256 poochon-kit.zip
+shasum -a 256 poochon-install.py poochon-preview.zip</code></pre>
+      <p><a href="../preview-3.2/">Preview 3.2 downloads and checksums</a></p>
+    </section>
+    <section class="panel" id="confirm">
+      <h2>Confirm Codex can use the Skill</h2>
+      <p>Open the same project in Codex. Select <strong>$poochon</strong> in the Skill picker and have Codex run the installed Doctor from the project root.</p>
+      <pre><code>python3 -EsB .agents/skills/poochon/room.py doctor</code></pre>
+      <p>For a user-wide installation, use the installed <code>room.py</code> under <code>~/.agents/skills/poochon/</code>. If the Skill picker cannot find Poochon, refresh or reopen the project. Report which checks actually ran and any gaps. A direct terminal launch confirms the client can run. Host readiness requires Codex to select and run the Skill.</p>
+      <p>With permission for an external connection, <code>doctor --online</code> checks Remote QI’s public version endpoint. Report connectivity and authorization separately. Confirm the project has suitable local tools and synthetic fixtures before doing any tests.</p>
+    </section>
+    <section class="panel" id="first-check">
+      <h2>Start a check whenever you’re ready</h2>
+      <blockquote><p>$poochon Check whether the change we just made meets the user’s requirement. Use approved local tools and synthetic data. Show the result and anything you could not verify.</p></blockquote>
+      <p>Installing the Skill leaves application code, production and test execution untouched. Any remote design needs permission to send the minimal brief. <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
+    </section>
+    <section class="panel" id="remove">
+      <h2>Remove the Skill</h2>
+      <p>Use the same versioned installer and archive that match the installed files. Add <code>--remove</code> to the original command. Review any changes reported by the installer before manual removal. Existing Mission files and reports are retained.</p>
+    </section>
+  </main>
+</body>
+</html>

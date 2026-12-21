@@ -1,4 +1,12 @@
-# R2.3 Preview 3.2
+# R2.3 Preview 3.3
+
+Use the [versioned Codex guide](https://poochon.lynxworks.ai/preview-3.3/) and its matching [SHA-256 checksums](https://poochon.lynxworks.ai/preview-3.3/SHA256SUMS). The kit contains a pinned installer and its local client archive.
+
+The installation guide offers one instruction to give Codex. The installer detects an unchanged Preview 3.2 install and can explicitly upgrade it on macOS. It preserves local Mission history and rejects custom or unrecognized files. Doctor reports the installed file set and client invocation. It distinguishes known facts from unverified host, isolation and reviewer capabilities. Its optional online probe reads only the public version endpoint.
+
+Use `$poochon` in the original Codex project after confirming the Skill is available. A Mission receipt distinguishes this invocation's design request or stored result from a local read of prior design. Actual execution and independent verification are required for an accepted finding.
+
+## R2.3 Preview 3.2
 
 The Poochon Codex client is available from the [public website](https://poochon.lynxworks.ai/). See the [GitHub repository](https://github.com/jinhui54/Poochon) and [Preview 3.2 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.2). Install the client in one trusted Git project using the [guide](INSTALL.md).
 

@@ -4,3 +4,20 @@
 @media(max-width:620px){.wrap{width:calc(100% - 34px)}.head-inner{min-height:66px;gap:8px;flex-wrap:wrap;padding:10px 0}.brand{font-size:1.15rem}.brand-mark{width:25px;height:25px;font-size:1rem}.head-inner nav{order:3;width:100%;justify-content:space-between;gap:8px;font-size:.77rem}.head-access{font-size:.72rem}.hero{padding:35px 0 56px;gap:32px}.hero h1{font-size:clamp(3.25rem,13vw,5rem);margin:15px 0 22px}.hero-sub{font-size:1.17rem}.hero-body{font-size:1rem}.hero-actions{margin:20px 0 15px;gap:14px}.button{min-height:48px;padding:10px 15px}.hero-foot{font-size:.58rem;line-height:1.6}.demo-card{padding:19px;box-shadow:7px 7px 0 var(--mint)}.demo-card h2{font-size:2.25rem}.ticker .wrap{min-height:100px}.ticker strong{font-size:1.25rem}.ticker span:last-child{display:none}.section{padding:62px 0}.section-intro{margin-bottom:25px}.section-intro h2,.report-block h2,.install-grid h2,.closing h2{font-size:clamp(2.55rem,10vw,4rem)}.case-card{display:flex;padding:20px}.case-art{height:110px;margin:14px 0;font-size:2rem}.case-card h3{margin-top:4px}.case-art.rebate{font-size:1.7rem}.trust-grid{grid-template-columns:1fr;gap:12px}.closing{padding:60px 0}.footer-inner{align-items:flex-start;flex-direction:column}.report-visual{padding:18px;box-shadow:7px 7px 0 var(--mint)}}
 @media(max-width:360px){.head-access{font-size:.65rem}.hero h1{font-size:3.05rem}.demo-bottom{font-size:.58rem}.case-art{font-size:1.5rem}.case-art.rebate{font-size:1.35rem}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+
+.hero-actions:has(.agent-install[open]) { align-items: flex-start; }
+.agent-install[open] { flex: 0 1 100%; min-width: 0; }
+.agent-install summary { cursor: pointer; list-style: none; }
+.agent-install summary::-webkit-details-marker { display: none; }
+.agent-install summary:focus-visible,
+.install-instruction textarea:focus-visible { outline: 3px solid var(--rust); outline-offset: 3px; }
+.install-instruction { margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.install-instruction label { display: block; font-weight: 650; }
+.install-instruction textarea {
+  display: block; width: 100%; margin: 8px 0; padding: 10px;
+  color: inherit; font: inherit; background: var(--paper); border: 1px solid var(--line);
+  border-radius: 6px; resize: vertical;
+}
+.install-instruction button[hidden] { display: none; }
+.install-instruction .copy-status { margin: 8px 0; }
+.install-instruction .copy-status:empty { margin: 0; }

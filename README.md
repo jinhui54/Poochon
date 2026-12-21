@@ -8,9 +8,15 @@ A buyer accepts a $29 price. By checkout the same code points to $39. In an isol
 
 Poochon helps you check one promise to a user before you ship. Start with what the user should see, choose a case that could prove the change wrong, then compare the expected result with evidence from your project. You decide whether to accept the change.
 
-[Open the website](https://poochon.lynxworks.ai/) · [Download the Codex kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.2/poochon-kit.zip) · [Preview 3.2 downloads and checksums](https://poochon.lynxworks.ai/preview-3.2/) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](https://poochon.lynxworks.ai/rebate.html)
+[Open the website](https://poochon.lynxworks.ai/) · [Preview 3.3 installation guide and checksums](https://poochon.lynxworks.ai/preview-3.3/) · [Earlier downloads](https://poochon.lynxworks.ai/preview-3.2/) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](https://poochon.lynxworks.ai/rebate.html)
 
 Try the interactive demo on the [public website](https://poochon.lynxworks.ai/). Install for Codex and run local independent checks now. Free during open alpha: no signup, invitation or Poochon API key. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. [Install and share feedback](https://poochon.lynxworks.ai/access.html).
+
+## Install with your AI agent
+
+Paste this in Codex while working in your Git project.
+
+> Install Poochon Preview 3.3 using https://poochon.lynxworks.ai/preview-3.3/. Check compatibility, verify the official release, install the Skill in this Git project, and confirm Codex can use it. Leave application code unchanged. Skip production access and tests.
 
 ## Try it on your last change
 

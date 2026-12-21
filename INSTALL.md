@@ -2,9 +2,13 @@
 
 Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and Codex with project Skills. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
 
+## Install with your AI agent
+
+Paste the [versioned installation instruction](README.md#install-with-your-ai-agent) into Codex in your Git project, or follow the same steps manually.
+
 ## One download
 
-Save the [Codex kit](https://poochon.lynxworks.ai/preview-3.2/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `a6b82cf77c2902c32cb2128d6d94aabf4214300783a6af3a659e0389570ed176`. The kit pins the client snapshot `ce16235d5d96338ff51ef865ec82300171f15fc1`. The installer checks the inner archive before using it.
+Save the [Preview 3.3 Codex kit](https://poochon.lynxworks.ai/preview-3.3/poochon-kit.zip). Compare its SHA-256 with the [official checksums](https://poochon.lynxworks.ai/preview-3.3/#verify). Extract it once into Downloads, verify the extracted installer and client archive against the same checksums, and keep the inner ZIP closed. The installer verifies the inner archive before using it.
 
 From your project root, run
 
@@ -14,7 +18,7 @@ python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .
 
 To uninstall this version, use the same command with `--remove`. User edits are protected. Existing evidence is retained.
 
-If you installed an earlier preview, remove its matching Skill with that kit before installing this one. The installer preserves local Mission files and reports. Reopen the original Mission before requesting another design. Use your previous kit for removal if you are on [Preview 3.1](https://poochon.lynxworks.ai/preview-3.1/poochon-kit.zip) or [Preview 3](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3/poochon-kit.zip).
+For a pristine [Preview 3.2](https://poochon.lynxworks.ai/preview-3.2/) installation, add `--upgrade` explicitly. The installer checks every file against the released Preview 3.2 bytes before replacing the Skill on a supported local macOS filesystem. It refuses modified or unknown installations and preserves Mission files and reports. Use the matching old kit for other versions, including [Preview 3.1](https://poochon.lynxworks.ai/preview-3.1/poochon-kit.zip) or [Preview 3](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3/poochon-kit.zip). Reopen an existing Mission before requesting another design.
 
 ## Free access and feedback
 
@@ -30,7 +34,7 @@ For opted-in project commands with `--share-usage`, the client sends Poochon a r
 
 ## If you have the separate files
 
-The [installer](https://poochon.lynxworks.ai/preview-3.2/poochon-install.py) and [client archive](https://poochon.lynxworks.ai/preview-3.2/poochon-preview.zip) are also available separately. Save the matching pair together, keeping both filenames unchanged. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
+The [installer](https://poochon.lynxworks.ai/preview-3.3/poochon-install.py) and [client archive](https://poochon.lynxworks.ai/preview-3.3/poochon-preview.zip) are also available separately. Save the matching pair together, keeping both filenames unchanged. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
 
 Open a terminal at the root of the Git project you want to check. Replace `/path/to/` with the folder holding both files. Quote the full script path if it contains spaces.
 
@@ -48,7 +52,7 @@ python3 -ISB /path/to/install.py --project .
 
 ## Confirm installation
 
-Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. An installer success message only confirms installation. If Codex still cannot select the Skill, [share the activation block](https://poochon.lynxworks.ai/access.html#feedback) without code or logs.
+Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. Once discovered, have Codex run the installed Doctor as shown in the [versioned guide](https://poochon.lynxworks.ai/preview-3.3/#confirm). An installer success message confirms only the file installation. If Codex still cannot select the Skill, [share the activation block](https://poochon.lynxworks.ai/access.html#feedback) without code or logs.
 
 Try one requirement from a change you just made. For example, if your app supports account switching, ask in Codex.
 

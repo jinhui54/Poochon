@@ -14,6 +14,10 @@ import subprocess
 from urllib.parse import urlsplit
 
 
+BUILD = "r2.3-preview.3.3"
+SKILL_FILES = ("SKILL.md", "room.py", "session.py", "display.py", "check.py")
+
+
 def require(ok):
     if not ok:
         raise ValueError()
@@ -253,6 +257,106 @@ def share_activity(args, result):
         print("Optional activity unavailable. Local review is unchanged.", file=sys.stderr)
 
 
+def doctor_installation():
+    source = Path(__file__).resolve().parent
+    receipt = source / ".poochon-install.json"
+
+    def read_local(path, limit):
+        require(path.is_file() and not path.is_symlink())
+        with path.open("rb") as stream:
+            raw = stream.read(limit + 1)
+        require(len(raw) <= limit)
+        return raw
+
+    files = {}
+    for name in SKILL_FILES:
+        try:
+            files[name] = hashlib.sha256(read_local(source / name, 2_000_000)).hexdigest()
+        except (OSError, ValueError):
+            files[name] = None
+    result = dict(status="UNMANAGED", runningVersion=BUILD, installedVersion=None,
+                  files=files, artifactVerification="NOT_CHECKED")
+    if any(value is None for value in files.values()):
+        result["status"] = "FILES_UNAVAILABLE"
+    elif receipt.exists() or receipt.is_symlink():
+        try:
+            saved = decode(read_local(receipt, 4096), 4096)
+            require(set(saved) == {"v", "version", "files"} and saved["version"] == BUILD)
+            require(saved["files"] == files)
+        except (OSError, ValueError):
+            result["status"] = "INSTALL_RECEIPT_MISMATCH"
+        else:
+            result.update(status="MATCHED_INSTALL_RECEIPT", installedVersion=BUILD)
+    return result
+
+
+def doctor_project():
+    env = dict(PATH=os.defpath, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="",
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],
+            stderr=subprocess.DEVNULL, text=True, timeout=5, env=env,
+        ).strip()
+
+    version = None
+    root = False
+    try:
+        version = git("--version")
+        root = Path(git("rev-parse", "--show-toplevel")).resolve() == Path.cwd().resolve()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        pass
+    return dict(version=version, projectRoot=root)
+
+
+def doctor_remote():
+    # Share the established host connection. No identity, bearer, body or redirect.
+    from session import service_connection
+
+    try:
+        connection = service_connection(5)
+        try:
+            connection.request("GET", "/v1/version")
+            response = connection.getresponse()
+            require(response.status == 200 and response.headers.get_content_type() == "application/json")
+            answer = decode(response.read(2049), 2048)
+        finally:
+            connection.close()
+    except (OSError, ValueError, http.client.HTTPException):
+        return dict(status="UNAVAILABLE")
+    if (set(answer) != {"v", "version", "protocol"} or answer["protocol"] != "free-1"
+            or not isinstance(answer["version"], str) or not re.fullmatch("[0-9a-f]{40}", answer["version"])):
+        return dict(status="PROTOCOL_NOT_VERIFIED")
+    return dict(status="REACHABLE", protocol="free-1", version=answer["version"])
+
+
+def doctor(online):
+    installation = doctor_installation()
+    git = doctor_project()
+    python_ok = sys.version_info >= (3, 10)
+    local_ok = python_ok and git["projectRoot"] and installation["status"] in {
+        "MATCHED_INSTALL_RECEIPT", "UNMANAGED",
+    }
+    remote = dict(status="UNCHECKED")
+    if online:
+        if os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
+            remote = dict(status="SUPPRESSED")
+        elif not local_ok:
+            remote = dict(status="LOCAL_CHECK_FAILED")
+        else:
+            remote = doctor_remote()
+    return dict(
+        status="ACCESS_CHECK" if online else "LOCAL_ONLY", verdict="NOT_VERIFIED",
+        installation=installation, python=dict(version=sys.version.split()[0], supported=python_ok),
+        git=git, cliInvocation="OBSERVED", hostDiscovery="NOT_CHECKED",
+        isolation="NOT_CHECKED", reviewer="NOT_CHECKED", tests="NOT_RUN",
+        replayAvailable=None, protocol=remote.get("protocol"), remoteScope=remote["status"],
+        service=remote,
+        nextAction="USE_IN_CODING_HOST" if local_ok else "CHECK_PROJECT_AND_INSTALLATION",
+    ), 0 if local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "REACHABLE"} else 2
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         self.exit(2, "Invalid command. See --help.\n")
@@ -264,8 +368,9 @@ def main():
     commands.add_parser("status", help="Check local installation only.")
     usage = commands.add_parser("usage", allow_abbrev=False, help="Manage optional project activity sharing. Off by default.")
     usage.add_argument("mode", choices=("on", "off", "status"), nargs="?", default="status")
-    doctor=commands.add_parser("doctor", allow_abbrev=False, help="Check local replay and assignment.")
-    doctor.add_argument("--online", action="store_true", help="Legacy network check, disabled.")
+    diagnostics = commands.add_parser("doctor", allow_abbrev=False, help="Check this local installation and Git project.")
+    diagnostics.add_argument("--online", action="store_true",
+                             help="Optionally check the public version endpoint without an identity.")
     request = commands.add_parser("design", allow_abbrev=False,
                                   help="Submit an approved packet for a proposal only.")
     request.add_argument("--packet", type=Path, required=True)
@@ -322,7 +427,11 @@ def main():
     if args.command=='check':
         import check
         return check.main(args)
-    if args.command in ('activate','design','start') or getattr(args,'online',False):
+    if args.command == "doctor":
+        result, code = doctor(args.online)
+        print(json.dumps(result, allow_nan=False))
+        return code
+    if args.command in ('activate','design','start'):
         print('Legacy transport disabled. Use project with a separate local reviewer.',file=sys.stderr)
         return 2
     if args.command == "project":
@@ -336,8 +445,7 @@ def main():
             share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
             print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend.",file=sys.stderr)
             return 2
-    if args.command in ('activate','start','continue','verify') or (
-            args.command=='doctor' and Path('.git/poochon/identity').is_file()):
+    if args.command in ('activate','start','continue','verify'):
         try:
             import session
             print(json.dumps(session.run(args),ensure_ascii=False,allow_nan=False))

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Install or remove the reviewed Poochon Skill in one existing Git project."""
+"""Install, upgrade or remove the verified Poochon Skill."""
 import argparse
+from contextlib import suppress
+import ctypes
+import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -9,6 +14,19 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "room.py", "session.py", "display.py", "check.py")
+VERSION = "r2.3-preview.3.3"
+RECEIPT = ".poochon-install.json"
+MAX_FILE_BYTES = 2_000_000
+
+# Five Skill files from the Preview 3.2 client archive, SHA-256
+# d8606ed4137eacd967290677c9b1c9febc174859410e91cd1eb8eaa1079acf9a.
+PREVIEW_32 = {
+    "SKILL.md": "85a04aa02a2c5ebf6937452ae5e2b140b66d46a9d83aa4505d9e0aa04a73de41",
+    "room.py": "3cfc3b9a1bc7b7dede6310f57982774eb6402ac319f89c9a4566b775a974a31d",
+    "session.py": "6de452ccf031ad5be6382adf8b387d663b7de113b81410f02fcfae24d2b1a093",
+    "display.py": "beb666b17cfe4ad5ec2d683682582f0854f9bb0c528aaf7131c448d39b45179e",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+}
 
 def no_links(path: Path) -> None:
     for part in (path, *path.parents):
@@ -33,18 +51,33 @@ def source_files() -> dict[str, bytes]:
     for name in FILES:
         path = source / name
         no_links(path)
-        if not path.is_file() or path.stat().st_size > 2_000_000:
+        if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
             raise ValueError(f"Missing or oversized public entry: {name}")
         files[name] = path.read_bytes()
     return files
 
-def matching(target: Path, files: dict[str, bytes]) -> bool:
+def content_hashes(files: dict[str, bytes]) -> dict[str, str]:
+    return {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+
+def matching(target: Path, hashes: dict[str, str]) -> bool:
     no_links(target)
     if not target.is_dir():
         return False
     entries = list(target.iterdir())
-    return {p.name for p in entries} == set(files) and all(
-        not p.is_symlink() and p.is_file() and p.read_bytes() == files[p.name] for p in entries)
+    return {p.name for p in entries} == set(hashes) and all(
+        not p.is_symlink() and p.is_file() and p.stat().st_size <= MAX_FILE_BYTES
+        and hashlib.sha256(p.read_bytes()).hexdigest() == hashes[p.name] for p in entries)
+
+def exchange_directories(stage: Path, target: Path) -> None:
+    if sys.platform != "darwin":
+        raise ValueError("Atomic upgrade requires a macOS filesystem that supports directory exchange")
+    rename = ctypes.CDLL(None, use_errno=True).renamex_np
+    rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+    rename.restype = ctypes.c_int
+    rename_swap = 0x00000002
+    if rename(os.fsencode(stage), os.fsencode(target), rename_swap) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, f"Atomic upgrade could not exchange the Skill directories: {os.strerror(error)}")
 
 def check_duplicate(target: Path) -> None:
     home = Path.home()
@@ -55,66 +88,111 @@ def check_duplicate(target: Path) -> None:
         if candidate.exists():
             raise ValueError(f"Another global poochon Skill exists: {candidate}")
 
-def install(project: Path, *, user: bool = False, remove: bool = False) -> str:
+def write_staged_skill(stage: Path, files: dict[str, bytes]) -> None:
+    for name, data in files.items():
+        fd = os.open(stage / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                     getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as output:
+            output.write(data)
+
+def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, upgrade: bool) -> str:
+    if not remove:
+        check_duplicate(target)
+    if target.exists():
+        if matching(target, content_hashes(files)):
+            if not remove:
+                return "Already installed; existing files preserved"
+            for name in files:
+                (target / name).unlink()
+            target.rmdir()
+            return f"Removed matching Skill at {target}; evidence and other files preserved"
+        if not upgrade or not matching(target, PREVIEW_32):
+            raise ValueError("Existing poochon Skill differs; refusing to change it")
+    elif remove:
+        return "No matching Skill to remove"
+    elif upgrade:
+        raise ValueError("No existing Preview 3.2 Skill to upgrade; omit --upgrade for a fresh install")
+
+    stage = Path(tempfile.mkdtemp(prefix=".poochon-stage-", dir=target.parent))
+    preserve_stage = False
+    try:
+        write_staged_skill(stage, files)
+        if upgrade:
+            if not matching(target, PREVIEW_32):
+                raise ValueError("Existing Preview 3.2 Skill changed during staging")
+            exchange_directories(stage, target)
+            preserve_stage = True
+            if not matching(stage, PREVIEW_32):
+                try:
+                    exchange_directories(stage, target)
+                except OSError as error:
+                    raise ValueError(f"Concurrent change; original Skill preserved at {stage}") from error
+                preserve_stage = False
+                raise ValueError("Existing Preview 3.2 Skill changed during upgrade and was restored")
+            preserve_stage = False
+            return f"Upgraded matching Preview 3.2 Skill at {target}. Skill discovery still needs host confirmation."
+        if target.exists() or target.is_symlink():
+            raise ValueError("Installation path appeared during staging")
+        os.rename(stage, target)
+        return f"Installed five public Skill files at {target}. Skill discovery still needs host confirmation."
+    finally:
+        if not preserve_stage and stage.is_dir():
+            shutil.rmtree(stage)
+
+def install(project: Path, *, user: bool = False, remove: bool = False, upgrade: bool = False) -> str:
     checkout = Path(__file__).resolve().parent
     if not user and (project == checkout or project in checkout.parents or checkout in project.parents):
         raise ValueError("Install into a separate project")
     files = source_files()
+    receipt = {"v": 1, "version": VERSION, "files": content_hashes(files)}
+    files[RECEIPT] = (json.dumps(receipt, sort_keys=True) + "\n").encode("utf-8")
     target = project / ".agents" / "skills" / "poochon"
     for directory in (target.parent.parent, target.parent, target):
         no_links(directory)
-        if (directory.exists() or directory.is_symlink()) and not directory.is_dir():
+        if directory.exists() and not directory.is_dir():
             raise ValueError(f"Installation path conflicts with a file: {directory}")
-    if not remove:
-        check_duplicate(target)
-    if target.exists():
-        if not matching(target, files):
-            raise ValueError("Existing poochon Skill differs; refusing to change it")
-        if not remove:
-            return "Already installed; existing files preserved"
-        for name in FILES:
-            (target / name).unlink()
-        target.rmdir()
-        return f"Removed matching Skill at {target}; evidence and other files preserved"
-    if remove:
-        return "No matching project Skill to remove"
+    if (remove or upgrade) and not target.parent.is_dir():
+        if remove:
+            return "No matching Skill to remove"
+        raise ValueError("No existing Preview 3.2 Skill to upgrade; omit --upgrade for a fresh install")
+
     created = []
-    stage = None
     try:
         for directory in (target.parent.parent, target.parent):
-            if not directory.exists():
+            try:
                 directory.mkdir(mode=0o700)
+            except FileExistsError:
+                no_links(directory)
+                if not directory.is_dir():
+                    raise
+            else:
                 created.append(directory)
-        stage = Path(tempfile.mkdtemp(prefix=".poochon-stage-", dir=target.parent))
-        for name, data in files.items():
-            fd = os.open(stage / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
-                         getattr(os, "O_NOFOLLOW", 0), 0o600)
-            with os.fdopen(fd, "wb") as output:
-                output.write(data)
-        if target.exists() or target.is_symlink():
-            raise ValueError("Installation path appeared during staging")
-        os.rename(stage, target)
-        stage = None
-        return f"Installed five public Skill files at {target}. Skill discovery still needs host confirmation."
+        fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            return apply_installation(target, files, remove=remove, upgrade=upgrade)
+        finally:
+            os.close(fd)
     except Exception:
-        if stage is not None:
-            shutil.rmtree(stage)
         for directory in reversed(created):
-            directory.rmdir()
+            with suppress(OSError):
+                directory.rmdir()
         raise
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--user", action="store_true", help="Legacy user-wide installation")
+    mode.add_argument("--user", action="store_true", help="Install for the current user")
     mode.add_argument("--project", help="Root of an existing Git project")
-    parser.add_argument("--remove", action="store_true", help="Remove only an exact matching installation")
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--remove", action="store_true", help="Remove only an exact matching installation")
+    operation.add_argument("--upgrade", action="store_true", help="Upgrade only an exact matching Preview 3.2 installation")
     args = parser.parse_args()
     try:
         project = Path.home() if args.user else project_root(args.project)
-        print(install(project, user=args.user, remove=args.remove))
+        print(install(project, user=args.user, remove=args.remove, upgrade=args.upgrade))
         if not args.remove:
-            print("Project Skill files may appear as untracked Git files. No business code was changed. Check the Skill list in this project; if missing, refresh or restart Codex. Use $poochon after discovery.")
+            print("Project Skill files may appear as untracked Git files. Check the Skill list in Codex. If the Skill is missing, refresh or restart Codex. Select $poochon after discovery.")
         return 0
     except (OSError, ValueError) as error:
         print(f"Install refused: {error}", file=sys.stderr)

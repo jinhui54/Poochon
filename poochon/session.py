@@ -734,6 +734,8 @@ def check_design(reply, packet, version):
 def get_plan(folder, request, revision, result, args, current):
     record=folder/'design.json'
     claim=folder/'dispatch.json'
+    invocation=dict(request='NONE',designSource='NONE')
+    result['qiInvocation']=invocation
     if args.design:
         raw=read(args.brief,4096) if args.brief else sys.stdin.buffer.read(4097)
         require(len(raw)<=4096)
@@ -754,6 +756,7 @@ def get_plan(folder, request, revision, result, args, current):
                    request=result['requestSha256'],anonymous=True)
         save(claim,wire(event))
         try:
+            invocation['request']='DESIGN_POST_ATTEMPTED'
             reply=remote(identity['token'],packet)
             require(type(reply) is Delivered)
             check_design(reply,packet,event['version'])
@@ -775,6 +778,7 @@ def get_plan(folder, request, revision, result, args, current):
         identity=activate_anonymous(refresh=True)
         require(project_packet(request,identity['install'],packet['brief'],revision)==packet)
         # Read the persisted decision only. This path cannot issue a new design.
+        invocation['request']='RESULT_GET_ATTEMPTED'
         reply=connect('/v1/requests/'+packet['requestId'],identity['token'])
         check_design(reply,packet,event['version'])
         save(record,wire(dict(v=1,dispatch=digest(event),reply=reply)))
@@ -795,6 +799,13 @@ def get_plan(folder, request, revision, result, args, current):
     require(receipt['dispatch']==digest(event) and read(folder/'design-pin').decode()==digest(reply))
     plan=check_design(reply,packet,event['version'])
     require(current()==revision)
+    if invocation['request']=='DESIGN_POST_ATTEMPTED':
+        # A successful POST can itself replay a prior server result.
+        invocation['designSource']='DESIGN_POST_RESPONSE'
+    elif invocation['request']=='RESULT_GET_ATTEMPTED':
+        invocation['designSource']='STORED_SERVICE_RESULT'
+    else:
+        invocation['designSource']='LOCAL_HISTORY'
     result.update(remote='SERVICE_RESPONSE',dispatch='DELIVERED',designDigest=digest(plan),
                   version=event['version'],requestId=packet['requestId'],brief=packet['brief'],
                   assignment={k:plan[k] for k in ('investigation','risk','control','variant','observation')},
