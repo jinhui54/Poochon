@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'poochon'))
 import obligations
 import session
+from display import render_current_quality
 
 
 class ObligationTest(unittest.TestCase):
@@ -136,8 +137,18 @@ class ObligationTest(unittest.TestCase):
         view, changed = self.run_project(verify=fresh)
         self.assertTrue(changed)
         self.assertEqual(('PARTIAL', 1), (view['verdict'], view['admittedCount']))
+        self.assertEqual(['parcel', 'pickup'], view['declaredRequired'])
         artifacts = session.obligation_artifacts(self.root, {'mission':'local-report-fixture','original':'Check the pickup.'},
                                                   self.candidate, view)
+        report = render_current_quality(dict(status='DESIGN_RECEIVED', verdict='PARTIAL',
+                                             scopedVerdict='NOT_VERIFIED', reviewer=self.reviewer,
+                                             businessObligations=view))
+        self.assertIn('由已分配的独立评审按原设计冻结尚未完成的检查', report)
+        self.assertIn('完整验收范围待确认', report)
+        self.assertIn('尚未登记计划</p><ul class="lines"><li>parcel', report)
+        self.assertIn('独立证据已正式接纳', report)
+        self.assertIn('义务计划冻结至独立确认</dt><dd>Release the prepared object. · 5.000 秒', report)
+        self.assertNotIn('已确认本候选义务的必验清单', report)
         evidence = Path(artifacts['EXECUTION_EVIDENCE']['path']).read_text()
         for key in ('raw','readback'):
             self.assertIn(f'href="{Path(fresh["proof"][key]).as_uri()}"', evidence)
@@ -160,7 +171,8 @@ class ObligationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_project(freeze=child)
         action = self.run_project(freeze=parent)[0]['action']
-        self.assertEqual('BLOCKED', self.run_project(freeze=child)[0]['obligations'][-1]['status'])
+        view = self.run_project(freeze=child)[0]
+        self.assertEqual('BLOCKED', view['obligations'][-1]['status'])
         before = copy.deepcopy(self.state)
         cycle = self.plan('pickup', rev=2, deps=[dict(id='parcel', kind='BUSINESS')])
         with self.assertRaises(ValueError):
@@ -180,6 +192,11 @@ class ObligationTest(unittest.TestCase):
         view = self.run_project()[0]
         self.assertEqual(['NOT_VERIFIED', 'BLOCKED'], [row['status'] for row in view['obligations']])
         self.assertEqual('EVIDENCE_INVALIDATED', view['obligations'][0]['reason'])
+        view = self.run_project(freeze=self.plan('extra', required=False))[0]
+        report = render_current_quality(dict(status='AWAITING_LOCAL_DESIGN', businessObligations=view))
+        self.assertIn('本轮必验 · <span class="pending">受阻', report)
+        self.assertIn('可选 · <span class="pending">尚无正式执行记录', report)
+        self.assertIn('明确延后</dt><dd>未记录', report)
 
     def test_candidate_reviewer_expiry_and_production_do_not_inherit_pass(self):
         production = self.plan('live_action', environment='PRODUCTION')

@@ -10,6 +10,8 @@ import unittest
 
 
 ROOM = Path(__file__).resolve().parents[1] / "poochon" / "room.py"
+sys.path.insert(0, str(ROOM.parent))
+from display import render_current_quality
 
 
 class CurrentQualityReportTest(unittest.TestCase):
@@ -47,8 +49,12 @@ class CurrentQualityReportTest(unittest.TestCase):
         receipt = result["currentReport"]
         path = Path(receipt["path"])
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), receipt["sha256"])
-        self.assertIn("&lt;original&gt;", path.read_text())
-        self.assertNotIn("<original>", path.read_text())
+        page = path.read_text()
+        self.assertIn("<details><summary>原始验收请求</summary>", page)
+        self.assertIn("&lt;original&gt;", page)
+        self.assertNotIn("<original>", page)
+        self.assertIn("完整验收范围待确认", page)
+        self.assertIn("整个任务耗时</dt><dd>未知", page)
         self.assertEqual(original, {name: (self.folder / name).read_bytes() for name in original})
         self.assertFalse((self.folder / "runs.json").exists())
         self.assertFalse((self.folder / "active-worktree").exists())
@@ -77,6 +83,27 @@ class CurrentQualityReportTest(unittest.TestCase):
         file.write_text(json.dumps(data))
         self.current("--report-material", str(file), code=2)
         self.assertFalse((self.folder / "runs.json").exists())
+
+    def test_historical_observation_stays_outside_formal_coverage(self):
+        context = {"observed": ["Historical item was stored."], "businessBlockers": ["Owner access is blocked."],
+                   "notExecuted": ["The revised report was never generated."],
+                   "contributions": ["Reviewer wrote the test plan."], "timing": ["Historical service took 13.26 seconds."]}
+        view = dict(status="HISTORICAL_ONLY", verdict="NOT_VERIFIED", scopedVerdict="NOT_VERIFIED",
+                    acceptance="OPEN", context=context, next="Run the obsolete workflow now.",
+                    legacy="3" * 64 + ".html",
+                    links=[dict(kind="TEST_PLAN", label="Historic plan", available=True, href="file:///tmp/plan.md")])
+        page = render_current_quality(view)
+        self.assertIn("先请原业务负责人确认并处理下方记录的业务阻断", page)
+        self.assertNotIn(view["next"], page)
+        for label in ("已观察", "业务阻断", "未执行"):
+            self.assertIn(f"<h3>{label}</h3>", page)
+        self.assertIn("随附说明，尚未正式接纳", page)
+        self.assertIn("有正式接纳证据的义务</dt><dd>0", page)
+        self.assertIn("整个任务耗时</dt><dd>未知", page)
+        self.assertIn("Historical service took 13.26 seconds.", page)
+        self.assertLess(page.index("测试计划</h3>"), page.index("执行证据</h3>"))
+        self.assertIn('href="file:///tmp/plan.md"', page)
+        self.assertIn(f'href="{view["legacy"]}"', page)
 
     def test_report_does_not_share_activity_on_success_or_failure(self):
         probe = (

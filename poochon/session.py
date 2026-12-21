@@ -682,11 +682,12 @@ def current_quality(folder, doc, result, material):
     view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],
               status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations else 'NOT_VERIFIED',
               scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
-              reviewer=result.get('reviewer'),next=result.get('next'),cutoff=as_of,
+              reviewer=result.get('reviewer'),cutoff=as_of,
               checks=result.get('checks',[]) if current else [],coverage=result.get('coverage') if current else None,
               previous=result.get('previous',[]),attempts=result.get('attempts',[]),
               attachmentGaps=result['attachmentGaps'],assignment=result.get('assignment'),legacy=Path(legacy).as_uri() if legacy else None,
-              links=links,artifactLinks=artifact_links,context=context,businessObligations=obligations)
+              links=links,artifactLinks=artifact_links,context=context,businessObligations=obligations,
+              designReceipt=result.get('qualityDesign'),execution=result.get('qualityExecution') if current else None)
     view['snapshot']=digest(view)
     return dict(archive_project_html(folder,'current-quality-v1',render_current_quality(view)),snapshot=view['snapshot'])
 
@@ -1452,6 +1453,13 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         result.update(status='INPUT_CHANGED',next='Restore original inputs or review the changed scope.')
         return result
     require(current(event['target']['commit'])==revision)
+    if args.current_report and plan is not None:
+        if local:
+            result['qualityDesign']=dict(source='LOCAL_REVIEW',risk=plan['risk'],oracle=plan['oracleDesign'])
+        else:
+            call,=reply['inference']
+            result['qualityDesign']=dict(source='REMOTE_QI',risk=plan['risk'],oracle=plan['oracleDesign'],
+                                         uses=reply['adviceTrace']['uses'],latencyMs=call.get('latencyMs'))
     reviewer=folder/'reviewer'
     if local and not reviewer.exists():
         if args.current_report:
@@ -1737,6 +1745,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     result.update(status='INDEPENDENT_COMPARISON',verdict=decision,missionVerdict=mission_verdict,
                   report=str(output),checks=rows,scope='REVIEWED_OBSERVATIONS_ONLY',
                   next='Keep scope limits; do not publish on this comparison.' if ok else plan['next'])
+    if args.current_report:
+        result['qualityExecution']=dict(startedAt=run['startedAt'],finishedAt=run['finishedAt'])
     if extending or extensions:
         comparisons,changed=coverage_state(extensions,last,history,revision,current,result,args,output,failed_inputs,reviewers)
         if comparisons:

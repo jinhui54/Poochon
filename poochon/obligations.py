@@ -280,7 +280,8 @@ def _row_view(row, target, current, now):
     for receipt in row['proofs']:
         proof, decision = receipt['proof'], receipt['decision']
         require(receipt['pin'] == session.digest([anchor, proof, decision]))
-        item = dict(pin=receipt['pin'], checkedAt=proof['checkedAt'], observedAt=receipt['observedAt'],
+        item = dict(pin=receipt['pin'], frozenAt=anchor['frozenAt'],
+                    checkedAt=proof['checkedAt'], observedAt=receipt['observedAt'],
                     decision=decision, evidenceState='HISTORICAL', reviewer=anchor['reviewer'],
                     evidence=_proof_refs(proof), restrictions=proof['gaps'], review=proof['review'])
         if anchor['target'] == target:
@@ -364,6 +365,7 @@ def _project(rows, target, current, now, action=None):
           and not any(view['reason'] == 'UNRESOLVED_HISTORICAL_FAILURE' for view in states.values())):
         verdict = 'PASS'
     out = dict(candidate=target, verdict=verdict, obligations=list(states.values()), history=history,
+               declaredRequired=list(next(iter(scope))) if scope else None,
                openScope=not scope_complete, admittedCount=sum(bool(row['admittedCount']) for row in states.values()))
     if action:
         out['action'] = action

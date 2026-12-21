@@ -1,4 +1,5 @@
 """A local, static reading of a reviewed plan and its saved results. No execution."""
+from datetime import datetime
 import json
 from html import escape
 from math import isfinite
@@ -343,6 +344,7 @@ _QUALITY_STATES = {
     "NOT_APPLICABLE": ("不适用", "pending"),
     "UNKNOWN": ("未知", "pending"),
     "MET": ("已满足", "pass"),
+    "BLOCKED": ("受阻", "pending"),
 }
 
 
@@ -412,16 +414,17 @@ def _quality_links(rows, legacy, *, compact=False):
 
 
 def _quality_result_links(artifacts, material, legacy):
-    items = []
-    if isinstance(artifacts, list) and artifacts:
-        items.append('<article><h3>当前测试计划与执行证据</h3>'
-                     + _quality_links(artifacts, None, compact=True) + "</article>")
-    prior = [row for row in material if isinstance(row, dict) and row.get("kind") in
-             ("TEST_PLAN", "EXECUTION_EVIDENCE")] if isinstance(material, list) else []
-    if prior or legacy:
-        items.append('<article><h3>随附历史材料</h3>'
-                     + _quality_links(prior, legacy, compact=True) + "</article>")
-    return "".join(items)
+    cards = []
+    for kind, title in (("TEST_PLAN", "测试计划"), ("EXECUTION_EVIDENCE", "执行证据")):
+        current = [row for row in artifacts or [] if row.get("kind") == kind]
+        prior = [row for row in material or [] if row.get("kind") == kind]
+        history = legacy if kind == "EXECUTION_EVIDENCE" else None
+        cards.append(f'<article><h3>{title}</h3>'
+                     + (_quality_links(current, None, compact=True) if current else "<p>本报告无正式索引。</p>")
+                     + (('<p class="pending">随附材料与历史报告</p>'
+                         + _quality_links(prior, history, compact=True)) if prior or history else "")
+                     + "</article>")
+    return '<div class="evidence-access">' + "".join(cards) + "</div>"
 
 
 def _quality_checks(rows):
@@ -534,9 +537,105 @@ def _quality_details(entries):
     return "".join(parts)
 
 
+def _quality_next(view, context):
+    phase = view.get("status")
+    verdict = view.get("verdict")
+    if view.get("attachmentGaps") or phase == "INPUT_CHANGED":
+        return "核对缺失或变化的原始输入，在输入恢复或范围经复核后继续。"
+    if phase == "EVIDENCE_UNAVAILABLE":
+        return "核对无法验证的证据原件。保留现有历史，并复核受影响的检查。"
+    if phase == "HISTORICAL_ONLY":
+        if context.get("businessBlockers"):
+            return "先请原业务负责人确认并处理下方记录的业务阻断，再由独立评审确认可以复核的范围。"
+        return "保留历史结果，由独立评审确认当前可重新取证的范围。"
+    if phase == "DESIGN_RECEIVED":
+        return ("由已分配的独立评审按原设计冻结尚未完成的检查。"
+                if view.get("reviewer") else "分配独立评审，由其复核并冻结设计。")
+    if phase == "INDEPENDENT_COMPARISON" or phase == "AWAITING_LOCAL_DESIGN":
+        if verdict == "FAIL":
+            return "查看保留的失败证据，定位差异，由独立评审确认复验范围。"
+        if verdict == "PASS":
+            return ("保留当前验收记录。"
+                    if view.get("acceptance") == "ACCEPTED" else "提交当前范围的证据，等待业务负责人验收。")
+        rows = (view.get("businessObligations") or {}).get("obligations", [])
+        open_required = [row for row in rows if row["required"] and row["status"] not in ("PASS", "NOT_APPLICABLE")]
+        if any(row["reason"] == "AWAITING_EVIDENCE" for row in open_required):
+            return "按已冻结的必验计划补齐执行及独立复核证据。"
+        if open_required:
+            return "处理验收范围中列出的必验阻断或失效证据，再按原范围复核。"
+        if phase == "INDEPENDENT_COMPARISON":
+            return "由独立评审根据原请求确认剩余必验范围，逐项核对。"
+    steps = {
+        "LOCAL_HANDOFF": "分配独立评审，请其依据原始请求冻结待验证范围。",
+        "AWAITING_LOCAL_DESIGN": "由已分配的独立评审依据原始请求冻结待验证范围。",
+        "AWAITING_EVIDENCE": "运行已固定的测试，把实际输出和回执交给独立评审。若执行中断，保留中断凭据供复核。",
+        "REVIEW_OUTDATED": "刷新已过期的证据或复核，保留原记录。",
+        "RETEST_REQUIRED": "按原设计复验当前候选版本。",
+        "RESPONSE_UNKNOWN": "用只读恢复查找原设计回执，保留原请求。",
+        "BUDGET_GUARD_TRIGGERED": "原服务未派发设计。保留请求，等待当前路径恢复。",
+        "REMOTE_UNAVAILABLE": "等待原设计入口恢复，或请独立评审确认现有授权内的本地路径。",
+        "REVIEWER_CONTINUATION_BLOCKED": "由原宿主确认可接续的独立评审，保留先前评审记录。",
+        "REVIEWER_CONTINUED": "沿用同一任务，由接续的独立评审冻结尚未完成的检查。",
+    }
+    return steps.get(phase, "先确认本任务的当前阶段和可用证据。")
+
+
+def _quality_elapsed(start, finish):
+    if isinstance(start, str) and isinstance(finish, str):
+        try:
+            a, b = (datetime.fromisoformat(value.replace("Z", "+00:00")) for value in (start, finish))
+            if a.tzinfo is not None and b.tzinfo is not None and b >= a:
+                return f"{(b - a).total_seconds():.3f} 秒"
+        except ValueError:
+            pass
+    return "未知"
+
+
+def _quality_contribution(view, context):
+    contributions, timings = [], []
+    design = view.get("designReceipt") or {}
+    if design:
+        origin = "远程 QI 设计回执" if design.get("source") == "REMOTE_QI" else "本地独立设计"
+        detail = [("风险", text(design.get("risk"))), ("独立判据", text(design.get("oracle")))]
+        if design.get("source") == "REMOTE_QI":
+            methods = [f'{item["id"]} · {item["why"]}' for item in design.get("uses", [])]
+            detail.append(("方法及用途", _quality_list(methods) or "未知"))
+            timings.append(("远程设计耗时（服务回执）", metric(design.get("latencyMs"), " 毫秒")))
+        contributions.append(f'<article><h3>{origin}</h3>{facts(*detail)}</article>')
+    execution = view.get("execution")
+    if execution:
+        contributions.append('<article><h3>原独立比对</h3><p>编码助手运行项目检查，独立评审比对预期与原始观测。</p></article>')
+        timings.append(("项目执行耗时", _quality_elapsed(execution.get("startedAt"), execution.get("finishedAt"))))
+    for row in (view.get("businessObligations") or {}).get("obligations", []):
+        admitted = [receipt for receipt in row["receipts"] if receipt["evidenceState"] == "ADMITTED"]
+        if not admitted:
+            continue
+        receipt = admitted[-1]
+        contributions.append(f'<article><h3>{text(row["objective"])}</h3>'
+                             f'<p>独立复核 · {text(receipt.get("review"))}</p></article>')
+        elapsed = _quality_elapsed(receipt.get("frozenAt"), receipt.get("checkedAt"))
+        timings.append(("义务计划冻结至独立确认", f'{text(row["objective"])} · {elapsed}'))
+    supplied = _quality_details((("随附贡献记录", context.get("contributions")),
+                                 ("随附时间记录", context.get("timing"))))
+    return (
+        '<section><h2>专业工作与实际耗时</h2>'
+        + ("".join(contributions) if contributions else "<p>当前无正式专业工作回执。</p>")
+        + facts(*timings, ("整个任务耗时", "未知"))
+        + (f'<p>随附说明尚未正式接纳。</p>{supplied}'
+           + '<details><summary>随附说明来源</summary>'
+           + _quality_links(view.get("links"), None) + '</details>' if supplied else "")
+        + "</section>"
+    )
+
+
+def _quality_original(value):
+    return ('<section><details><summary>原始验收请求</summary>'
+            f'<p class="lines original">{text(value)}</p></details></section>')
+
+
 _QUALITY_OBLIGATION_LABELS = {
     "AWAITING_EVIDENCE": "等待执行或独立读回证据",
-    "ADMITTED_EVIDENCE": "已取得符合范围的独立证据",
+    "ADMITTED_EVIDENCE": "独立证据已正式接纳",
     "ADMITTED_FAILURE": "已保留原失败证据",
     "CONFLICT": "通过证据与保留的失败记录冲突",
     "UNRESOLVED_HISTORICAL_FAILURE": "历史失败尚待独立复核",
@@ -571,25 +670,35 @@ def _quality_obligation_status(row, *, historical=False):
         return '<p class="pending">历史版本</p>'
     reason = _quality_obligation_label(row.get("reason"))
     blocked = _quality_list(row.get("blockedBy"))
-    return (f'<p>{_quality_state(row.get("status"), code=True)} · {reason}</p>'
+    scope = "本轮必验" if row.get("required") is True else "可选"
+    status = _quality_state(row.get("status"), code=True)
+    if row.get("reason") == "AWAITING_EVIDENCE" and not row.get("receipts"):
+        status = '<span class="pending">尚无正式执行记录</span>'
+    return (f'<p>{scope} · {status} · {reason}</p>'
             + (f'<p>阻断本义务的依赖</p>{blocked}' if blocked else ""))
 
 
 def _quality_scope(projection):
-    scope = "已登记完整的必验范围" if projection.get("openScope") is False else "完整必验范围待确认"
-    count = projection.get("admittedCount")
+    rows = projection.get("obligations", [])
+    declared = projection.get("declaredRequired")
+    recognized = {row["id"] for row in rows}
+    missing = [item for item in (declared or []) if item not in recognized]
+    scope = "已确认本候选义务的必验清单" if projection.get("openScope") is False else "完整验收范围待确认"
     return facts(("业务义务裁决", _quality_state(projection.get("verdict"), code=True)),
-                 ("整体范围", scope), ("已纳入的凭据数", _quality_value(count)))
+                 ("完整性", scope), ("已登记义务", str(len(rows))),
+                 ("有正式接纳证据的义务", str(projection.get("admittedCount", 0))),
+                 ("明确延后", "未记录")) + (
+        f'<p>必验清单已列名、尚未登记计划</p>{_quality_list(missing)}' if missing else ""
+    )
 
 
 def _quality_current_obligations(projection):
-    if not isinstance(projection, dict) or not projection.get("obligations"):
-        return ""
+    projection = projection or {}
     cards = "".join(
         f'<article><h3>{text(row.get("objective"))}</h3>{_quality_obligation_status(row)}</article>'
-        for row in projection["obligations"]
+        for row in projection.get("obligations", [])
     )
-    return f'<section><h2>当前业务义务</h2>{_quality_scope(projection)}{cards}</section>'
+    return f'<section><h2>验收范围</h2>{_quality_scope(projection)}{cards}</section>'
 
 
 def _quality_target(target):
@@ -674,21 +783,24 @@ def render_obligation_artifact(view, kind):
     projection = view.get("businessObligations") or {}
     target = projection.get("candidate", view.get("candidate", {}))
     identity = facts(("任务编号", text(view.get("mission")))) + _quality_target(target)
-    overview = "<p>以下为冻结的验证设计与独立判据。</p>" if plan else _quality_scope(projection)
+    overview = _quality_scope(projection)
     sections = [f'<section class="summary"><h2>当前候选</h2>{overview}{identity}</section>']
     if plan:
-        sections.append(f'<section><h2>原始验收请求</h2><p class="lines">{text(view.get("request"))}</p></section>')
+        sections.append(_quality_original(view.get("request")))
     for historical, rows in ((False, projection.get("obligations", [])), (True, projection.get("history", []))):
         for row in rows:
             heading = text(row.get("objective"))
             revision = _quality_target(row.get("target", {}))
             if plan:
                 detail = ('<p class="pending">历史版本</p>' if historical else "") + _quality_obligation_plan(row)
+                step_list = _quality_list(row.get("steps"))
+                if step_list:
+                    detail += f'<article><h3>执行步骤</h3>{step_list}</article>'
             else:
                 detail = facts(("义务编号", text(row.get("id"))), ("义务版本", _quality_value(row.get("revision"))))
                 detail += _quality_obligation_evidence(row, historical=historical)
             sections.append(f'<section><h2>{heading}</h2>{revision}{detail}</section>')
-    if len(sections) == 1:
+    if not projection.get("obligations") and not projection.get("history"):
         sections.append("<section><h2>业务义务</h2><p>暂无已冻结的业务义务。</p></section>")
     if view.get("links"):
         sections.append(f'<section><h2>本地原件</h2>{_quality_links(view["links"], None)}</section>')
@@ -708,7 +820,7 @@ def render_current_quality(view):
         '<div class="summary-facts">'
         f'<p><strong>当前独立比对</strong>{_quality_state(view.get("scopedVerdict"), code=True)}</p>'
         f'<p><strong>业务验收</strong>{_quality_state(view.get("acceptance"), code=True)}</p></div>'
-        f'<div class="next"><h3>下一步</h3><p class="lines">{text(view.get("next"))}</p></div>'
+        f'<div class="next"><h3>下一步</h3><p class="lines">{text(_quality_next(view, context))}</p></div>'
         + _quality_result_links(view.get("artifactLinks"), view.get("links"), view.get("legacy"))
         + "</section>"
     )
@@ -717,20 +829,21 @@ def render_current_quality(view):
         f"原请求的第 {index + 1} 个附件不可用或已变化。" if type(index) is int and index >= 0 else index
         for index in attachment_gaps
     ] if isinstance(attachment_gaps, list) else attachment_gaps
-    blockers = _quality_details((
+    observations = _quality_details((
+        ("已观察", context.get("observed")),
         ("业务阻断", context.get("businessBlockers")),
         ("产品阻断", context.get("productBlockers")),
         ("未执行", context.get("notExecuted")),
         ("风险", context.get("risks")),
     ))
-    if blockers:
-        blockers = f'<section><h2>剩余事项</h2><p>随附说明，尚未纳入正式比对。</p>{blockers}</section>'
-    if attachments := _quality_list(attachment_items):
-        blockers += f'<section><h2>附件缺口</h2>{attachments}</section>'
+    attached = _quality_list(attachment_items)
     checks = _quality_checks(view.get("checks")) or "<p>当前没有已纳入的逐项比对。</p>"
     results = (
-        summary + blockers
+        summary
+        + (f'<section><h2>附件缺口</h2>{attached}</section>' if attached else "")
         + _quality_current_obligations(view.get("businessObligations"))
+        + (f'<section><h2>其他证据与待处理事项</h2><p>随附说明，尚未正式接纳。</p>{observations}</section>' if observations else "")
+        + _quality_contribution(view, context)
         + f"<section><h2>当前已纳入的逐项比对</h2>{checks}</section>"
         + _quality_coverage(view.get("coverage"))
     )
@@ -747,18 +860,14 @@ def render_current_quality(view):
     assignment = _quality_assignment(view.get("assignment"))
     supplemental = _quality_details((
         ("执行环境（随附说明）", context.get("environment")),
-        ("历史观察", context.get("observed")),
         ("原独立评审（历史）", context.get("originalReview")),
         ("独立只读核对", context.get("independentReadback")),
-        ("分工与贡献（随附说明）", context.get("contributions")),
-        ("时间记录（随附说明）", context.get("timing")),
     ))
     if supplemental:
         supplemental = f'<section><h2>补充记录</h2><p>随附说明，尚未纳入正式比对。</p>{supplemental}</section>'
     work = (
-        '<section><h2>原始验收请求</h2>'
-        f'<p class="lines original">{text(view.get("request"))}</p></section>'
-        f'<section><h2>任务与记录来源</h2>{identity}</section>'
+        _quality_original(view.get("request"))
+        + f'<section><h2>任务与记录来源</h2>{identity}</section>'
         + (f'<section><h2>建议的测试计划</h2>{assignment}</section>' if assignment else "")
         + supplemental
         + _quality_history(view.get("previous"))
@@ -792,6 +901,9 @@ article{margin:.85rem 0 0;padding-top:.75rem;border-top:1px solid #d5dfe8}
 .summary-facts strong{display:block;color:#46596a;font-size:.87rem}
 .next{margin-top:.85rem;padding:.7rem .85rem;background:#edf4fc;border-radius:.45rem}
 .next p{margin:.3rem 0 0}
+.evidence-access{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;margin-top:.75rem}
+.evidence-access article{margin:0;padding:.65rem .8rem;border:1px solid #d5dfe8;border-radius:.45rem}
+summary{cursor:pointer;font-weight:650;min-height:32px}
 .pass{color:#086047}.fail{color:#9f2927}.pending{color:#794612}
 .code,dt,small{color:#46596a}
 .code{margin-left:.15rem;font:.73rem ui-monospace,monospace;vertical-align:middle}
@@ -813,6 +925,7 @@ font-weight:630;border-bottom:3px solid transparent;color:#46596a}
 input:checked+label{border-color:#225899;color:#194a86}
 @media screen{#results:checked~#work,#process:checked~#outcome{display:none}}
 @media(max-width:32rem){main{padding:1rem .8rem 2rem}h1{font-size:1.4rem}section{padding:.85rem}
+.evidence-access{grid-template-columns:1fr}
 .summary-facts .code{display:block;margin:0}.verdict .code{display:inline-block}
 dl{grid-template-columns:1fr;gap:.05rem}dt:not(:first-child){margin-top:.35rem}}
 @media print{body{background:#fff}main{width:auto;padding:0}label{display:none}section{break-inside:avoid}}
