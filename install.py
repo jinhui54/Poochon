@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 
-FILES = ("SKILL.md", "room.py", "session.py", "display.py", "check.py")
+FILES = ("SKILL.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 VERSION = "r2.3-preview.3.3"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
@@ -134,7 +134,7 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
         if target.exists() or target.is_symlink():
             raise ValueError("Installation path appeared during staging")
         os.rename(stage, target)
-        return f"Installed five public Skill files at {target}. Skill discovery still needs host confirmation."
+        return f"Installed {len(FILES)} public Skill files at {target}. Skill discovery still needs host confirmation."
     finally:
         if not preserve_stage and stage.is_dir():
             shutil.rmtree(stage)
