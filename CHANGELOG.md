@@ -1,5 +1,10 @@
 # Changelog
 
+## R2.3 Preview 3.3
+
+- Install with a Codex instruction or the versioned kit. Check the local setup with Doctor and explicitly upgrade a matching Preview 3.2 installation.
+- Open a private current quality report for a started Mission, including work awaiting evidence. Opening the report does not run tests or share activity.
+
 ## R2.3 Preview 3.2
 
 An assigned independent reviewer can recover from an execution or evidence-collection failure on the same Mission and candidate. The retry preserves the failed attempt and original expectations, and requires fresh evidence and an independent readback.

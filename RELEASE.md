@@ -6,6 +6,8 @@ The installation guide offers one instruction to give Codex. The installer detec
 
 Use `$poochon` in the original Codex project after confirming the Skill is available. A Mission receipt distinguishes this invocation's design request or stored result from a local read of prior design. Actual execution and independent verification are required for an accepted finding.
 
+Ask `$poochon` to open the current quality report in the same conversation. It shows the status and any missing evidence, even while checks are pending. The report stays on your machine.
+
 ## R2.3 Preview 3.2
 
 The Poochon Codex client is available from the [public website](https://poochon.lynxworks.ai/). See the [GitHub repository](https://github.com/jinhui54/Poochon) and [Preview 3.2 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.2). Install the client in one trusted Git project using the [guide](INSTALL.md).

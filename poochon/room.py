@@ -212,7 +212,7 @@ def activity_event(args, result):
 
 def share_activity(args, result):
     """Optional stage signals. Reporting is separate from proof and service metering."""
-    if not args.share_usage or os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
+    if args.current_report or not args.share_usage or os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
         return
     try:
         import session
