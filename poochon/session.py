@@ -669,7 +669,7 @@ def current_quality(folder, doc, result, material):
     legacy=result.get('report')
     if legacy:
         history=Path(legacy)
-        require(history.parent==folder and re.fullmatch('[a-f0-9]{64}\.html', history.name))
+        require(history.parent==folder and re.fullmatch(r'[a-f0-9]{64}\.html', history.name))
     view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],
               status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current else 'NOT_VERIFIED',
               scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
