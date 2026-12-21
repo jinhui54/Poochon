@@ -4,6 +4,7 @@
 
 - Install with a Codex instruction or the versioned kit. Check the local setup with Doctor and explicitly upgrade a matching Preview 3.2 installation.
 - Open a private current quality report for a started Mission, including work awaiting evidence. Opening the report does not run tests or share activity.
+- Review a business obligation independently on the same Mission. See the frozen test plan, evidence index, current status and remaining scope.
 
 ## R2.3 Preview 3.2
 

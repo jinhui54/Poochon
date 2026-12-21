@@ -6,7 +6,7 @@ The installation guide offers one instruction to give Codex. The installer detec
 
 Use `$poochon` in the original Codex project after confirming the Skill is available. A Mission receipt distinguishes this invocation's design request or stored result from a local read of prior design. Actual execution and independent verification are required for an accepted finding.
 
-Ask `$poochon` to open the current quality report in the same conversation. It shows the status and any missing evidence, even while checks are pending. The report stays on your machine.
+Ask `$poochon` to open the current quality report in the same conversation. It shows the status and any missing evidence, even while checks are pending. The report stays on your machine. An independent reviewer can freeze and approve evidence for individual obligations. The report links the test plan and evidence, and keeps any remaining obligations visible.
 
 ## R2.3 Preview 3.2
 

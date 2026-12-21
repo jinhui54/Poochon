@@ -45,6 +45,7 @@ site/social-card.png
 site/style.css
 site/work.html
 tests/test_coverage_extension.py
+tests/test_design_strategy.py
 tests/test_business_obligations.py
 tests/test_current_quality_report.py
 tests/test_doctor.py
