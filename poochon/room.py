@@ -288,6 +288,8 @@ def main():
     op = project.add_mutually_exclusive_group(required=True)
     op.add_argument('--begin', action='store_true', help='Read the actual request on stdin')
     op.add_argument('--continue', dest='reopen', action='store_true')
+    op.add_argument('--current-report', action='store_true', help='Read this Mission into a private quality report')
+    project.add_argument('--report-material', type=Path, help='Candidate-bound local context, displayed as unadmitted')
     op.add_argument('--review', type=Path, help='Open an independently pinned review of this request')
     project.add_argument('--allow-remote',action='store_true',help='Use only with authority for the minimal abstract brief or response recovery')
     op.add_argument('--recover',action='store_true',help='Fetch a lost response by ID without a second dispatch')

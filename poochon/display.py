@@ -312,3 +312,296 @@ input:checked+label{color:#184797;border-color:currentColor}input:focus-visible+
 </style></head><body><main><h1>Poochon 质量报告</h1>
 <input type="radio" name="page" id="results" checked><label for="results">测试结果</label>
 <input type="radio" name="page" id="process"><label for="process">执行过程</label>"""
+
+
+_QUALITY_STATES = {
+    **_PROJECT_STATUSES,
+    "OPEN": ("待业务验收", "pending"),
+    "ACCEPTED": ("业务已验收", "pass"),
+    "CONFLICT": ("证据冲突", "fail"),
+    "STALE": ("证据已过期", "pending"),
+    "INDEPENDENT_COMPARISON": ("独立比对已记录", "pass"),
+    "HISTORICAL_ONLY": ("仅历史记录", "pending"),
+    "REVIEW_OUTDATED": ("复核已过期", "pending"),
+    "AWAITING_EVIDENCE": ("等待执行证据", "pending"),
+    "DESIGN_RECEIVED": ("测试设计已收到", "pending"),
+    "LOCAL_HANDOFF": ("已在本地交接", "pending"),
+    "RETEST_REQUIRED": ("当前候选待复验", "pending"),
+    "EXECUTION_FAILED": ("执行中断", "fail"),
+    "REVIEWER_SUPERSEDED": ("已接续独立复核", "pending"),
+}
+
+
+def _quality_state(value, *, code=False):
+    label, tone = _QUALITY_STATES.get(value, (value, "pending")) if isinstance(value, str) else (None, "pending")
+    label = text(label)
+    if code and isinstance(value, str) and value in _QUALITY_STATES:
+        label += f' <span class="code">{escape(value)}</span>'
+    return f'<span class="{tone}">{label}</span>'
+
+
+def _quality_list(value):
+    values = [value] if isinstance(value, str) else value
+    if not isinstance(values, list):
+        return ""
+    items = "".join(f"<li>{escape(item)}</li>" for item in values if isinstance(item, str) and item.strip())
+    return f'<ul class="lines">{items}</ul>' if items else ""
+
+
+def _quality_href(value):
+    """Link only to a generated HTML basename or a local artifact selected by the caller."""
+    from urllib.parse import unquote, urlsplit
+
+    if not isinstance(value, str) or not value or re.search(r"[\x00-\x20\x7f\\]", value):
+        return None
+    if re.fullmatch(r"(?:[a-f0-9]{64}|(?:current|quality)[-_][a-z0-9_-]+)\.html", value):
+        return value
+    if not value.startswith("file:///") or re.search(r"%(?![0-9a-fA-F]{2})|%2f|%5c", value, re.I):
+        return None
+    try:
+        uri = urlsplit(value)
+        path = unquote(uri.path, errors="strict")
+    except (UnicodeError, ValueError):
+        return None
+    parts = path[1:].split("/")
+    if (uri.netloc or "?" in value or "#" in value or re.search(r"[\x00-\x1f\x7f\\%]", path)
+            or any(part in ("", ".", "..") for part in parts)
+            or not re.search(r"\.(?:html|jsonl?|ndjson|log|txt|md|raw|tap|sha256|png|webp|jpe?g|pdf)$",
+                             parts[-1], re.I)):
+        return None
+    return value
+
+
+def _quality_links(rows, legacy):
+    cards = []
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            label = text(row.get("label"))
+            href = _quality_href(row.get("href")) if row.get("available") is True else None
+            title = f'<a href="{escape(href)}">{label}</a>' if href else f'{label} <span class="pending">链接不可用</span>'
+            digest = row.get("sha256")
+            meta = [text(row["kind"])] if isinstance(row.get("kind"), str) and row["kind"].strip() else []
+            if isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest):
+                meta.append(f'<span class="mono">SHA-256 {digest}</span>')
+            detail = f'<small>{" · ".join(meta)}</small>' if meta else ""
+            cards.append(f"<li>{title}{detail}</li>")
+    if legacy:
+        href = _quality_href(legacy)
+        label = "打开原始历史报告"
+        title = f'<a href="{escape(href)}">{label}</a>' if href else "原始历史报告 · 链接不可用"
+        cards.append(f"<li>{title}</li>")
+    return f'<ul class="links">{"".join(cards)}</ul>' if cards else "<p>暂无可打开的本地证据。</p>"
+
+
+def _quality_checks(rows):
+    if not isinstance(rows, list):
+        return ""
+    return "".join(
+        f'<article><h3>{text(row.get("name"))} · {_quality_state(row.get("status"))}</h3>'
+        + facts(("独立预期", text(row.get("expected"))), ("本轮实测", text(row.get("actual")))) + "</article>"
+        for row in rows if isinstance(row, dict)
+    )
+
+
+def _quality_coverage(coverage):
+    if not isinstance(coverage, dict) or not coverage:
+        return ""
+    parts = []
+    if "baseVerdict" in coverage:
+        label = "当前有效" if coverage.get("baseFresh") is True else "保留为历史"
+        parts.append(f'<p>原独立比对 · {_quality_state(coverage["baseVerdict"])} · {label}</p>')
+    if coverage.get("unresolved"):
+        parts.append(f'<p class="lines"><strong>剩余覆盖缺口</strong><br>{text(coverage["unresolved"])}</p>')
+    obligations = coverage.get("obligations")
+    if isinstance(obligations, list):
+        for row in obligations:
+            if not isinstance(row, dict):
+                continue
+            parts.append(f'<article><h3>{text(row.get("label"))} · {_quality_state(row.get("status"))}</h3>'
+                         + (f'<p class="lines">{text(row["gap"])}</p>' if row.get("gap") else "") + "</article>")
+    return f'<section><h2>业务义务覆盖</h2>{"".join(parts)}</section>' if parts else ""
+
+
+def _quality_history(rows, *, attempts=False):
+    if not isinstance(rows, list):
+        return ""
+    cards = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        state = _quality_state(row.get("state" if attempts else "decision"), code=True)
+        detail = []
+        for key, title in (
+            ("commit", "候选提交"),
+            ("challenge", "本次挑战"),
+            ("retryOf", "重试所承接的挑战"),
+            ("reviewerResumes", "接续所承接的挑战"),
+        ):
+            if row.get(key):
+                detail.append((title, text(row[key])))
+        failure = row.get("failure")
+        if isinstance(failure, dict):
+            for key, title in (
+                ("kind", "中断原因"),
+                ("startedAt", "开始"),
+                ("finishedAt", "结束"),
+                ("review", "独立复核说明"),
+            ):
+                if failure.get(key):
+                    detail.append((title, text(failure[key])))
+            if type(failure.get("exitCode")) is int:
+                detail.append(("退出码", str(failure["exitCode"])))
+            for role, title in (("receipt", "回执摘要"), ("stdout", "标准输出摘要"), ("stderr", "标准错误摘要")):
+                source = failure.get(role)
+                if isinstance(source, dict) and source.get("sha256"):
+                    detail.append((title, text(source["sha256"])))
+        cards.append(f'<article><h3>{state}</h3>{facts(*detail)}</article>')
+    heading = "执行尝试记录" if attempts else "原有候选记录"
+    return f'<section><h2>{heading}</h2>{"".join(cards)}</section>' if cards else ""
+
+
+def _quality_assignment(value):
+    if isinstance(value, str):
+        return _quality_list(value)
+    if not isinstance(value, dict):
+        return ""
+    details = []
+    for key, title in (
+        ("risk", "独立风险"),
+        ("investigation", "调查方法"),
+        ("control", "对照"),
+        ("variant", "变体"),
+        ("observation", "观察目标"),
+        ("oracleDesign", "独立判据"),
+        ("next", "计划后续"),
+        ("reviewer", "分配给"),
+    ):
+        if isinstance(value.get(key), str) and value[key].strip():
+            details.append((title, text(value[key])))
+    return facts(*details) if details else ""
+
+
+def _quality_details(entries):
+    parts = []
+    for label, value in entries:
+        items = _quality_list(value)
+        if items:
+            parts.append(f"<article><h3>{label}</h3>{items}</article>")
+    return "".join(parts)
+
+
+def render_current_quality(view):
+    """Render the private current view. The caller owns evidence admission and verdicts."""
+    candidate = view.get("candidate")
+    candidate = candidate if isinstance(candidate, dict) else {}
+    context = view.get("context")
+    context = context if isinstance(context, dict) else {}
+    summary = (
+        '<section class="summary"><h2>当前质量裁决</h2>'
+        f'<p class="verdict">{_quality_state(view.get("verdict"), code=True)}</p>'
+        '<div class="summary-facts">'
+        f'<p><strong>当前独立比对</strong>{_quality_state(view.get("scopedVerdict"), code=True)}</p>'
+        f'<p><strong>业务验收</strong>{_quality_state(view.get("acceptance"), code=True)}</p></div>'
+        f'<div class="next"><h3>下一步</h3><p class="lines">{text(view.get("next"))}</p></div></section>'
+    )
+    blockers = _quality_details((
+        ("业务阻断", context.get("businessBlockers")),
+        ("产品阻断", context.get("productBlockers")),
+        ("未执行", context.get("notExecuted")),
+        ("附件缺口", view.get("attachmentGaps")),
+        ("风险", context.get("risks")),
+    ))
+    if blockers:
+        blockers = f'<section><h2>剩余事项</h2><p>随附说明，尚未纳入正式比对。</p>{blockers}</section>'
+    checks = _quality_checks(view.get("checks")) or "<p>当前没有已纳入的逐项比对。</p>"
+    results = (
+        summary + blockers
+        + f"<section><h2>当前已纳入的逐项比对</h2>{checks}</section>"
+        + _quality_coverage(view.get("coverage"))
+    )
+
+    identity = facts(
+        ("任务编号", text(view.get("mission"))),
+        ("候选提交", text(candidate.get("commit"))),
+        ("文件树", text(candidate.get("tree"))),
+        ("快照 SHA-256", text(view.get("snapshot"))),
+        ("记录截止", text(view.get("cutoff"))),
+        ("进度", _quality_state(view.get("status"), code=True)),
+        ("独立复核者", text(view.get("reviewer"))),
+    )
+    assignment = _quality_assignment(view.get("assignment"))
+    supplemental = _quality_details((
+        ("执行环境（随附说明）", context.get("environment")),
+        ("历史观察", context.get("observed")),
+        ("原独立评审（历史）", context.get("originalReview")),
+        ("独立只读核对", context.get("independentReadback")),
+        ("分工与贡献（随附说明）", context.get("contributions")),
+        ("时间记录（随附说明）", context.get("timing")),
+    ))
+    if supplemental:
+        supplemental = f'<section><h2>补充记录</h2><p>随附说明，尚未纳入正式比对。</p>{supplemental}</section>'
+    work = (
+        '<section><h2>原始验收请求</h2>'
+        f'<p class="lines original">{text(view.get("request"))}</p></section>'
+        f'<section><h2>任务与记录来源</h2>{identity}</section>'
+        + (f'<section><h2>测试计划</h2>{assignment}</section>' if assignment else "")
+        + supplemental
+        + _quality_history(view.get("previous"))
+        + _quality_history(view.get("attempts"), attempts=True)
+        + f'<section><h2>本地证据与历史报告</h2>{_quality_links(view.get("links"), view.get("legacy"))}</section>'
+    )
+    return _QUALITY_HEAD + f'<div id="outcome">{results}</div><div id="work">{work}</div></main></body></html>'
+
+
+_QUALITY_HEAD = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>Poochon 当前质量报告</title>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f8;color:#182c40;font:16px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+main{width:min(100%,54rem);margin:auto;padding:1.5rem 1.25rem 3rem}
+h1,h2,h3{line-height:1.3;margin:0}
+h1{font-size:1.65rem;margin-bottom:.75rem}
+h2{font-size:1.18rem}
+h3{font-size:1rem}
+p{margin:.45rem 0}
+section{padding:1.15rem;margin-top:.85rem;border:1px solid #d5dfe8;border-radius:.8rem;background:#fff}
+article{margin:.85rem 0 0;padding-top:.75rem;border-top:1px solid #d5dfe8}
+.summary{border-top:4px solid #225899}
+.verdict{font-size:1.7rem;font-weight:740;margin:.38rem 0 .8rem}
+.summary-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem}
+.summary-facts p{margin:0}
+.summary-facts strong{display:block;color:#46596a;font-size:.87rem}
+.next{margin-top:.85rem;padding:.7rem .85rem;background:#edf4fc;border-radius:.45rem}
+.next p{margin:.3rem 0 0}
+.pass{color:#086047}.fail{color:#9f2927}.pending{color:#794612}
+.code,dt,small{color:#46596a}
+.code{margin-left:.15rem;font:.73rem ui-monospace,monospace;vertical-align:middle}
+.mono{font-family:ui-monospace,monospace}
+dl{margin:.7rem 0 0;display:grid;grid-template-columns:minmax(7rem,10rem) minmax(0,1fr);gap:.35rem 1rem}
+dd{margin:0;white-space:pre-wrap}
+ul{margin:.4rem 0 0;padding-inline-start:1.25rem}
+li+li{margin-top:.35rem}
+.lines{white-space:pre-wrap}
+.original{border-left:3px solid #afc2d5;padding-inline-start:.75rem}
+.links small{display:block}
+a{color:#1d5090;text-underline-offset:.18em}
+a:focus-visible,input:focus-visible+label{outline:2px solid #225899;outline-offset:3px}
+input{position:absolute;width:1px;height:1px;clip-path:inset(100%)}
+label{display:inline-flex;align-items:center;cursor:pointer;padding:.5rem .85rem;min-height:44px;
+font-weight:630;border-bottom:3px solid transparent;color:#46596a}
+input:checked+label{border-color:#225899;color:#194a86}
+@media screen{#results:checked~#work,#process:checked~#outcome{display:none}}
+@media(max-width:32rem){main{padding:1rem .8rem 2rem}h1{font-size:1.4rem}section{padding:.85rem}
+.summary-facts .code{display:block;margin:0}.verdict .code{display:inline-block}
+dl{grid-template-columns:1fr;gap:.05rem}dt:not(:first-child){margin-top:.35rem}}
+@media print{body{background:#fff}main{width:auto;padding:0}label{display:none}section{break-inside:avoid}}
+</style></head><body><main>
+<h1>Poochon 当前质量报告</h1>
+<input type="radio" name="view" id="results" checked><label for="results">测试结果</label>
+<input type="radio" name="view" id="process"><label for="process">执行过程</label>"""

@@ -449,6 +449,10 @@ def project_entry(args):
     require((root/'.git').exists() and not (root/'.git').is_symlink())
     require(not args.brief or args.begin)
     require(not args.local_review or args.assign)
+    require(not args.report_material or args.current_report)
+    if args.current_report:
+        require(args.mission and not args.share_usage and not args.request)
+        args.reopen=True
     if args.brief:
         args.design=True
     require(bool(args.allow_remote)==bool(args.design or args.recover))
@@ -538,6 +542,11 @@ def project_entry(args):
         result=dict(status='LOCAL_HANDOFF',mission=mission,candidate=revision,initial=doc['candidate'],
                     request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
                     dispatch='NOT_SENT',remote='NOT_CALLED',workingCopy='NOT_VERIFIED',verdict='NOT_VERIFIED')
+        def finish(readback):
+            if args.current_report:
+                require(current()==revision)
+                readback['currentReport']=current_quality(folder,doc,readback,args.report_material)
+            return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
                 or (folder/'dispatch.json').exists() or (folder/'local-assignment').exists()):
@@ -551,10 +560,16 @@ def project_entry(args):
                 require(decode(read(record),4096)['reviewer']==args.assign)
             if not (folder/'local-assignment').exists():
                 require((folder/'dispatch.json').exists() or args.design)
-            reviewed=project_checks(folder,doc,revision,result,args,actor,current)
-            if args.candidate_worktree and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON','REVIEWER_CONTINUED'):
+            try:
+                reviewed=project_checks(folder,doc,revision,result.copy(),args,actor,current)
+            except (OSError,ValueError,KeyError,TypeError,RuntimeError):
+                if not args.current_report:
+                    raise
+                reviewed=dict(result,status='EVIDENCE_UNAVAILABLE',acceptance='OPEN',
+                    next='The existing evidence or design could not be verified. Preserve the historical records and inspect the missing or changed source.')
+            if not args.current_report and args.candidate_worktree and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON','REVIEWER_CONTINUED'):
                 save(locator,str(work).encode())
-            return reviewed
+            return finish(reviewed)
         result.update(next='Start a separate host reviewer and assign it with --local-review. No signup required.')
         if args.review:
             require(not gaps and re.fullmatch('[a-f0-9]{64}',args.review_sha256))
@@ -563,7 +578,7 @@ def project_entry(args):
             pin=read(pinfile).decode('ascii')
             require(re.fullmatch('[a-f0-9]{64}',pin))
         else:
-            return result
+            return finish(result)
         snapshot=folder/(pin+'.json')
         path=args.review or snapshot
         blob=read(path)
@@ -571,11 +586,11 @@ def project_entry(args):
         review=decode(blob,65536)
         if not args.review and (gaps or review['reviews'][-1]['target']!=revision):
             result.update(status='REVIEW_OUTDATED')
-            return result
+            return finish(result)
         if not review_window(review):
             require(not args.review)
             result.update(status='REVIEW_OUTDATED')
-            return result
+            return finish(result)
         detail=resume(packet,path,pin,project=True)
         latest=detail['reviews'][-1]
         require(detail['reviews'][0]['target']['tree']==doc['tree'])
@@ -605,7 +620,73 @@ def project_entry(args):
         require(read(output,1048576)==html)
         result.update(status='HISTORICAL_ONLY',recordedDecision=latest['decision'],report=str(output),
                       acceptance='OPEN',next=detail['next'],reviewCount=len(detail['reviews']))
-        return result
+        return finish(result)
+
+
+def report_material(path, result):
+    """Check optional presentation sources, without importing them into the evidence ledger."""
+    if path is None:
+        return {}, [], None
+    kinds={'environment','observed','originalReview','independentReadback','notExecuted',
+           'businessBlockers','productBlockers','risks','contributions','timing'}
+    require(path.is_absolute() and path.resolve(strict=True)==path)
+    data=decode(read(path,65536),65536)
+    require(set(data)=={'v','mission','requestSha256','candidate','asOf','context','sources'} and data['v']==1)
+    require(all(data[k]==result[k] for k in ('mission','requestSha256','candidate')))
+    as_of=datetime.fromisoformat(data['asOf'].replace('Z','+00:00'))
+    require(as_of.tzinfo is not None and as_of<=datetime.now(timezone.utc))
+    context=data['context']
+    require(type(context) is dict and set(context)<=kinds)
+    for values in context.values():
+        require(type(values) is list and len(values)<=20 and all(type(v) is str and 1<=len(v)<=1000 for v in values))
+    require(type(data['sources']) is list and 1<=len(data['sources'])<=20)
+    links=[]
+    paths=set()
+    for ref in data['sources']:
+        require(set(ref)=={'label','path','sha256','kind'} and ref['kind'] in ('TEST_PLAN','EXECUTION_EVIDENCE','REFERENCE'))
+        require(type(ref['label']) is str and 1<=len(ref['label'])<=120 and re.fullmatch('[a-f0-9]{64}',ref['sha256']))
+        source=Path(ref['path'])
+        require(source.is_absolute() and source not in paths and source.suffix.lower() in
+                {'.md','.txt','.json','.csv','.pdf','.png','.jpg','.jpeg','.webp'})
+        paths.add(source)
+        try:
+            available=snapshot(source)['sha256']==ref['sha256']
+        except (OSError,ValueError,RuntimeError):
+            available=False
+        links.append(dict(label=ref['label'],kind=ref['kind'],sha256=ref['sha256'],
+                          available=available,href=source.as_uri() if available else None))
+    if not all(link['available'] for link in links):
+        context={'productBlockers':['One or more presentation originals are missing or changed. Unadmitted statements supported by that material are withheld.']}
+    return context,links,as_of.isoformat()
+
+
+def current_quality(folder, doc, result, material):
+    """Archive a content-addressed projection, not an admission or verdict update."""
+    from display import render_current_quality
+
+    context,links,as_of=report_material(material,result)
+    current=result['status']=='INDEPENDENT_COMPARISON' and result['verdict'] in ('PASS','FAIL')
+    legacy=result.get('report')
+    if legacy:
+        history=Path(legacy)
+        require(history.parent==folder and re.fullmatch('[a-f0-9]{64}\.html', history.name))
+    view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],
+              status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current else 'NOT_VERIFIED',
+              scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
+              reviewer=result.get('reviewer'),next=result.get('next'),cutoff=as_of,
+              checks=result.get('checks',[]) if current else [],coverage=result.get('coverage') if current else None,
+              previous=result.get('previous',[]),attempts=result.get('attempts',[]),
+              attachmentGaps=result['attachmentGaps'],assignment=result.get('assignment'),legacy=Path(legacy).as_uri() if legacy else None,
+              links=links,context=context)
+    view['snapshot']=digest(view)
+    html=render_current_quality(view).encode()
+    pin=sha256(html).hexdigest()
+    output=folder/('current-quality-v1-'+pin+'.html')
+    if output.exists():
+        require(read(output,1048576)==html)
+    else:
+        save(output,html)
+    return dict(version=1,path=str(output),sha256=pin,snapshot=view['snapshot'])
 
 def revision_at(root, path, ancestor=None, source=None, *, clean=False):
     """Select an explicit registered checkout of the very same repository."""
@@ -1319,6 +1400,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     require(current(event['target']['commit'])==revision)
     reviewer=folder/'reviewer'
     if local and not reviewer.exists():
+        if args.current_report:
+            return result
         save(reviewer,owner.encode('ascii'))
     if args.assign and not reviewer.exists():
         require(re.fullmatch('[a-zA-Z0-9_-]{6,128}',args.assign) and args.assign!=doc['thread'])
