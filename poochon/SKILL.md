@@ -32,6 +32,16 @@ When the user asks to check an additional risk or cover a missing obligation in 
 3. Only the reviewer runs `--request ABSOLUTE_REQUEST --mission ID --extension ID --verify FILE`. Use the step 8 receipt plus runs, an object with absolute primary and readback execution receipt paths. Keep any remaining limits in gaps. If observations conflict, keep both raw files and resolve the difference independently. The original reported comparison does not change.
 4. Cold-read `--continue --mission ID` from the original developer session. Show the overall verdict, the original comparison, the additional check, any conflicts and the remaining unresolved scope. Share the new report link. The older report stays available. An additional passing result does not erase an effective failure or grant release approval.
 
+## Recover a missing reviewer
+
+Only use this when the original reviewer cannot continue and the original Mission owner authorizes another genuinely independent native Codex reviewer. Read the Mission first. The host starts that reviewer as a distinct native child of the original owner. Developer-side self-review remains unverified. The original design, scope, accepted proof and history remain local and unchanged. A blocked host remains a blocker.
+
+Keep the work in the originally authorized project and scope. Recheck the current host's isolation and the effective permissions before any operation. A change of reviewer carries the purpose and the check, without inheriting credentials or permission to modify application code, push, upload evidence, use production, or send a new remote brief. Use only permissions separately established for those actions.
+
+From the original project, the owner submits `project --mission ID --continue-reviewer FILE --host-witness SHA256`. FILE contains v=1, previous, reviewer, target (exact commit and tree), and reason (UNAVAILABLE, HOST_RESTARTED or CAPACITY_LIMIT). SHA256 is the digest of the exact input file. The reviewer independently checks the original requirement before continuing. Any reviewer mutation after a handoff adds `--host-witness SHA256` for that operation's exact freeze or verify input. A pending old challenge requires a fresh freeze with the same source, script, design and expectations. Never run both sides as the developer.
+
+Use the genuine local Codex host. On hosts exposing `exec_command` directly, submit the literal Python command in that tool as a single command with the original working directory. In a code-mode host use one literal tool frame `const r=await tools.exec_command({...});text(r.output);` with JSON arguments, the original workdir and the absolute Python and room.py paths. The local check corroborates that exact pending tool call and native child ancestry from the relevant local session records. It treats the OS account and local host records as trusted. It cannot authenticate manually altered host records. If the native records, actual tools or genuine independence are unavailable, report the limitation and keep the previous evidence.
+
 ## Optional single calculation
 
 Use only for an explicit, self-contained integer calculation. If this shortcut does not fit, use the project path above without reducing the requested scope.

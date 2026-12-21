@@ -294,6 +294,8 @@ def main():
     op.add_argument('--design',action='store_true',help='Request one authorized plan from an abstract brief on stdin')
     op.add_argument('--scope',action='store_true',help='Check approved words and access offline')
     op.add_argument('--assign',help='Bind the actual independent host thread')
+    op.add_argument('--continue-reviewer',type=Path,help='Owner authorizes a new native reviewer for this Mission')
+    project.add_argument('--host-witness',help='SHA-256 of the input to a native host review operation')
     op.add_argument('--freeze',type=Path,help='Reviewer preflight of a script and independent expectations')
     op.add_argument('--retry-execution',type=Path,help='Assigned reviewer records a failed attempt and binds a corrected execution')
     op.add_argument('--extend',type=Path,help='Assigned reviewer freezes additional coverage on a completed comparison')
