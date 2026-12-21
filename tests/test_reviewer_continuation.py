@@ -107,7 +107,7 @@ class ReviewerContinuationTest(unittest.TestCase):
             "target": self.target, "reason": "CAPACITY_LIMIT",
         })
 
-    def cli(self, actor, *args, input_text=None, expected=0, host_actor=None, child_parent=OWNER):
+    def cli(self, actor, *args, input_text=None, expected=0, host_actor=None, child_parent=OWNER, diagnostic=None):
         env = {**self.env, "CODEX_THREAD_ID": actor}
         entry = base.CLI
         if host_actor is not None:
@@ -121,6 +121,8 @@ class ReviewerContinuationTest(unittest.TestCase):
         if expected:
             self.assertFalse(process.stdout)
             self.assertIn("NOT_VERIFIED", process.stderr)
+            if diagnostic:
+                self.assertIn(diagnostic + ".", process.stderr)
             return None
         return json.loads(process.stdout)
 
@@ -202,13 +204,22 @@ class ReviewerContinuationTest(unittest.TestCase):
         rotated_state = self.state.read_bytes()
         self.review(ORIGINAL, "--verify", stale, witnessed=True, host_actor=ORIGINAL, expected=2)
         self.review(REPLACEMENT, "--verify", stale, witnessed=True, host_actor=REPLACEMENT, expected=2)
+        extension = self.payload("additional-check.json", {
+            **self.scope, "plan": base.PLAN,
+            "obligation": {"id": "additional", "label": "Additional capacity concern", "gap": None},
+        })
+        self.review(REPLACEMENT, "--extend", extension, witnessed=True, host_actor=REPLACEMENT,
+                    expected=2, diagnostic="COVERAGE_EXTENSION_BLOCKED")
 
         freeze = {**self.scope, "designDigest": self.original["designDigest"]}
         changed_oracle = copy.deepcopy(freeze["oracle"])
         changed_oracle["variant"]["allowed"] = True
+        mismatch = self.payload("changed-oracle.json", {**freeze, "oracle": changed_oracle})
+        self.review(REPLACEMENT, "--freeze", mismatch, witnessed=True, host_actor=REPLACEMENT,
+                    expected=2, diagnostic="FROZEN_DESIGN_SCOPE_MISMATCH")
         alternate_script = self.write("alternate-primary.py", base.PROBE)
         for key, value in (
-            ("designDigest", "0" * 64), ("oracle", changed_oracle),
+            ("designDigest", "0" * 64),
             ("script", str(alternate_script)),
             ("source", {**freeze["source"], "answer": "The original committed source question was rewritten."}),
         ):

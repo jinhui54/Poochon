@@ -1357,8 +1357,9 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         return result
     last=history[-1] if history else None
     same=bool(last and last['target']==revision)
-    require(not extending or (same and last.get('proof',{}).get('readbackBound') is True and
-                              'missionVerdict' in last))
+    if extending and not (same and last.get('proof',{}).get('readbackBound') is True and
+                          'missionVerdict' in last):
+        raise ValueError('COVERAGE_EXTENSION_BLOCKED')
     if last and not same:
         require(current(last['target']['commit'])==revision)
         result.update(status='RETEST_REQUIRED',next='Check the changed revision against the original design.')
@@ -1391,7 +1392,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                 and 12<=len(source['answer'])<=2000 and not Path(source['file']).is_absolute())
         require(current(source=source)==revision)
         expected={branch:{x['field']:x[branch] for x in plan['checks']} for branch in ('control','variant')}
-        require(wire(review['oracle'])==wire(expected))
+        if wire(review['oracle'])!=wire(expected):
+            raise ValueError('FROZEN_DESIGN_SCOPE_MISMATCH')
         anchor=dict(v=1,request=result['requestSha256'],design=digest(reply),target=revision,
                     reviewer=actor,source=source,script=snapshot(review['script']),
                     nonce=os.urandom(16).hex(),frozenAt=datetime.now(timezone.utc).isoformat())

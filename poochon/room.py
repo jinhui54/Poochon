@@ -340,8 +340,14 @@ def main():
             return 0
         except Exception as exc:
             share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
-            if isinstance(exc, ValueError) and str(exc) == "COVERAGE_READBACK_CONFLICT":
-                print("COVERAGE_READBACK_CONFLICT. Preserve both runs and review the difference. The current comparison is unchanged.",file=sys.stderr)
+            if isinstance(exc, ValueError):
+                message = {
+                    "COVERAGE_READBACK_CONFLICT": "Preserve both runs and review the difference. The current comparison is unchanged.",
+                    "COVERAGE_EXTENSION_BLOCKED": "This candidate needs its original independent comparison. Keep new observations as unadmitted evidence.",
+                    "FROZEN_DESIGN_SCOPE_MISMATCH": "These checks differ from the original design. Keep its expectations and verdict. Review the new scope separately.",
+                }.get(str(exc))
+                if message:
+                    print(f"{exc}. {message}", file=sys.stderr)
             print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend.",file=sys.stderr)
             return 2
     if args.command in ('activate','start','continue','verify') or (
