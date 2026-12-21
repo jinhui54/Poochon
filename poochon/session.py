@@ -19,6 +19,9 @@ from room import decode, require, unique
 
 HOST = 'poochon-qi-r22.onrender.com'
 ROOT = Path('.git/poochon')
+STRATEGY_FORMAT = 'strategy-1'
+NON_PAIR_STRATEGIES = {'STATE_INVARIANT','BUSINESS_JOURNEY','INDEPENDENT_READBACK',
+                       'SEMANTIC_REVIEW','CROSS_SURFACE','SINGLE_EXECUTION'}
 
 
 def service_connection(timeout):
@@ -455,6 +458,7 @@ def project_entry(args):
         args.reopen=True
     if args.brief:
         args.design=True
+    require(not args.design_strategy or args.design)
     require(bool(args.allow_remote)==bool(args.design or args.recover))
     if args.design or args.recover:
         require(not os.getenv('POOCHON_OFFLINE'))
@@ -570,7 +574,8 @@ def project_entry(args):
                 reviewed=dict(result,status='EVIDENCE_UNAVAILABLE',acceptance='OPEN',
                     next='The existing evidence or design could not be verified. Preserve the historical records and inspect the missing or changed source.')
             if (not args.current_report and not obligation_input and args.candidate_worktree
-                    and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON','REVIEWER_CONTINUED')):
+                    and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED',
+                                               'AWAITING_EVIDENCE','INDEPENDENT_COMPARISON','REVIEWER_CONTINUED')):
                 save(locator,str(work).encode())
             return finish(reviewed)
         result.update(next='Start a separate host reviewer and assign it with --local-review. No signup required.')
@@ -817,7 +822,7 @@ def activate_anonymous(*, refresh=False, telemetry=False):
     return a
 
 
-def project_packet(doc, user, brief, version):
+def project_packet(doc, user, brief, version, *, design_version=None):
     """The coding host sends only the specifically authorized abstract brief."""
     require(set(brief)=={'action','expected','mechanism','observables'})
     for k in ('action','expected','mechanism'):
@@ -831,14 +836,25 @@ def project_packet(doc, user, brief, version):
     c=digest(brief)
     # No Git identifier, original request, path, or attachment leaves the machine.
     token=digest([m,version])[:40]
+    negotiated={}
+    if design_version is not None:
+        require(re.fullmatch('[0-9a-f]{40}',design_version))
+        negotiated=dict(designFormat=STRATEGY_FORMAT,designVersion=design_version)
     return dict(v=3,brief=brief,mission=m,candidate=token,contractDigest=c,
-                requestId=digest([user,'open',digest(user),m,token,c]))
+                requestId=digest([user,'open',digest(user),m,token,c,*negotiated.values()]),**negotiated)
 
 
 def check_design(reply, packet, version):
     require(reply['mode']=='REMOTE_LLM' and reply['version']==version
             and all(reply[k]==packet[k] for k in ('v','mission','candidate','requestId','contractDigest'))
             and reply['requestSha256']==digest(packet))
+    design_format=packet.get('designFormat')
+    if design_format is None:
+        require('designFormat' not in reply)
+    else:
+        require(design_format==reply.get('designFormat')==STRATEGY_FORMAT and packet['designVersion']==version)
+        require(set(reply)=={'v','mission','candidate','requestId','contractDigest','mode','requestSha256',
+                            'version','designFormat','proposal','inference','adviceTrace'})
     call,=reply['inference']
     require(call['fallback'] is False and call['jev'] is False and
             re.fullmatch(r'gpt-6\.2-sol(?:-\d{4}-\d\d-\d\d)?',call['actualModel']) and
@@ -850,7 +866,13 @@ def check_design(reply, packet, version):
     require(trace['subject']=='DESIGN_ONLY' and trace['designDigest']==digest(plan)
             and 1<=len(plan['knowledgeIds'])<=2 and [u['id'] for u in trace['uses']]==plan['knowledgeIds']
             and all(isinstance(u['why'],str) and u['why'].strip() for u in trace['uses']))
-    words={'interpretation','investigation','risk','variant','control','observation','oracleDesign','next'}
+    words={'interpretation','investigation','risk','observation','oracleDesign','next'}
+    if 'strategy' in plan:
+        require(design_format==STRATEGY_FORMAT and plan['strategy'] in NON_PAIR_STRATEGIES
+                and set(plan)==words|{'strategy','knowledgeIds'} and all(isinstance(plan[w],str)
+                and plan[w].strip() and len(plan[w])<=500 and plan[w].isprintable() for w in words))
+        return plan
+    words.update(('control','variant'))
     require(set(plan)==words|{'checks','knowledgeIds'} and all(isinstance(plan[w],str)
             and 0<len(plan[w])<=500 and plan[w].isprintable() for w in words)
             and plan['variant'].strip().casefold()!=plan['control'].strip().casefold())
@@ -881,6 +903,18 @@ def get_plan(folder, request, revision, result, args, current):
                 next='Remote identity could not be confirmed. No model request sent. Continue this check when available or explicitly select a separate local review.')
             return None
         require(current()==revision and identity['install']==user)
+        if args.design_strategy:
+            try:
+                capabilities=connect('/v1/design-capabilities',identity['token'])
+                require(type(capabilities['v']) is int and capabilities['v']==1
+                        and capabilities['version']==identity['version']
+                        and isinstance(capabilities['formats'],list) and STRATEGY_FORMAT in capabilities['formats'])
+            except (KeyError, TypeError, ValueError, OSError, http.client.HTTPException):
+                result.update(status='REMOTE_UNAVAILABLE',remote='UNAVAILABLE',dispatch='NOT_SENT',
+                    next='The service did not confirm strategy-1. Use a separately authorized paired design or local review.')
+                return None
+            packet=project_packet(request,user,data,revision,design_version=identity['version'])
+            require(current()==revision)
         event=dict(v=1,packet=packet,version=identity['version'],target=revision,
                    request=result['requestSha256'],anonymous=True)
         save(claim,wire(event))
@@ -899,13 +933,14 @@ def get_plan(folder, request, revision, result, args, current):
     require(event['request']==result['requestSha256'])
     packet=event['packet']
     if args.design:
-        require(data==packet['brief'])
+        require(data==packet['brief'] and args.design_strategy==('designFormat' in packet))
     if event.get('anonymous'):
         result['requestId']=packet['requestId']
     if args.recover and not (folder/'design-pin').exists():
         require(event.get('anonymous') is True and current()==event['target'] and not result['attachmentGaps'])
         identity=activate_anonymous(refresh=True)
-        require(project_packet(request,identity['install'],packet['brief'],revision)==packet)
+        require(project_packet(request,identity['install'],packet['brief'],revision,
+                               design_version=packet.get('designVersion'))==packet)
         # Read the persisted decision only. This path cannot issue a new design.
         invocation['request']='RESULT_GET_ATTEMPTED'
         reply=connect('/v1/requests/'+packet['requestId'],identity['token'])
@@ -936,9 +971,14 @@ def get_plan(folder, request, revision, result, args, current):
     else:
         invocation['designSource']='LOCAL_HISTORY'
     result.update(remote='SERVICE_RESPONSE',dispatch='DELIVERED',designDigest=digest(plan),
-                  version=event['version'],requestId=packet['requestId'],brief=packet['brief'],
-                  assignment={k:plan[k] for k in ('investigation','risk','control','variant','observation')},
-                  status='DESIGN_RECEIVED',acceptance='OPEN',
+                  version=event['version'],requestId=packet['requestId'],brief=packet['brief'],acceptance='OPEN')
+    if 'strategy' in plan:
+        require(not any((args.freeze,args.verify,args.retry_execution,args.extend,args.extension)))
+        result.update(status='ADVISORY_STRATEGY_RECEIVED',strategyAdvice=plan,
+                      next='Assign an independent native reviewer to define and freeze a separate business obligation.')
+        return event,reply,None
+    result.update(assignment={k:plan[k] for k in ('investigation','risk','control','variant','observation')},
+                  status='DESIGN_RECEIVED',
                   next='Assign an independent reviewer, investigate and freeze the checks before running.')
     return event,reply,plan
 
