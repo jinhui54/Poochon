@@ -79,6 +79,21 @@ class InstallationTest(unittest.TestCase):
                 self.assertEqual(self.invoke(*invocation, "--remove").returncode, 0)
         self.assertEqual(self.evidence.read_text(encoding="utf-8"), "Prior report")
 
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
+    def test_upgrade_from_the_exact_preview_33_candidate_keeps_the_mission(self):
+        previous = ROOT / 'site/preview-3.3/poochon-install.py'
+        invocation = ('--project', str(self.project))
+        installed = subprocess.run([sys.executable, '-ISB', str(previous), *invocation],
+                                   capture_output=True, text=True, check=True)
+        self.assertIn('Installed', installed.stdout)
+        self.assertTrue(INSTALLER.matching(self.target, INSTALLER.PREVIEW_33))
+        self.assertEqual(self.invoke(*invocation).returncode, 2)
+        upgraded = self.invoke(*invocation, '--upgrade')
+        self.assertEqual(upgraded.returncode, 0, upgraded.stderr)
+        self.assertEqual((self.target / 'ASSURANCE.md').read_bytes(), INSTALLER.source_files()['ASSURANCE.md'])
+        self.assertEqual(self.invoke(*invocation, '--remove').returncode, 0)
+        self.assertEqual(self.evidence.read_text(encoding='utf-8'), 'Prior report')
+
     def test_upgrade_refuses_customized_files_and_unknown_inventory(self):
         self.place_previous(self.target)
         added = self.target / "my-notes.txt"

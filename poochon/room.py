@@ -14,8 +14,8 @@ import subprocess
 from urllib.parse import urlsplit
 
 
-BUILD = "r2.3-preview.3.3"
-SKILL_FILES = ("SKILL.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
+BUILD = "r2.3-preview.3.3-p04.1"
+SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 
 
 def require(ok):
@@ -420,6 +420,7 @@ def main():
     op.add_argument('--verify',type=Path,help='Reviewer observation and independent raw evidence readback')
     op.add_argument('--freeze-obligation',type=Path,help='Freeze one independently reviewed obligation')
     op.add_argument('--verify-obligation',type=Path,help='Review evidence bound to one frozen obligation')
+    op.add_argument('--register-scope',type=Path,help='Independently record the full Mission scope before execution')
     project.add_argument('--extension',help='Verify the identified coverage extension without replacing the original result')
     project.add_argument('--local-review',action='store_true',help='Assign a local independent reviewer without a service request')
     project.add_argument('--brief',type=Path,help='Start on the enrolled design path with the original request')
@@ -470,6 +471,7 @@ def main():
                     "COVERAGE_READBACK_CONFLICT": "Preserve both runs and review the difference. The current comparison is unchanged.",
                     "COVERAGE_EXTENSION_BLOCKED": "This candidate needs its original independent comparison. Keep new observations as unadmitted evidence.",
                     "FROZEN_DESIGN_SCOPE_MISMATCH": "These checks differ from the original design. Keep its expectations and verdict. Review the new scope separately.",
+                    "OBLIGATION_PRODUCTION_UNADMITTED": "Production evidence requires a trusted execution source and an authorized independent readback. Read the existing operation state before considering another execution.",
                 }.get(str(exc))
                 if message:
                     print(f"{exc}. {message}", file=sys.stderr)

@@ -1,0 +1,195 @@
+"""Scope-ledger admission, exact candidate coverage and historical readback."""
+
+import copy
+from pathlib import Path
+import unittest
+
+import test_business_obligations as fixture
+
+
+class MissionScopeTest(unittest.TestCase):
+    setUp = fixture.ObligationTest.setUp
+    write = fixture.ObligationTest.write
+    project = fixture.ObligationTest.run_project
+    plan = fixture.ObligationTest.plan
+    evidence = fixture.ObligationTest.evidence
+
+    def entry(self, key, case, status='REQUIRED', **details):
+        frozen = self.plan(key)['obligation']
+        objective = {key: frozen[key] for key in ('id', 'objective', 'risk', 'sourceRefs')}
+        return dict(objective, scopeStatus=status, reason='Independent reviewer registered this scope.',
+                    case=dict(id=case, type='API'), **details)
+
+    def scope(self, entries, *, revision=1, previous=None, **details):
+        return dict(v=1, target=self.candidate, request=self.request, design=self.design, revision=revision,
+                    previous=previous, reason='The authorized Mission scope.', obligations=entries, **details)
+
+    def verify_pass(self, plan):
+        challenge = self.project(freeze=plan)[0]['action']
+        result, _ = self.project(verify=self.evidence(plan, challenge, good=True))
+        return challenge, result
+
+    def test_full_denominator_precedes_scripts_and_replay_retains_first_native_witness(self):
+        entries = [self.entry('pickup', 'C01'), self.entry('parcel', 'C02'),
+                   self.entry('labels', 'C03', 'OPTIONAL'), self.entry('posting', 'C04', 'DEFERRED'),
+                   self.entry('seals', 'C05', 'NOT_APPLICABLE')]
+        value = self.scope(entries)
+        view, changed = self.project(register_scope=value, review_witness='a' * 64)
+        self.assertTrue(changed)
+        self.assertFalse(view['openScope'])
+        self.assertEqual((['parcel', 'pickup'], 0, 'NOT_VERIFIED'),
+                         (view['declaredRequired'], view['admittedCount'], view['verdict']))
+        self.assertEqual(['NOT_VERIFIED', 'NOT_VERIFIED', 'NOT_VERIFIED', 'DEFERRED', 'NOT_APPLICABLE'],
+                         [row['status'] for row in view['obligations']])
+        self.assertTrue(all(row['registered'] and 'challenge' not in row and 'script' not in row
+                            for row in view['obligations']))
+        self.assertEqual({'status', 'pin', 'revision'}, set(view['action']))
+        self.assertNotIn('businessObligations', self.state)
+        frozen = copy.deepcopy(self.state)
+        replay, changed = self.project(register_scope=value, review_witness='b' * 64)
+        self.assertFalse(changed)
+        self.assertEqual('UNCHANGED', replay['action']['status'])
+        self.assertEqual(view['scope'], replay['scope'])
+        self.assertEqual('a' * 64, self.state['scopeLedger'][0]['reviewWitness'])
+        self.assertEqual(frozen, self.state)
+
+    def test_mutating_scope_cannot_drop_required_rename_or_reassign_a_case(self):
+        pickup, labels = self.entry('pickup', 'C01'), self.entry('labels', 'C02', 'OPTIONAL')
+        value = self.scope([pickup, labels])
+        pin = self.project(register_scope=value)[0]['scope']['pin']
+        frozen = copy.deepcopy(self.state)
+        bad_values = {
+            'duplicate obligation': [pickup, dict(pickup, case=dict(id='C99', type='API'))],
+            'duplicate case': [pickup, self.entry('other', 'c01')],
+            'shrink': [labels],
+            'defer required': [dict(pickup, scopeStatus='DEFERRED'), labels],
+            'rename case': [dict(pickup, case=dict(id='C12', type='API')), labels],
+            'reassign case': [pickup, self.entry('other', 'C02')],
+            'soften objective': [dict(pickup, objective='Any receipt is sufficient.'), labels],
+            'self dependency': [dict(pickup, dependencies=[dict(id='pickup', kind='BUSINESS')])],
+        }
+        for name, entries in bad_values.items():
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.project(register_scope=self.scope(entries, revision=2, previous=pin))
+            self.assertEqual(frozen, self.state)
+        for key, wrong in dict(target=dict(commit='7' * 40, tree='8' * 40), request='c' * 64,
+                               design='d' * 64, revision=3, previous='0' * 64).items():
+            bad = dict(self.scope([pickup, labels], revision=2, previous=pin), **{key: wrong})
+            with self.subTest(binding=key), self.assertRaises(ValueError):
+                self.project(register_scope=bad)
+        self.assertEqual(frozen, self.state)
+
+    def test_only_explicit_registered_freeze_and_verified_proof_close_required_scope(self):
+        dep = {'id': 'pickup', 'kind': 'BUSINESS'}
+        original = self.scope([self.entry('pickup', 'C01'), self.entry('parcel', 'C02', dependencies=[dep])])
+        self.project(register_scope=original)
+        with self.assertRaises(ValueError):
+            self.project(freeze=self.plan('unexpected'))
+        with self.assertRaises(ValueError):
+            self.project(freeze=self.plan('pickup', scope=['pickup']))
+        malformed = self.plan('pickup')
+        malformed['obligation']['applicability']['status'] = 'NOT_APPLICABLE'
+        with self.assertRaises(ValueError):
+            self.project(freeze=malformed)
+
+        parcel = self.plan('parcel', deps=[dep])
+        self.project(freeze=parcel)
+        self.assertEqual('BLOCKED', self.project()[0]['obligations'][1]['status'])
+        pickup = self.plan('pickup')
+        challenge, view = self.verify_pass(pickup)
+        self.assertEqual(('PARTIAL', 1), (view['verdict'], view['admittedCount']))
+        first = view['obligations'][0]['receipts'][0]
+        self.assertEqual((self.candidate, 1, challenge['challenge']),
+                         (first['candidate'], first['revision'], first['challenge']))
+        self.assertEqual([first['pin']], view['obligations'][0]['admittedPins'])
+        _, view = self.verify_pass(parcel)
+        self.assertEqual(('PASS', 2), (view['verdict'], view['admittedCount']))
+
+    def test_candidate_revision_retests_and_cold_history_needs_original_bytes(self):
+        entry = self.entry('pickup', 'C01')
+        first = self.project(register_scope=self.scope([entry]))[0]['scope']
+        _, old_view = self.verify_pass(self.plan('pickup'))
+        old = old_view['obligations'][0]['receipts'][0]
+        self.candidate = dict(commit='8' * 40, tree='9' * 40)
+        unknown = self.project()[0]
+        self.assertTrue(unknown['openScope'])
+        self.assertFalse(unknown['scope']['candidateBound'])
+        self.assertEqual(('NOT_VERIFIED', []),
+                         (unknown['verdict'], unknown['obligations'][0]['admittedPins']))
+        self.assertEqual('SCOPE_CANDIDATE_CHANGED', unknown['obligations'][0]['reason'])
+        with self.assertRaises(ValueError):
+            self.project(freeze=self.plan('pickup'))
+        new = self.scope([entry], revision=2, previous=first['pin'])
+        result = self.project(register_scope=new)[0]
+        self.assertEqual(('NOT_VERIFIED', 0), (result['verdict'], result['admittedCount']))
+        self.assertEqual(['pickup'], result['scopeHistory'][0]['declaredRequired'])
+        history = result['history'][0]['receipts'][0]
+        self.assertEqual((old['pin'], old['candidate'], 'HISTORICAL', old['checks']),
+                         (history['pin'], history['candidate'], history['evidenceState'], history['checks']))
+        Path(history['evidence'][0]['path']).write_bytes(b'Tampered after the old run')
+        self.assertNotIn('checks', self.project()[0]['history'][0]['receipts'][0])
+        _, view = self.verify_pass(self.plan('pickup'))
+        self.assertEqual(('PASS', 1, self.candidate),
+                         (view['verdict'], view['admittedCount'], view['obligations'][0]['receipts'][0]['candidate']))
+
+    def test_known_legacy_failure_dominates_explicit_disposition(self):
+        disposition = dict(status='NOT_APPLICABLE', reason='The old comparison is no longer in intended scope.',
+                           sourceRefs=['request:pickup'])
+        value = self.scope([self.entry('pickup', 'C01')], legacyDisposition=disposition)
+        self.project(register_scope=value, legacy_failed=True)
+        _, view = self.verify_pass(self.plan('pickup'))
+        self.assertEqual('PASS', view['verdict'])
+        failing = self.project(legacy_failed=True)[0]
+        self.assertEqual(('FAIL', disposition, 'PASS'), (failing['verdict'], failing['scope']['legacyDisposition'],
+                                                        failing['obligations'][0]['status']))
+
+    def test_existing_fresh_proof_requires_explicit_same_candidate_adoption(self):
+        challenge, old_view = self.verify_pass(self.plan('pickup', scope=['pickup']))
+        original = copy.deepcopy(self.state)
+        old = old_view['obligations'][0]
+        reuse = dict(challenge=challenge['challenge'], planDigest=old['planDigest'])
+        parcel = self.entry('parcel', 'C02')
+        value = self.scope([self.entry('pickup', 'C01'), parcel])
+        unadopted = self.project(register_scope=value)[0]
+        self.assertEqual(('NOT_VERIFIED', 0), (unadopted['verdict'], unadopted['admittedCount']))
+        pin = unadopted['scope']['pin']
+        with self.assertRaises(ValueError):
+            self.project(register_scope=self.scope([self.entry('pickup', 'C01'), dict(parcel, reuse=reuse)],
+                                                  revision=2, previous=pin))
+        adopted_entry = self.entry('pickup', 'C01', reuse=reuse)
+        with self.assertRaises(ValueError):
+            mismatched = dict(adopted_entry, oracle={'values': {'released': False}})
+            self.project(register_scope=self.scope([mismatched, parcel], revision=2, previous=pin))
+        result = self.project(register_scope=self.scope([adopted_entry, parcel], revision=2, previous=pin))[0]
+        self.assertEqual(('PARTIAL', 1), (result['verdict'], result['admittedCount']))
+        admitted = result['obligations'][0]['receipts'][0]
+        self.assertEqual(old['receipts'][0]['pin'], admitted['pin'])
+        self.assertEqual(challenge['challenge'], admitted['challenge'])
+        self.assertEqual(original['businessObligations'], self.state['businessObligations'])
+        self.candidate = dict(commit='8' * 40, tree='9' * 40)
+        with self.assertRaises(ValueError):
+            self.project(register_scope=self.scope([adopted_entry, parcel], revision=3, previous=result['scope']['pin']))
+        self.assertEqual(0, self.project()[0]['admittedCount'])
+
+    def test_unregistered_candidate_new_obligation_revision_keeps_old_pin_as_history(self):
+        _, first = self.verify_pass(self.plan('pickup', scope=['pickup']))
+        old_pin = first['obligations'][0]['admittedPins'][0]
+        next_plan = self.plan('pickup', scope=['pickup'], rev=2)
+        revised = self.project(freeze=next_plan)[0]['obligations'][0]
+        self.assertEqual(('NOT_VERIFIED', []), (revised['status'], revised['admittedPins']))
+        self.assertEqual([old_pin], [receipt['pin'] for receipt in revised['receipts']])
+
+    def test_reused_plan_maps_older_candidate_without_adopting_its_failure(self):
+        first = self.plan('pickup')
+        action = self.project(freeze=first)[0]['action']
+        old_proof = self.evidence(first, action, good=False)
+        self.assertEqual('FAIL', self.project(verify=old_proof)[0]['verdict'])
+        self.candidate = dict(commit='8' * 40, tree='9' * 40)
+        action, repaired = self.verify_pass(self.plan('pickup'))
+        current = repaired['obligations'][0]
+        case = self.entry('pickup', 'C01', reuse=dict(challenge=action['challenge'], planDigest=current['planDigest']))
+        registered = self.project(register_scope=self.scope([case]))[0]
+        historical, = registered['history']
+        self.assertEqual(('PASS', 'C01', 'MATCHED_FROZEN_PLAN', 'FAIL', 'HISTORICAL'),
+                         (registered['verdict'], historical['case']['id'], historical['caseMapping']['kind'],
+                          historical['receipts'][0]['decision'], historical['receipts'][0]['evidenceState']))

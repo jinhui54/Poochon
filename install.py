@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 
-FILES = ("SKILL.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3"
+FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
+VERSION = "r2.3-preview.3.3-p04.1"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 
@@ -26,6 +26,17 @@ PREVIEW_32 = {
     "session.py": "6de452ccf031ad5be6382adf8b387d663b7de113b81410f02fcfae24d2b1a093",
     "display.py": "beb666b17cfe4ad5ec2d683682582f0854f9bb0c528aaf7131c448d39b45179e",
     "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+}
+
+# Exact integrated Preview 3.3 candidate 39ec7bb8, including its install receipt.
+PREVIEW_33 = {
+    "SKILL.md": "937a88174b542abe6c3f899d95244ad9f7b41e8f97295332684e1fd4f00178a2",
+    "room.py": "ebaf0c2ac388a8ee70901851f4855ca82a7f1894d6b8f346b4ea04db12deb03c",
+    "session.py": "fe966ef69a44458846312a5d61da9ea218a6b206e2b0edf5062ec2556962a4e4",
+    "display.py": "81d04a4c7c51a53661f0b949f88ce784be47b9432706add24214958c1af93606",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+    "obligations.py": "091c214606746847481972f4c2b3a45dbc072c1a54e946647a2001faf3bbdf55",
+    RECEIPT: "cdc8c150fced4f0c0b460fe1b1e2cb14ef867390d26e58bd794dfb1234d099b4",
 }
 
 def no_links(path: Path) -> None:
@@ -96,6 +107,7 @@ def write_staged_skill(stage: Path, files: dict[str, bytes]) -> None:
             output.write(data)
 
 def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, upgrade: bool) -> str:
+    previous = None
     if not remove:
         check_duplicate(target)
     if target.exists():
@@ -106,31 +118,36 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
                 (target / name).unlink()
             target.rmdir()
             return f"Removed matching Skill at {target}; evidence and other files preserved"
-        if not upgrade or not matching(target, PREVIEW_32):
+        if upgrade:
+            previous = next(((label, hashes) for label, hashes in (
+                ("Preview 3.2", PREVIEW_32), ("Preview 3.3 candidate", PREVIEW_33)
+            ) if matching(target, hashes)), None)
+        if previous is None:
             raise ValueError("Existing poochon Skill differs; refusing to change it")
     elif remove:
         return "No matching Skill to remove"
     elif upgrade:
-        raise ValueError("No existing Preview 3.2 Skill to upgrade; omit --upgrade for a fresh install")
+        raise ValueError("No matching earlier Skill to upgrade; omit --upgrade for a fresh install")
 
     stage = Path(tempfile.mkdtemp(prefix=".poochon-stage-", dir=target.parent))
     preserve_stage = False
     try:
         write_staged_skill(stage, files)
-        if upgrade:
-            if not matching(target, PREVIEW_32):
-                raise ValueError("Existing Preview 3.2 Skill changed during staging")
+        if previous is not None:
+            label, hashes = previous
+            if not matching(target, hashes):
+                raise ValueError(f"Existing {label} Skill changed during staging")
             exchange_directories(stage, target)
             preserve_stage = True
-            if not matching(stage, PREVIEW_32):
+            if not matching(stage, hashes):
                 try:
                     exchange_directories(stage, target)
                 except OSError as error:
                     raise ValueError(f"Concurrent change; original Skill preserved at {stage}") from error
                 preserve_stage = False
-                raise ValueError("Existing Preview 3.2 Skill changed during upgrade and was restored")
+                raise ValueError(f"Existing {label} Skill changed during upgrade and was restored")
             preserve_stage = False
-            return f"Upgraded matching Preview 3.2 Skill at {target}. Skill discovery still needs host confirmation."
+            return f"Upgraded matching {label} Skill at {target}. Skill discovery still needs host confirmation."
         if target.exists() or target.is_symlink():
             raise ValueError("Installation path appeared during staging")
         os.rename(stage, target)
@@ -154,7 +171,7 @@ def install(project: Path, *, user: bool = False, remove: bool = False, upgrade:
     if (remove or upgrade) and not target.parent.is_dir():
         if remove:
             return "No matching Skill to remove"
-        raise ValueError("No existing Preview 3.2 Skill to upgrade; omit --upgrade for a fresh install")
+        raise ValueError("No matching earlier Skill to upgrade; omit --upgrade for a fresh install")
 
     created = []
     try:

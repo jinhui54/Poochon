@@ -20,6 +20,8 @@ METHODS = {
 }
 OBSERVATION = b'POOCHON_OBSERVATION '
 READBACK = b'POOCHON_READBACK '
+SCOPE_STATUSES = {'REQUIRED', 'OPTIONAL', 'DEFERRED', 'NOT_APPLICABLE'}
+CASE_TYPES = {'FUNCTION', 'INTEGRATION', 'API', 'E2E', 'SEMANTIC', 'VISUAL', 'PERSISTENCE'}
 
 
 def _load(value):
@@ -34,6 +36,32 @@ def _text(value, minimum=1, maximum=1500):
 
 def _id(value):
     return isinstance(value, str) and re.fullmatch('[a-z][a-z0-9_]{1,63}', value) is not None
+
+
+def _refs(values):
+    return (type(values) is list and 1 <= len(values) <= 16
+            and all(_text(value, maximum=500) for value in values) and len(set(values)) == len(values))
+
+
+def _digest(value):
+    return isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value) is not None
+
+
+def _prerequisites(values):
+    return type(values) is list and len(values) <= 16 and all(
+        type(pre) is dict and set(pre) == {'name', 'status', 'reason'} and _text(pre['name'], maximum=180)
+        and _text(pre['reason'], 4) and pre['status'] in ('MET', 'BLOCKED', 'UNKNOWN') for pre in values)
+
+
+def _dependencies(values):
+    return (type(values) is list and len(values) <= 16 and all(
+        type(dep) is dict and set(dep) == {'id', 'kind'} and _id(dep['id'])
+        and dep['kind'] in ('BUSINESS', 'EVIDENCE', 'ORDER') for dep in values)
+        and len({dep['id'] for dep in values}) == len(values))
+
+
+def _steps(values):
+    return type(values) is list and len(values) <= 16 and all(_text(step, 4, 500) for step in values)
 
 
 def _instant(value):
@@ -72,21 +100,11 @@ def _freeze(value, target, request, design, reviewer, operator, current, now):
     require(_id(obligation['id']) and type(obligation['revision']) is int and obligation['revision'] > 0
             and type(obligation['required']) is bool
             and all(_text(obligation[key], 4) for key in ('objective', 'risk', 'scope')))
-    refs = obligation['sourceRefs']
-    require(isinstance(refs, list) and 1 <= len(refs) <= 16 and all(_text(ref, maximum=500) for ref in refs)
-            and len(set(refs)) == len(refs))
+    require(_refs(obligation['sourceRefs']))
     applies = obligation['applicability']
     require(set(applies) == {'status', 'reason'} and _text(applies['reason'], 4)
             and applies['status'] in ('APPLICABLE', 'NOT_APPLICABLE', 'UNKNOWN'))
-    prerequisites = obligation['prerequisites']
-    require(type(prerequisites) is list and len(prerequisites) <= 16 and all(
-        set(pre) == {'name', 'status', 'reason'} and _text(pre['name'], maximum=180)
-        and _text(pre['reason'], 4) and pre['status'] in ('MET', 'BLOCKED', 'UNKNOWN') for pre in prerequisites))
-    dependencies = obligation['dependencies']
-    require(type(dependencies) is list and len(dependencies) <= 16 and all(
-        set(dep) == {'id', 'kind'} and _id(dep['id']) and dep['kind'] in ('BUSINESS', 'EVIDENCE', 'ORDER')
-        for dep in dependencies))
-    require(len({dep['id'] for dep in dependencies}) == len(dependencies))
+    require(_prerequisites(obligation['prerequisites']) and _dependencies(obligation['dependencies']))
 
     policy = obligation['evidencePolicy']
     require(set(policy) == {'environment', 'evidence', 'maxAgeSeconds'}
@@ -120,7 +138,7 @@ def _freeze(value, target, request, design, reviewer, operator, current, now):
                 and len(set(scope)) == len(scope) and ((obligation['id'] in scope) == obligation['required']))
         scope = sorted(scope)
     steps = freeze.get('steps', [])
-    require(type(steps) is list and len(steps) <= 16 and all(_text(step, 4, 500) for step in steps))
+    require(_steps(steps))
     plan = dict(obligation=obligation, oracle=oracle, requiredObligations=scope, steps=steps)
     anchor = dict(v=1, request=request, design=design, target=target, reviewer=reviewer, operator=operator,
                   source=source, script=session.snapshot(freeze['script']), planDigest=session.digest(plan),
@@ -130,24 +148,186 @@ def _freeze(value, target, request, design, reviewer, operator, current, now):
     return dict(anchor=anchor, plan=plan, proofs=[])
 
 
-def _graph(selected):
+def _graph(dependencies):
     visited, stack, order = set(), set(), []
 
     def visit(key):
         if key in visited:
             return
-        if key in stack or key not in selected:
+        if key in stack or key not in dependencies:
             raise ValueError('OBLIGATION_DEPENDENCY_INVALID')
         stack.add(key)
-        for dep in selected[key]['plan']['obligation']['dependencies']:
+        for dep in dependencies[key]:
             visit(dep['id'])
         stack.remove(key)
         visited.add(key)
         order.append(key)
 
-    for key in selected:
+    for key in dependencies:
         visit(key)
     return order
+
+
+def _scope_input(value):
+    scope = _load(value)
+    keys = {'v', 'target', 'request', 'design', 'revision', 'previous', 'reason', 'obligations'}
+    require(keys <= scope.keys() <= keys | {'legacyDisposition'})
+    require(type(scope['target']) is dict and set(scope['target']) == {'commit', 'tree'}
+            and all(_text(value, 40, 64) and re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', value)
+                    for value in scope['target'].values())
+            and all(_digest(scope[key]) for key in ('request', 'design'))
+            and type(scope['revision']) is int and scope['revision'] > 0 and _text(scope['reason'], 4))
+    previous = scope['previous']
+    require(previous is None or _digest(previous))
+    legacy = scope.setdefault('legacyDisposition', None)
+    if legacy is not None:
+        require(type(legacy) is dict and set(legacy) == {'status', 'reason', 'sourceRefs'}
+                and legacy['status'] in ('REQUIRED', 'DEFERRED', 'NOT_APPLICABLE')
+                and _text(legacy['reason'], 4) and _refs(legacy['sourceRefs']))
+
+    obligations = scope['obligations']
+    fields = {'id', 'objective', 'risk', 'sourceRefs', 'scopeStatus', 'reason', 'case'}
+    optional = {'environment', 'method', 'prerequisites', 'dependencies', 'steps', 'oracle', 'evidenceRequirements',
+                'reuse'}
+    require(type(obligations) is list and 1 <= len(obligations) <= 64)
+    for item in obligations:
+        require(type(item) is dict and fields <= item.keys() <= fields | optional)
+        case = item['case']
+        require(_id(item['id']) and all(_text(item[key], 4) for key in ('objective', 'risk', 'reason'))
+                and item['scopeStatus'] in SCOPE_STATUSES and _refs(item['sourceRefs'])
+                and type(case) is dict and set(case) == {'id', 'type'}
+                and isinstance(case['id'], str) and re.fullmatch('[A-Za-z][A-Za-z0-9_.:-]{0,63}', case['id'])
+                and case['type'] in CASE_TYPES)
+        require(item.get('environment', 'ISOLATED') in ('ISOLATED', 'PRODUCTION')
+                and item.get('method', 'SINGLE_EXECUTION') in METHODS
+                and _prerequisites(item.get('prerequisites', [])) and _dependencies(item.get('dependencies', []))
+                and _steps(item.get('steps', [])) and _steps(item.get('evidenceRequirements', [])))
+        if 'oracle' in item:
+            require(type(item['oracle']) is dict and 1 <= len(item['oracle']) <= 4
+                    and all(_id(key) and _fields(values, _primitive) for key, values in item['oracle'].items()))
+        if 'reuse' in item:
+            reuse = item['reuse']
+            require(type(reuse) is dict and set(reuse) == {'challenge', 'planDigest'}
+                    and all(_digest(value) for value in reuse.values()))
+    require(len({item['id'] for item in obligations}) == len(obligations)
+            and len({item['case']['id'].casefold() for item in obligations}) == len(obligations))
+    _graph({item['id']: item.get('dependencies', []) for item in obligations})
+    return scope
+
+
+def _scope_successor(scope, ledger):
+    previous = ledger[-1] if ledger else None
+    require(scope['revision'] == (previous['scope']['revision'] + 1 if previous else 1)
+            and scope['previous'] == (previous['pin'] if previous else None))
+    present = {item['id']: item for item in scope['obligations']}
+    owners = {item['case']['id'].casefold(): item['id'] for item in present.values()}
+    for record in ledger:
+        for earlier in record['scope']['obligations']:
+            key = earlier['id']
+            require(owners.get(earlier['case']['id'].casefold(), key) == key)
+            if earlier['scopeStatus'] == 'REQUIRED':
+                require(key in present and present[key]['scopeStatus'] == 'REQUIRED')
+            if key in present:
+                item = present[key]
+                require(item['case'] == earlier['case'] and item['objective'] == earlier['objective']
+                        and item['risk'] == earlier['risk'] and set(earlier['sourceRefs']) <= set(item['sourceRefs']))
+
+
+def _scope_ledger(state, request):
+    records = state.get('scopeLedger', [])
+    require(type(records) is list and len(records) <= 64)
+    validated = []
+    for record in records:
+        fields = {'scope', 'reviewer', 'registeredAt', 'pin'}
+        require(type(record) is dict and fields <= record.keys() <= fields | {'reviewWitness'})
+        scope = _scope_input(record['scope'])
+        require(scope == record['scope'] and scope['request'] == request
+                and _text(record['reviewer'], maximum=128) and _instant(record['registeredAt'])
+                and record['pin'] == session.digest({key: value for key, value in record.items() if key != 'pin'}))
+        if 'reviewWitness' in record:
+            require(_digest(record['reviewWitness']))
+        _scope_successor(scope, validated)
+        validated.append(record)
+    return validated
+
+
+def _register(value, ledger, rows, target, request, design, reviewer, now, review_witness, current):
+    scope = _scope_input(value)
+    require(scope['target'] == target and scope['request'] == request and scope['design'] == design)
+    if ledger and scope == ledger[-1]['scope']:
+        require(reviewer == ledger[-1]['reviewer'])
+        return ledger[-1], False
+    _scope_successor(scope, ledger)
+    required = {item['id'] for item in scope['obligations'] if item['scopeStatus'] == 'REQUIRED'}
+    for row in rows:
+        plan = row['plan']
+        require(set(plan['requiredObligations'] or []) <= required)
+        obligation = plan['obligation']
+        if obligation['required']:
+            require(obligation['id'] in required)
+    for row in _scope_reuse(scope, rows):
+        sealed = _row_view(row, target, current, now, scoped=True)
+        require(any(receipt['evidenceState'] == 'ADMITTED' for receipt in sealed['receipts']))
+    record = dict(scope=scope, reviewer=reviewer, registeredAt=now.isoformat())
+    if review_witness is not None:
+        require(_digest(review_witness))
+        record['reviewWitness'] = review_witness
+    record['pin'] = session.digest(record)
+    return record, True
+
+
+def _scope_view(record, *, history=False):
+    scope = record['scope']
+    fields = ('revision', 'previous', 'target', 'reason', 'legacyDisposition')
+    view = dict({key: scope[key] for key in fields}, pin=record['pin'], reviewer=record['reviewer'],
+                registeredAt=record['registeredAt'])
+    if 'reviewWitness' in record:
+        view['reviewWitness'] = record['reviewWitness']
+    if history:
+        view['obligations'] = [{key: item[key] for key in ('id', 'case', 'scopeStatus', 'objective', 'reason')}
+                               for item in scope['obligations']]
+        view['declaredRequired'] = sorted(item['id'] for item in scope['obligations']
+                                          if item['scopeStatus'] == 'REQUIRED')
+    return view
+
+
+def _reuse_identifies(item, row):
+    return (item['id'] == row['plan']['obligation']['id']
+            and item.get('reuse') == dict(challenge=session.digest(row['anchor']),
+                                         planDigest=row['anchor']['planDigest']))
+
+
+def _match_scope(row, scope, *, reuse=False):
+    plan = row['plan']
+    frozen = plan['obligation']
+    item, = [item for item in scope['obligations'] if item['id'] == frozen['id']]
+    require(scope['target'] == row['anchor']['target'] and scope['design'] == row['anchor']['design']
+            and item['scopeStatus'] in ('REQUIRED', 'OPTIONAL')
+            and frozen['required'] == (item['scopeStatus'] == 'REQUIRED')
+            and frozen['applicability']['status'] != 'NOT_APPLICABLE'
+            and all(frozen[key] == item[key] for key in ('objective', 'risk'))
+            and set(frozen['sourceRefs']) == set(item['sourceRefs']))
+    required = {entry['id'] for entry in scope['obligations'] if entry['scopeStatus'] == 'REQUIRED'}
+    if plan['requiredObligations'] is not None:
+        declared = set(plan['requiredObligations'])
+        require(declared <= required if reuse else declared == required)
+    actual = dict(prerequisites=frozen['prerequisites'], dependencies=frozen['dependencies'], steps=plan['steps'],
+                  oracle=plan['oracle'], environment=frozen['evidencePolicy']['environment'], method=frozen['method'])
+    require(all(actual[key] == item[key] for key in actual.keys() & item.keys())
+            and all(dep['id'] in {entry['id'] for entry in scope['obligations']} for dep in frozen['dependencies']))
+
+
+def _freeze_in_scope(pending, record):
+    _match_scope(pending, record['scope'])
+    pending['anchor']['scopePin'] = record['pin']
+
+
+def _scope_reuse(scope, rows):
+    for item in scope['obligations']:
+        if 'reuse' in item:
+            row, = [row for row in rows if _reuse_identifies(item, row)]
+            _match_scope(row, scope, reuse=True)
+            yield row
 
 
 def _artifact_keys(refs):
@@ -202,12 +382,13 @@ def _rows(expected, actual):
             for key, value in sorted(expected.items())]
 
 
-def _observed(row, proof, target, current):
+def _observed(row, proof, target, current, *, historical=False):
     anchor, plan = row['anchor'], row['plan']
     policy = plan['obligation']['evidencePolicy']
     if policy['environment'] != 'ISOLATED':
         raise ValueError('OBLIGATION_PRODUCTION_UNADMITTED')
-    require(current(source=anchor['source'], clean=True) == target)
+    if not historical:
+        require(current(source=anchor['source'], clean=True) == target)
     _checked(anchor['script'])
     refs = [anchor['script'], *_proof_refs(proof)]
     require(len(_artifact_keys(refs)) == 2 * len(refs))
@@ -274,9 +455,10 @@ def _admit(row, value, target, current, now):
                 receipt=session.digest(value))
 
 
-def _row_view(row, target, current, now):
+def _row_view(row, target, current, now, *, scoped=False):
     anchor, plan = row['anchor'], row['plan']
     checked = []
+    challenge = session.digest(anchor)
     for receipt in row['proofs']:
         proof, decision = receipt['proof'], receipt['decision']
         require(receipt['pin'] == session.digest([anchor, proof, decision]))
@@ -284,19 +466,27 @@ def _row_view(row, target, current, now):
                     checkedAt=proof['checkedAt'], observedAt=receipt['observedAt'],
                     decision=decision, evidenceState='HISTORICAL', reviewer=anchor['reviewer'],
                     evidence=_proof_refs(proof), restrictions=proof['gaps'], review=proof['review'])
-        if anchor['target'] == target:
+        if scoped:
+            item.update(candidate=anchor['target'], challenge=challenge, revision=plan['obligation']['revision'])
+            if 'scopePin' in anchor:
+                item['scopePin'] = anchor['scopePin']
+        historical = anchor['target'] != target
+        if not historical or scoped:
             try:
-                checks, measured, observed_at = _observed(row, proof, target, current)
+                checks, measured, observed_at = _observed(row, proof, target, current, historical=historical)
                 require(measured == decision and observed_at.isoformat() == receipt['observedAt'])
             except (KeyError, TypeError, ValueError, OSError, RuntimeError):
-                item['evidenceState'] = 'INVALIDATED'
+                if not historical:
+                    item['evidenceState'] = 'INVALIDATED'
             else:
-                age = (now - observed_at).total_seconds()
-                fresh = 0 <= age <= plan['obligation']['evidencePolicy']['maxAgeSeconds']
-                item.update(evidenceState='ADMITTED' if fresh else 'EXPIRED', checks=checks)
+                item['checks'] = checks
+                if not historical:
+                    age = (now - observed_at).total_seconds()
+                    fresh = 0 <= age <= plan['obligation']['evidencePolicy']['maxAgeSeconds']
+                    item['evidenceState'] = 'ADMITTED' if fresh else 'EXPIRED'
         checked.append(item)
     return dict(plan['obligation'], oracle=plan['oracle'], steps=plan['steps'],
-                challenge=session.digest(anchor), target=anchor['target'],
+                challenge=challenge, target=anchor['target'],
                 design=anchor['design'], reviewer=anchor['reviewer'], frozenAt=anchor['frozenAt'],
                 planDigest=anchor['planDigest'], script=anchor['script'], source=anchor['source'], receipts=checked)
 
@@ -313,7 +503,7 @@ def _project(rows, target, current, now, action=None):
         selected[view['id']] = row
 
     states = {}
-    for key in _graph(selected):
+    for key in _graph({key: row['plan']['obligation']['dependencies'] for key, row in selected.items()}):
         versions = latest[key]
         view = dict(versions[-1])
         eligible = [receipt for version in versions if version['revision'] == view['revision']
@@ -347,7 +537,8 @@ def _project(rows, target, current, now, action=None):
             reason = 'EVIDENCE_INVALIDATED' if any(
                 item['evidenceState'] == 'INVALIDATED' for item in eligible) else 'EVIDENCE_EXPIRED'
         view.update(status=status, reason=reason, blockedBy=[dep['id'] for dep in waiting],
-                    receipts=all_receipts, admittedCount=len(accepted))
+                    receipts=all_receipts, admittedCount=len(accepted),
+                    admittedPins=[receipt['pin'] for receipt in accepted])
         states[key] = view
         history.extend(versions[:-1])
 
@@ -372,10 +563,145 @@ def _project(rows, target, current, now, action=None):
     return out
 
 
-def project(state, target, request, design, reviewer, current, *, operator, freeze=None, verify=None):
+def _live_scope_row(row, ledger, bound):
+    if not bound:
+        return False
+    pin = row['anchor'].get('scopePin')
+    if pin is None:
+        starts = [index for index, record in enumerate(ledger)
+                  if any(_reuse_identifies(item, row) for item in record['scope']['obligations'])]
+        if not starts:
+            return False
+        start = starts[0]
+    else:
+        start = next(index for index, record in enumerate(ledger) if record['pin'] == pin)
+    identity = row['plan']['obligation']['id']
+    case_versions = []
+    for record in ledger[start:]:
+        scope = record['scope']
+        if scope['target'] != row['anchor']['target'] or scope['design'] != row['anchor']['design']:
+            return False
+        case = next((item for item in scope['obligations'] if item['id'] == identity), None)
+        if case is None or pin is None and not _reuse_identifies(case, row):
+            return False
+        case_versions.append({key: value for key, value in case.items() if key not in ('reason', 'reuse')})
+    return all(version == case_versions[0] for version in case_versions)
+
+
+def _scope_row_metadata(view, record):
+    scope = record['scope']
+    item = next(item for item in scope['obligations'] if item['id'] == view['id'])
+    view.update(case=item['case'], registered=True, scopeRevision=scope['revision'], scopePin=record['pin'],
+                scopeStatus=item['scopeStatus'], scopeReason=item['reason'])
+
+
+def _scoped_project(rows, ledger, target, design, current, now, action=None, *, legacy_failed=False):
+    if not ledger:
+        return _project(rows, target, current, now, action)
+    record = ledger[-1]
+    scope = record['scope']
+    bound = scope['target'] == target and scope['design'] == design
+    by_pin = {entry['pin']: entry for entry in ledger}
+    mapped_cases = {(entry['scope']['design'],item['id'],item['reuse']['planDigest']): (entry['pin'],item['case'])
+                    for entry in ledger for item in entry['scope']['obligations'] if 'reuse' in item}
+    active, history, previous_failures = {}, [], {}
+    for row in rows:
+        frozen_under = by_pin.get(row['anchor'].get('scopePin'))
+        if _live_scope_row(row, ledger, bound):
+            view = _row_view(row, target, current, now, scoped=True)
+            _scope_row_metadata(view, frozen_under or record)
+            active.setdefault(view['id'], []).append(view)
+        else:
+            historical = _row_view(row, None, current, now, scoped=True)
+            if frozen_under:
+                _scope_row_metadata(historical, frozen_under)
+            else:
+                mapping = mapped_cases.get((historical['design'],historical['id'],historical['planDigest']))
+                if mapping:
+                    historical.update(case=mapping[1], caseMapping=dict(kind='MATCHED_FROZEN_PLAN',scopePin=mapping[0]))
+            history.append(historical)
+            if row['anchor']['target'] == target:
+                failures = [receipt for receipt in historical['receipts'] if receipt['decision'] == 'FAIL']
+                if failures:
+                    previous_failures.setdefault(historical['id'], []).extend(failures)
+
+    items = {item['id']: item for item in scope['obligations']}
+    dependencies = {key: active[key][-1]['dependencies'] if key in active else item.get('dependencies', [])
+                    for key, item in items.items()}
+    states = {}
+    for key in _graph(dependencies):
+        item = items[key]
+        versions = active.get(key, [])
+        frozen = versions[-1] if versions else {}
+        receipts = [receipt for version in versions for receipt in version['receipts']]
+        eligible = [receipt for receipt in receipts if receipt['revision'] == frozen['revision']]
+        admitted = [receipt for receipt in eligible if receipt['evidenceState'] == 'ADMITTED']
+        failures = [receipt for receipt in receipts if receipt['decision'] == 'FAIL'] + previous_failures.get(key, [])
+        valid_failure = any(receipt['evidenceState'] in ('ADMITTED', 'EXPIRED') or
+                            receipt['evidenceState'] == 'HISTORICAL' and 'checks' in receipt for receipt in failures)
+        prerequisites = frozen.get('prerequisites', item.get('prerequisites', []))
+        waiting = [dep['id'] for dep in dependencies[key] if not (
+            states[dep['id']]['status'] == 'PASS' or dep['kind'] == 'ORDER'
+            and states[dep['id']]['status'] in ('FAIL', 'NOT_APPLICABLE'))]
+        environment = frozen.get('evidencePolicy', {}).get('environment', item.get('environment'))
+        status, why = 'NOT_VERIFIED', 'AWAITING_FREEZE' if not frozen else 'AWAITING_EVIDENCE'
+        if valid_failure:
+            status = 'FAIL'
+            why = 'CONFLICT' if any(receipt['decision'] == 'PASS' for receipt in admitted) else 'ADMITTED_FAILURE'
+        elif failures:
+            why = 'UNRESOLVED_HISTORICAL_FAILURE'
+        elif item['scopeStatus'] in ('DEFERRED', 'NOT_APPLICABLE'):
+            status, why = item['scopeStatus'], item['reason']
+        elif not bound:
+            why = 'SCOPE_CANDIDATE_CHANGED'
+        elif environment == 'PRODUCTION':
+            status, why = 'BLOCKED', 'PRODUCTION_AUTHORITY_UNVERIFIED'
+        elif any(pre['status'] != 'MET' for pre in prerequisites):
+            status, why = 'BLOCKED', 'PREREQUISITES_OPEN'
+        elif waiting:
+            status, why = 'BLOCKED', 'DEPENDENCIES_OPEN'
+        elif frozen.get('applicability', {}).get('status') == 'UNKNOWN':
+            why = 'APPLICABILITY_UNKNOWN'
+        elif admitted:
+            status, why = 'PASS', 'ADMITTED_EVIDENCE'
+        elif eligible:
+            why = ('EVIDENCE_INVALIDATED' if any(receipt['evidenceState'] == 'INVALIDATED' for receipt in eligible)
+                   else 'EVIDENCE_EXPIRED')
+        states[key] = dict(frozen, **item)
+        _scope_row_metadata(states[key], record)
+        states[key].update(target=target, status=status, reason=why, environment=environment,
+                           required=item['scopeStatus'] == 'REQUIRED', prerequisites=prerequisites,
+                           dependencies=dependencies[key], blockedBy=waiting, receipts=receipts,
+                           admittedCount=len(admitted), admittedPins=[receipt['pin'] for receipt in admitted])
+        history.extend(versions[:-1])
+
+    required = sorted(key for key, item in states.items() if item['required'])
+    statuses = {item['status'] for item in states.values()}
+    earlier = [receipt for failures in previous_failures.values() for receipt in failures]
+    if legacy_failed or 'FAIL' in statuses or any('checks' in receipt for receipt in earlier):
+        verdict = 'FAIL'
+    elif bound and required and not earlier and all(states[key]['status'] == 'PASS' for key in required) and not any(
+            item['reason'] == 'UNRESOLVED_HISTORICAL_FAILURE' for item in states.values()):
+        verdict = 'PASS'
+    else:
+        verdict = 'PARTIAL' if 'PASS' in statuses else 'NOT_VERIFIED'
+    out = dict(candidate=target, verdict=verdict, obligations=list(states.values()), history=history,
+               declaredRequired=required, openScope=not bound, admittedCount=sum(bool(row['admittedCount'])
+                                                                                for row in states.values()),
+               scope=dict(_scope_view(record), candidateBound=bound),
+               scopeHistory=[_scope_view(entry, history=True) for entry in ledger[:-1]])
+    if action:
+        out['action'] = action
+    return out
+
+
+def project(state, target, request, design, reviewer, current, *, operator,
+            freeze=None, verify=None, register_scope=None, legacy_failed=False, review_witness=None):
     """Validate before changing the in-memory document; the caller owns the Mission lock and save."""
-    require(not (freeze and verify))
+    require(sum(value is not None for value in (freeze, verify, register_scope)) <= 1)
     rows = state.get('businessObligations', [])
+    ledger = _scope_ledger(state, request)
+    scopes = {record['pin']: record for record in ledger}
     now = session.datetime.now(timezone.utc)
     require(len(rows) <= 64)
     challenges = set()
@@ -383,16 +709,40 @@ def project(state, target, request, design, reviewer, current, *, operator, free
         anchor = row['anchor']
         require(anchor['request'] == request and anchor['operator'] == operator
                 and anchor['planDigest'] == session.digest(row['plan']))
+        if 'scopePin' in anchor:
+            require(anchor['scopePin'] in scopes)
+            _freeze_in_scope(dict(anchor=dict(anchor), plan=row['plan']), scopes[anchor['scopePin']])
         challenge = session.digest(anchor)
         require(challenge not in challenges)
         challenges.add(challenge)
-    if freeze is None and verify is None:
-        return _project(rows, target, current, now), False
+    for record in ledger:
+        for _ in _scope_reuse(record['scope'], rows):
+            pass
+    def view(action=None, after=None):
+        return _scoped_project(rows, ledger if after is None else after, target, design, current, now, action,
+                               legacy_failed=legacy_failed)
+
+    if freeze is None and verify is None and register_scope is None:
+        return view(), False
 
     require(operator != reviewer and current(clean=True) == target)
+    if register_scope is not None:
+        registered, changed = _register(register_scope, ledger, rows, target, request, design, reviewer, now,
+                                        review_witness, current)
+        after = [*ledger, registered] if changed else ledger
+        require(len(after) <= 64)
+        action = dict(status='REGISTERED' if changed else 'UNCHANGED', pin=registered['pin'],
+                      revision=registered['scope']['revision'])
+        result = view(action, after)
+        if changed:
+            state['scopeLedger'] = after
+        return result, changed
+
     action, changed = {}, False
     if freeze is not None:
         pending = _freeze(freeze, target, request, design, reviewer, operator, current, now)
+        if ledger:
+            _freeze_in_scope(pending, ledger[-1])
         identity = pending['plan']['obligation']['id']
         revision = pending['plan']['obligation']['revision']
         matches = [row for row in rows if row['plan']['obligation']['id'] == identity]
@@ -407,7 +757,8 @@ def project(state, target, request, design, reviewer, current, *, operator, free
                         and previous.get('sourceArtifact', {}).get('sha256') ==
                         following.get('sourceArtifact', {}).get('sha256'))
                 age = (now - _instant(previous['frozenAt'])).total_seconds()
-                if previous['reviewer'] == reviewer and age <= pending['plan']['obligation']['evidencePolicy']['maxAgeSeconds']:
+                if (previous.get('scopePin') == following.get('scopePin') and previous['reviewer'] == reviewer
+                        and 0 <= age <= pending['plan']['obligation']['evidencePolicy']['maxAgeSeconds']):
                     require(previous['script'] == following['script']
                             and previous.get('sourceArtifact') == following.get('sourceArtifact'))
                     pending = prior
@@ -433,7 +784,10 @@ def project(state, target, request, design, reviewer, current, *, operator, free
         latest = next(row for row in reversed(rows) if row['anchor']['target'] == target
                       and row['plan']['obligation']['id'] == identity)
         require(selected is latest and obligation['applicability']['status'] == 'APPLICABLE')
-        before = _project(rows, target, current, now)
+        if ledger:
+            require('scopePin' in anchor and _live_scope_row(selected, ledger, ledger[-1]['scope']['target'] == target
+                                    and ledger[-1]['scope']['design'] == design))
+        before = view()
         entry = next(row for row in before['obligations'] if row['id'] == identity)
         require(not entry['blockedBy'] and all(pre['status'] == 'MET' for pre in obligation['prerequisites']))
         if obligation['evidencePolicy']['environment'] != 'ISOLATED':
@@ -460,7 +814,7 @@ def project(state, target, request, design, reviewer, current, *, operator, free
         action = dict(status='ADMITTED' if changed else 'UNCHANGED', id=identity, revision=obligation['revision'],
                       challenge=value['challenge'], pin=admission['pin'], decision=admission['decision'])
 
-    result = _project(rows, target, current, now, action)
+    result = view(action)
     if changed:
         state['businessObligations'] = rows
     return result, changed

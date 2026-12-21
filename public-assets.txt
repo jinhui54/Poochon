@@ -6,6 +6,7 @@ README.md
 RELEASE.md
 index.html
 install.py
+poochon/ASSURANCE.md
 poochon/README.md
 poochon/SKILL.md
 poochon/check.py
@@ -50,5 +51,6 @@ tests/test_business_obligations.py
 tests/test_current_quality_report.py
 tests/test_doctor.py
 tests/test_installation.py
+tests/test_mission_scope.py
 tests/test_recoverable_acceptance.py
 tests/test_reviewer_continuation.py

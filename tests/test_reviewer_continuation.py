@@ -164,6 +164,40 @@ class ReviewerContinuationTest(unittest.TestCase):
                 self.rotate(payload=edited, host_actor=OWNER, expected=2)
         self.assertEqual(self.state.read_bytes(), before)
 
+    def test_independently_registered_scope_can_cold_read_before_execution(self):
+        current = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        scope = dict(v=1, target=self.target, request=current['requestSha256'],
+                     design=current['obligationDesign'], revision=1, previous=None,
+                     reason='The original request defines two independent obligations.',
+                     obligations=[
+                         dict(id='capacity_limit', case=dict(id='capacity_case', type='FUNCTION'),
+                              objective='Measure the authorized capacity limit.', risk='Excess units may be accepted.',
+                              sourceRefs=['request:capacity'], scopeStatus='REQUIRED',
+                              reason='The capacity check is explicitly required.'),
+                         dict(id='durable_readback', case=dict(id='persisted_case', type='PERSISTENCE'),
+                              objective='Verify the persisted result from an independent read.',
+                              risk='A reported result may be absent on cold read.', sourceRefs=['request:readback'],
+                              scopeStatus='REQUIRED', reason='The evidence must survive restart.'),
+                     ])
+        payload = self.payload('registered-scope.json', scope)
+        before = self.state.read_bytes()
+        self.assert_blocked(self.review(ORIGINAL, '--register-scope', payload, witnessed=True), ORIGINAL)
+        self.assertEqual(before, self.state.read_bytes())
+        registered = self.review(ORIGINAL, '--register-scope', payload, witnessed=True, host_actor=ORIGINAL)
+        action = registered['businessObligations']['action']
+        self.assertEqual(action['status'], 'REGISTERED')
+        self.assertNotIn('challenge', action)
+        stored = json.loads(self.state.read_bytes())
+        self.assertEqual(stored['runs'], json.loads(before)['runs'])
+        self.assertEqual(stored['scopeLedger'][0]['pin'], action['pin'])
+        first = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        second = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        self.assertEqual((first['missionVerdict'], first['executionStatus']), ('NOT_VERIFIED', 'NOT_STARTED'))
+        self.assertEqual(first['currentReport'], second['currentReport'])
+        self.assertEqual(first['obligationArtifacts'], second['obligationArtifacts'])
+        self.assertEqual({task['caseId'] for task in first['missionHandoff']['tasks']}, {'capacity_case', 'persisted_case'})
+        self.assertEqual(stored, json.loads(self.state.read_bytes()))
+
     def test_completed_candidate_proof_and_report_survive_idempotent_rotation(self):
         receipt = self.completed_measurement(self.original["challenge"], "before-rotation")
         completed = self.review(ORIGINAL, "--verify", receipt)

@@ -11,7 +11,155 @@ import unittest
 
 ROOM = Path(__file__).resolve().parents[1] / "poochon" / "room.py"
 sys.path.insert(0, str(ROOM.parent))
-from display import render_current_quality
+from display import render_current_quality, render_obligation_artifact
+
+
+class CurrentQualityRendererTest(unittest.TestCase):
+    def model(self):
+        candidate = dict(commit="a" * 40, tree="b" * 40)
+        older = dict(commit="c" * 40, tree="d" * 40)
+        accepted = dict(pin="e" * 64, candidate=candidate, revision=2, challenge="f" * 64,
+                        evidenceState="ADMITTED", decision="PASS", review="Current independent receipt.",
+                        restrictions="Test used an isolated database.", checks=[
+                            dict(name="click_count", expected=1, actual=1, status="PASS")])
+        previous_failure = dict(pin="1" * 64, candidate=older, revision=1, challenge="2" * 64,
+                                evidenceState="ADMITTED", decision="FAIL", review="The original notice was missing.",
+                                checks=[dict(name="click_count", expected=1, actual=0, status="FAIL")])
+        unadmitted = dict(accepted, pin="3" * 64, revision=1, decision="PASS",
+                          checks=[dict(name="stale_only_assertion", expected=True, actual=True, status="PASS")])
+        eligible = dict(id="single_click", case=dict(id="C-01", type="E2E"), scopeStatus="REQUIRED",
+                        scopeReason="First interaction is mandatory.", objective="Send exactly one notice.",
+                        required=True, target=candidate, revision=2, challenge="f" * 64, registered=True,
+                        status="PASS", reason="ADMITTED_EVIDENCE", evidencePolicy=dict(environment="ISOLATED"),
+                        oracle=dict(values=dict(click_count=1)), admittedPins=[accepted["pin"]],
+                        receipts=[previous_failure, unadmitted, accepted], sourceRefs=["Requirement <A>"],
+                        steps=["Open the project in a fresh browser."])
+        blocked = dict(id="live_view", case=dict(id="C-02", type="API"), scopeStatus="REQUIRED",
+                       scopeReason="Verify the authorized customer entry.", objective="Read a customer view.",
+                       required=True, target=candidate, registered=True, status="BLOCKED", environment="PRODUCTION",
+                       reason="PRODUCTION_AUTHORITY_UNVERIFIED", admittedPins=[], receipts=[],
+                       oracle=dict(values=dict(unfrozen_placeholder=True)))
+        deferred = dict(id="optional_layout", case=dict(id="C-03", type="VISUAL"), scopeStatus="DEFERRED",
+                        scopeReason="Deferred for this review.", objective="Compare another layout.",
+                        required=False, target=candidate, registered=True, status="DEFERRED",
+                        reason="Deferred for this review.", admittedPins=[], receipts=[])
+        disposition = dict(status="DEFERRED", reason="Preserve the earlier comparison.", sourceRefs=["Scope §2"])
+        return dict(
+            mission="fixture", candidate=candidate, request="Confirm the customer journey.",
+            status="DESIGN_RECEIVED", verdict="PARTIAL", executionStatus="PARTIALLY_EXECUTED", acceptance="OPEN",
+            planSnapshot="7" * 64, assuranceSnapshot="8" * 64,
+            businessObligations=dict(candidate=candidate, verdict="PARTIAL", openScope=False,
+                                     declaredRequired=["single_click", "live_view"], obligations=[eligible, blocked, deferred],
+                                     scope=dict(revision=2, pin="4" * 64, candidateBound=True, legacyDisposition=disposition),
+                                     scopeHistory=[dict(revision=1, pin="5" * 64, target=older,
+                                                        declaredRequired=["single_click"], legacyDisposition=disposition)],
+                                     history=[dict(eligible, revision=1, target=older,
+                                                   admittedPins=[], receipts=[previous_failure])]),
+            legacyComparison=dict(status="OPEN", reason="Earlier candidate only."),
+            reviewerHistory=[{"from": "reviewer-first", "to": "reviewer-current", "target": candidate}],
+            missionHandoff=dict(state="PARTIALLY_EXECUTED", nextAction="Confirm authority before reading C-02.",
+                                tasks=[dict(id="live_view", caseId="C-02", candidate=candidate, role="REVIEWER",
+                                            dependsOn=["permission"], expected="Read a customer view.", phase="BLOCKED",
+                                            recovery="READ_CURRENT_STATE_BEFORE_EXECUTION")]),
+            artifactLinks=[dict(label="Current plan", kind="TEST_PLAN", available=True,
+                                href="file:///tmp/approved-plan.html"),
+                           dict(label="Current evidence", kind="EXECUTION_EVIDENCE", available=True,
+                                href="file:///tmp/approved-evidence.html")],
+        )
+
+    def test_summary_uses_only_current_receipts_and_keeps_historical_failure(self):
+        page = render_current_quality(self.model())
+        results, process = page.split('<div id="work">', 1)
+        self.assertIn('id="results" checked', results)
+        self.assertIn('id="process"', results)
+        self.assertLess(results.index("部分执行"), results.index("当前验收用例"))
+        self.assertIn("待业务验收", results)
+        self.assertIn("Confirm authority before reading C-02.", results)
+        self.assertIn('href="file:///tmp/approved-plan.html"', results)
+        self.assertIn('href="file:///tmp/approved-evidence.html"', results)
+        self.assertIn("C-01 · Send exactly one notice.", results)
+        self.assertIn("端到端 · 计划第 2 版 · 隔离环境", results)
+        self.assertIn("C-02 · Read a customer view.", results)
+        self.assertIn("生产环境", results)
+        self.assertIn("C-03 · Compare another layout.", results)
+        self.assertIn("已实测 1 / 已冻结 1", results)
+        self.assertIn("必验规模</dt><dd>2", results)
+        self.assertIn("有正式接纳证据的义务</dt><dd>1", results)
+        self.assertIn('<th scope="row">click_count</th><td>1</td><td>1</td>', results)
+        self.assertIn("The original notice was missing.", results)
+        self.assertNotIn("stale_only_assertion", results)
+        self.assertNotIn("unfrozen_placeholder", results)
+        self.assertIn("接续执行", process)
+        self.assertIn("permission", process)
+        self.assertIn("Requirement &lt;A&gt;", process)
+        self.assertIn("stale_only_assertion", process)
+        self.assertIn("历史断言", process)
+        self.assertIn("独立复核者接续履历", process)
+        self.assertIn("reviewer-first", process)
+        self.assertIn("Preserve the earlier comparison.", process)
+
+    def test_evidence_and_report_change_without_rewriting_the_frozen_plan(self):
+        view = self.model()
+        plan = render_obligation_artifact(view, "TEST_PLAN")
+        evidence = render_obligation_artifact(view, "EXECUTION_EVIDENCE")
+        self.assertIn("C-01 · Send exactly one notice.", plan)
+        self.assertIn("Open the project in a fresh browser.", plan)
+        self.assertNotIn("Current independent receipt.", plan)
+        self.assertNotIn("待业务验收", plan)
+        self.assertIn("Current independent receipt.", evidence)
+        self.assertIn("历史断言", evidence)
+
+        row = view["businessObligations"]["obligations"][0]
+        row["status"] = "NOT_VERIFIED"
+        row["reason"] = "EVIDENCE_EXPIRED"
+        row["admittedPins"].clear()
+        row["receipts"][-1]["evidenceState"] = "EXPIRED"
+        view["businessObligations"]["verdict"] = "NOT_VERIFIED"
+        view.update(verdict="NOT_VERIFIED", assuranceSnapshot="9" * 64)
+        self.assertEqual(plan, render_obligation_artifact(view, "TEST_PLAN"))
+        self.assertNotEqual(evidence, render_obligation_artifact(view, "EXECUTION_EVIDENCE"))
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn("已实测 0 / 已冻结 1", results)
+        self.assertIn("未实测", results)
+        self.assertIn("证据已过期，待复核", results)
+
+    def test_opposing_current_receipts_count_one_assertion_and_show_the_conflict(self):
+        view = self.model()
+        row = view["businessObligations"]["obligations"][0]
+        current_failure = dict(row["receipts"][-1], pin="6" * 64, decision="FAIL",
+                               checks=[dict(name="click_count", expected=1, actual=0, status="FAIL")])
+        row["receipts"].append(current_failure)
+        row["admittedPins"].append(current_failure["pin"])
+        row.update(status="FAIL", reason="CONFLICT")
+        view.update(verdict="FAIL", executionStatus="COMPLETED")
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn("已实测 1 / 已冻结 1", results)
+        self.assertIn("通过 0 · 失败 0 · 冲突 1", results)
+        self.assertIn("<td>1<br>0</td>", results)
+        self.assertIn("执行已结束", results)
+        self.assertIn("待业务验收", results)
+
+    def test_sidecar_defect_and_coverage_claims_need_available_sources(self):
+        view = self.model()
+        view["context"] = dict(defects=["Mobile confirmation was clipped."], engineering=["Executed isolated UI tests."],
+                               coverageMetrics=["Selected fixture measured branch A."],
+                               qiCapabilities=["QI03: Chose the clipped confirmation risk.", "QI99: Not a capability."])
+        view["links"] = [dict(label="Authorized source", kind="REFERENCE", available=False, href=None)]
+        page = render_current_quality(view)
+        self.assertIn("已知缺陷总数未知", page)
+        self.assertIn("代码覆盖率未知", page)
+        self.assertIn("QI03 · 职业风险发现</dt><dd>未记录", page)
+        self.assertNotIn("Mobile confirmation was clipped.", page)
+
+        view["links"][0].update(available=True, href="file:///tmp/source.md")
+        results, process = render_current_quality(view).split('<div id="work">', 1)
+        self.assertIn("Mobile confirmation was clipped.", results)
+        self.assertIn("Executed isolated UI tests.", results)
+        self.assertIn("Selected fixture measured branch A.", results)
+        self.assertIn('href="file:///tmp/source.md"', results)
+        self.assertIn("Chose the clipped confirmation risk.", process)
+        self.assertIn("QI04 · 测试策略</dt><dd>未记录", process)
+        self.assertNotIn("Not a capability.", process)
 
 
 class CurrentQualityReportTest(unittest.TestCase):

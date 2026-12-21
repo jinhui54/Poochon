@@ -469,7 +469,7 @@ def project_entry(args):
     require(not args.continue_reviewer or (args.mission and args.host_witness))
     require(not args.host_witness or ((args.request or args.continue_reviewer) and
                                      re.fullmatch('[a-f0-9]{64}',args.host_witness)))
-    obligation_input=args.freeze_obligation or args.verify_obligation
+    obligation_input=args.freeze_obligation or args.verify_obligation or args.register_scope
     require(not obligation_input or args.host_witness)
     require(bool(args.request)==bool(args.freeze or args.verify or args.retry_execution or args.extend or obligation_input))
     if args.request:
@@ -636,7 +636,8 @@ def report_material(path, result):
     if path is None:
         return {}, [], None
     kinds={'environment','observed','originalReview','independentReadback','notExecuted',
-           'businessBlockers','productBlockers','risks','contributions','timing'}
+           'businessBlockers','productBlockers','risks','contributions','timing','defects',
+           'engineering','coverageMetrics','qiCapabilities'}
     require(path.is_absolute() and path.resolve(strict=True)==path)
     data=decode(read(path,65536),65536)
     require(set(data)=={'v','mission','requestSha256','candidate','asOf','context','sources'} and data['v']==1)
@@ -692,7 +693,10 @@ def current_quality(folder, doc, result, material):
               previous=result.get('previous',[]),attempts=result.get('attempts',[]),
               attachmentGaps=result['attachmentGaps'],assignment=result.get('assignment'),legacy=Path(legacy).as_uri() if legacy else None,
               links=links,artifactLinks=artifact_links,context=context,businessObligations=obligations,
-              designReceipt=result.get('qualityDesign'),execution=result.get('qualityExecution') if current else None)
+              designReceipt=result.get('qualityDesign'),execution=result.get('qualityExecution') if current else None,
+              missionHandoff=result.get('missionHandoff'),executionStatus=result.get('executionStatus'),
+              legacyComparison=result.get('legacyComparison'),assuranceSnapshot=result.get('assuranceSnapshot'),
+              planSnapshot=result.get('planSnapshot'),reviewerHistory=result.get('reviewerHistory',[]))
     view['snapshot']=digest(view)
     return dict(archive_project_html(folder,'current-quality-v1',render_current_quality(view)),snapshot=view['snapshot'])
 
@@ -709,12 +713,12 @@ def archive_project_html(folder, name, html):
     return dict(version=1,path=str(output),sha256=pin)
 
 
-def obligation_artifacts(folder, doc, revision, view):
+def obligation_artifacts(folder, doc, revision, view, result=None):
     from display import render_obligation_artifact
 
     links=[]
     seen=set()
-    for obligation in view['obligations']:
+    for obligation in [*view['obligations'],*view['history']]:
         for receipt in obligation['receipts']:
             for evidence in receipt['evidence']:
                 path=Path(evidence['path'])
@@ -729,11 +733,104 @@ def obligation_artifacts(folder, doc, revision, view):
                     available=False
                 links.append(dict(label=f"{obligation['id']} · {path.name}",kind='EXECUTION_EVIDENCE',
                                   sha256=evidence['sha256'],available=available,href=path.as_uri() if available else None))
-    model=dict(mission=doc['mission'],candidate=revision,request=doc['original'],businessObligations=view)
+    fields=('id','revision','case','scopeStatus','objective','risk','sourceRefs','prerequisites','dependencies',
+            'scope','statusReason','applicability','required','method','evidencePolicy','challenge','planDigest',
+            'target','frozenAt','steps','oracle','script','source','evidenceRequirements')
+    plans=[{key:row[key] for key in fields if key in row} for row in view['obligations']]
+    report=result if result is not None else {}
+    report['planSnapshot']=digest([report.get('requestSha256',digest(doc['original'])),revision,view.get('scope'),plans])
+    model=dict(mission=doc['mission'],candidate=revision,request=doc['original'],businessObligations=view,
+               planSnapshot=report['planSnapshot'],assuranceSnapshot=report.get('assuranceSnapshot'),
+               verdict=report.get('missionVerdict',view['verdict']),legacyComparison=report.get('legacyComparison'))
     plan=render_obligation_artifact(model,'TEST_PLAN')
     index=render_obligation_artifact(dict(model,links=links),'EXECUTION_EVIDENCE')
     return dict(TEST_PLAN=archive_project_html(folder,'test-plan-v1',plan),
                 EXECUTION_EVIDENCE=archive_project_html(folder,'execution-evidence-v1',index))
+
+
+def legacy_assurance(plan, result, history, candidate):
+    """An original comparison has its own exact-candidate evidence and outcome."""
+    old=result.get('missionVerdict')
+    last=history[-1] if history and history[-1]['target']==candidate else None
+    failed=bool(last and last.get('decision')=='FAIL' and last.get('proof') and
+                last.get('pin')==digest([last['anchor'],last['proof'],'FAIL']))
+    coverage=result.get('coverage')
+    if old=='FAIL' or failed and result['status']=='REVIEW_OUTDATED':
+        return dict(status='FAIL',reason='CURRENT_COMPARISON_FAILURE')
+    if failed:
+        return dict(status='FAILURE_UNRESOLVED',reason='CURRENT_FAILURE_ORIGINALS_UNAVAILABLE')
+    if plan is None:
+        return dict(status='NONE',reason='NO_ORIGINAL_COMPARISON')
+    if result['status']=='INDEPENDENT_COMPARISON' and result['verdict']=='PASS' and (
+            coverage is None or coverage['baseFresh']):
+        return dict(status='PASS',reason='CURRENT_INDEPENDENT_COMPARISON')
+    return dict(status='OPEN',reason=result['status'])
+
+
+def assurance_verdict(view, comparison):
+    current=view['verdict']
+    original=comparison['status']
+    if 'FAIL' in (current,original):
+        return 'FAIL'
+    scope=view.get('scope') or {}
+    disposition=scope.get('legacyDisposition') or {}
+    satisfied=original in ('NONE','PASS') or original=='OPEN' and (
+        disposition.get('status') in ('DEFERRED','NOT_APPLICABLE'))
+    if current=='PASS' and satisfied:
+        return 'PASS'
+    if current in ('PASS','PARTIAL') or original=='PASS':
+        return 'PARTIAL'
+    return 'NOT_VERIFIED'
+
+
+def assurance_handoff(result, view, comparison):
+    """Recover the next reviewable action from the current Mission, without dispatching work."""
+    tasks=[]
+    for row in view['obligations']:
+        status,reason=row['status'],row['reason']
+        policy=row.get('evidencePolicy') or {}
+        if row.get('scopeStatus') in ('DEFERRED','NOT_APPLICABLE'):
+            phase,role,recovery='DEFERRED','REVIEWER',reason
+        elif status in ('PASS','FAIL','NOT_APPLICABLE'):
+            phase,role,recovery='ADMITTED','REVIEWER',(
+                'REPAIR_AND_RETEST' if status=='FAIL' else 'RETAIN_CURRENT_RECEIPT')
+        elif policy.get('environment')=='PRODUCTION' or row.get('environment')=='PRODUCTION':
+            phase,role,recovery='BLOCKED','OWNER_AND_REVIEWER','READ_CURRENT_STATE_BEFORE_EXECUTION'
+        elif status=='BLOCKED':
+            phase,role,recovery='BLOCKED','REVIEWER','RESOLVE_DEPENDENCIES'
+        elif not row.get('challenge'):
+            phase,role,recovery='AWAITING_FREEZE','REVIEWER','FREEZE_CASE'
+        else:
+            phase,role,recovery='AWAITING_EVIDENCE','HOST_AND_REVIEWER','RECOVER_EXISTING_EVIDENCE_FIRST'
+        tasks.append(dict(id=row['id'],caseId=(row.get('case') or {}).get('id'),obligationId=row['id'],
+            candidate=result['candidate'],role=role,authority='INDEPENDENT_REVIEW' if phase!='BLOCKED'
+            else 'VERIFY_CURRENT_AUTHORITY',dependsOn=row.get('blockedBy',[]),expected=row['objective'],
+            phase=phase,reason=reason,recovery=recovery,receiptPins=row.get('admittedPins',[])))
+    pending=next((task for task in tasks if task['phase'] in ('AWAITING_FREEZE','AWAITING_EVIDENCE')),None)
+    blocked=next((task for task in tasks if task['phase']=='BLOCKED'),None)
+    admitted=any(task['phase']=='ADMITTED' for task in tasks) or comparison['status'] in ('PASS','FAIL')
+    required_pending=any(task['phase'] not in ('ADMITTED','DEFERRED')
+                         for row,task in zip(view['obligations'],tasks) if row.get('required'))
+    disposition=(view.get('scope') or {}).get('legacyDisposition') or {}
+    complete=not view['openScope'] and not required_pending and (
+        comparison['status'] in ('NONE','PASS','FAIL') or
+        comparison['status']=='OPEN' and disposition.get('status') in ('DEFERRED','NOT_APPLICABLE'))
+    state='COMPLETED' if complete else 'PARTIALLY_EXECUTED' if admitted else 'BLOCKED' if blocked else 'NOT_STARTED'
+    if result.get('dispatch')=='RESPONSE_UNKNOWN':
+        action='Recover the existing design response by request ID before any new dispatch.'
+    elif result['missionVerdict']=='FAIL':
+        action='Send the recorded failure to the original owner. Retest the committed repair against the same expectations.'
+    elif pending:
+        action=f"{pending['recovery']}: {pending['expected']}"
+    elif blocked:
+        action=f"{blocked['recovery']}: {blocked['expected']}"
+    elif view['openScope']:
+        action='Have the independent reviewer register the complete acceptance scope.'
+    elif comparison['status'] in ('OPEN','FAILURE_UNRESOLVED') and not complete:
+        action='Review the original comparison and preserve its evidence before determining its current disposition.'
+    else:
+        action='Review the delivery decision and remaining scope in the current report.'
+    return dict(state=state,nextAction=action,tasks=tasks)
 
 def revision_at(root, path, ancestor=None, source=None, *, clean=False):
     """Select an explicit registered checkout of the very same repository."""
@@ -1450,7 +1547,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     require(not args.review)
     extending=bool(args.extend or args.extension)
     base_verify=bool(args.verify and not args.extension)
-    obligation_input=args.freeze_obligation or args.verify_obligation
+    obligation_input=args.freeze_obligation or args.verify_obligation or args.register_scope
     local=(folder/'local-assignment').exists()
     if local:
         require(not args.design and not args.recover and not (folder/'dispatch.json').exists())
@@ -1525,7 +1622,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     require(not args.assign or args.assign==active)
     require(not args.request or active==actor)
     tracked_attempts=any('failure' in item or 'retryOf' in item or 'reviewerResumes' in item for item in history)
-    separate_read=bool(obligation_input or args.reopen and state_doc.get('businessObligations'))
+    has_assurance=bool(state_doc.get('businessObligations') or state_doc.get('scopeLedger'))
+    separate_read=bool(obligation_input or args.reopen and has_assurance)
     history_available=True
     if tracked_attempts:
         try:
@@ -1540,9 +1638,11 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         return continue_reviewer(args,state,state_doc,doc,result,revision,reply,roles)
     if continuations:
         result['reviewerHistory']=continuations
+    review_witness=None
     if obligation_input or continuations and args.request:
         try:
-            native_review_call(actor,obligation_input or args.freeze or args.retry_execution or args.verify or args.extend,args.host_witness)
+            review_witness=native_review_call(actor,obligation_input or args.freeze or args.retry_execution or args.verify or args.extend,
+                                              args.host_witness)
         except (KeyError,TypeError,ValueError,OSError):
             result.update(status='REVIEWER_CONTINUATION_BLOCKED',
                           next='Use the current independent native reviewer to bind the exact operation.')
@@ -1552,35 +1652,39 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         from obligations import project
 
         design=digest(event if local else reply)
-        if args.current_report or obligation_input or state_doc.get('businessObligations'):
+        if args.current_report or obligation_input or has_assurance:
             result['obligationDesign']=design
-        if not obligation_input and not state_doc.get('businessObligations'):
+        if not obligation_input and not has_assurance:
             return result
         supplied=None
         if obligation_input:
             raw=read(obligation_input)
             require(sha256(raw).hexdigest()==args.host_witness)
             supplied=decode(raw,65536)
+        comparison=legacy_assurance(plan,result,history,revision)
         view,changed=project(state_doc,revision,result['requestSha256'],design,active,current,
                              operator=doc['thread'],freeze=supplied if args.freeze_obligation else None,
-                             verify=supplied if args.verify_obligation else None)
+                             verify=supplied if args.verify_obligation else None,
+                             register_scope=supplied if args.register_scope else None,
+                             legacy_failed=comparison['status'] in ('FAIL','FAILURE_UNRESOLVED'),
+                             review_witness=review_witness if args.register_scope else None)
         if changed:
             body=wire(state_doc)
             require(len(body)<=1048576 and current(clean=True)==revision)
             save(state,body)
         result['businessObligations']=view
+        result['legacyComparison']=comparison
+        result['missionVerdict']=assurance_verdict(view,comparison)
+        result['missionHandoff']=assurance_handoff(result,view,comparison)
+        result['executionStatus']=result['missionHandoff']['state']
+        result['assuranceSnapshot']=digest(dict(mission=result['mission'],request=result['requestSha256'],
+            candidate=revision,obligations={key: value for key,value in view.items() if key!='action'},
+            comparison=comparison,verdict=result['missionVerdict']))
         if view['obligations'] and (obligation_input or args.current_report):
             try:
-                result['obligationArtifacts']=obligation_artifacts(folder,doc,revision,view)
+                result['obligationArtifacts']=obligation_artifacts(folder,doc,revision,view,result)
             except (OSError,ValueError,RuntimeError):
                 result['obligationArtifactStatus']='UNAVAILABLE'
-        old=result.get('missionVerdict','NOT_VERIFIED')
-        new=view['verdict']
-        # The original open comparison remains an obligation when it has a design.
-        if old=='FAIL' or new=='FAIL':
-            result['missionVerdict']='FAIL'
-        elif new in ('PASS','PARTIAL'):
-            result['missionVerdict']='PASS' if new=='PASS' and plan is None and old=='NOT_VERIFIED' else 'PARTIAL'
         return result
 
     def unavailable_legacy():
