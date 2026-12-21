@@ -1493,13 +1493,15 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         result.update(status='INPUT_CHANGED',next='Restore original inputs or review the changed scope.')
         return result
     require(current(event['target']['commit'])==revision)
-    if args.current_report and plan is not None:
+    report_design=plan if plan is not None else result.get('strategyAdvice')
+    if args.current_report and report_design is not None:
         if local:
             result['qualityDesign']=dict(source='LOCAL_REVIEW',risk=plan['risk'],oracle=plan['oracleDesign'])
         else:
             call,=reply['inference']
-            result['qualityDesign']=dict(source='REMOTE_QI',risk=plan['risk'],oracle=plan['oracleDesign'],
-                                         uses=reply['adviceTrace']['uses'],latencyMs=call.get('latencyMs'))
+            result['qualityDesign']=dict(source='REMOTE_QI',risk=report_design['risk'],oracle=report_design['oracleDesign'],
+                                         method=report_design.get('strategy'),uses=reply['adviceTrace']['uses'],
+                                         latencyMs=call.get('latencyMs'))
     reviewer=folder/'reviewer'
     if local and not reviewer.exists():
         if args.current_report:

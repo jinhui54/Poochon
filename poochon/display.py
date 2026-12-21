@@ -326,6 +326,7 @@ _QUALITY_STATES = {
     "REVIEW_OUTDATED": ("复核已过期", "pending"),
     "AWAITING_EVIDENCE": ("等待执行证据", "pending"),
     "DESIGN_RECEIVED": ("测试设计已收到", "pending"),
+    "ADVISORY_STRATEGY_RECEIVED": ("专业策略建议已收到", "pending"),
     "LOCAL_HANDOFF": ("已在本地交接", "pending"),
     "AWAITING_LOCAL_DESIGN": ("等待本地独立设计", "pending"),
     "INPUT_CHANGED": ("原始输入已变化", "pending"),
@@ -548,23 +549,30 @@ def _quality_next(view, context):
         if context.get("businessBlockers"):
             return "先请原业务负责人确认并处理下方记录的业务阻断，再由独立评审确认可以复核的范围。"
         return "保留历史结果，由独立评审确认当前可重新取证的范围。"
-    if phase == "DESIGN_RECEIVED":
-        return ("由已分配的独立评审按原设计冻结尚未完成的检查。"
-                if view.get("reviewer") else "分配独立评审，由其复核并冻结设计。")
-    if phase == "INDEPENDENT_COMPARISON" or phase == "AWAITING_LOCAL_DESIGN":
+    if phase in ("DESIGN_RECEIVED", "ADVISORY_STRATEGY_RECEIVED", "INDEPENDENT_COMPARISON",
+                 "AWAITING_LOCAL_DESIGN"):
         if verdict == "FAIL":
             return "查看保留的失败证据，定位差异，由独立评审确认复验范围。"
         if verdict == "PASS":
             return ("保留当前验收记录。"
                     if view.get("acceptance") == "ACCEPTED" else "提交当前范围的证据，等待业务负责人验收。")
-        rows = (view.get("businessObligations") or {}).get("obligations", [])
+        if context.get("businessBlockers"):
+            return "请原业务负责人核对所列业务阻断是否已解除，再由独立评审确认可执行的检查。"
+        scope = view.get("businessObligations") or {}
+        rows = scope.get("obligations", [])
         open_required = [row for row in rows if row["required"] and row["status"] not in ("PASS", "NOT_APPLICABLE")]
         if any(row["reason"] == "AWAITING_EVIDENCE" for row in open_required):
             return "按已冻结的必验计划补齐执行及独立复核证据。"
         if open_required:
             return "处理验收范围中列出的必验阻断或失效证据，再按原范围复核。"
-        if phase == "INDEPENDENT_COMPARISON":
-            return "由独立评审根据原请求确认剩余必验范围，逐项核对。"
+        if rows or phase == "INDEPENDENT_COMPARISON":
+            return "保留已接纳的义务。由当前独立评审根据原请求确认剩余必验范围及实际依赖。"
+        if phase == "ADVISORY_STRATEGY_RECEIVED":
+            return ("由已分配的独立评审审查专业策略建议，单独冻结可执行的业务义务。"
+                    if view.get("reviewer") else "分配独立评审，审查专业策略建议并冻结业务义务。")
+        if phase == "DESIGN_RECEIVED":
+            return ("由已分配的独立评审按原设计冻结尚未完成的检查。"
+                    if view.get("reviewer") else "分配独立评审，由其复核并冻结设计。")
     steps = {
         "LOCAL_HANDOFF": "分配独立评审，请其依据原始请求冻结待验证范围。",
         "AWAITING_LOCAL_DESIGN": "由已分配的独立评审依据原始请求冻结待验证范围。",
@@ -595,9 +603,12 @@ def _quality_contribution(view, context):
     contributions, timings = [], []
     design = view.get("designReceipt") or {}
     if design:
-        origin = "远程 QI 设计回执" if design.get("source") == "REMOTE_QI" else "本地独立设计"
-        detail = [("风险", text(design.get("risk"))), ("独立判据", text(design.get("oracle")))]
-        if design.get("source") == "REMOTE_QI":
+        remote = design.get("source") == "REMOTE_QI"
+        origin = "远程 QI 设计建议" if remote else "本地独立设计"
+        detail = [("风险", text(design.get("risk"))), ("判据建议" if remote else "独立判据", text(design.get("oracle")))]
+        if design.get("method"):
+            detail.append(("建议验证方法", _quality_obligation_label(design["method"])))
+        if remote:
             methods = [f'{item["id"]} · {item["why"]}' for item in design.get("uses", [])]
             detail.append(("方法及用途", _quality_list(methods) or "未知"))
             timings.append(("远程设计耗时（服务回执）", metric(design.get("latencyMs"), " 毫秒")))

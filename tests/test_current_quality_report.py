@@ -105,6 +105,22 @@ class CurrentQualityReportTest(unittest.TestCase):
         self.assertIn('href="file:///tmp/plan.md"', page)
         self.assertIn(f'href="{view["legacy"]}"', page)
 
+    def test_next_action_uses_actual_business_block_or_admissions_before_pending_design(self):
+        view = dict(status="DESIGN_RECEIVED", verdict="NOT_VERIFIED", reviewer="independent-reviewer",
+                    context={"businessBlockers": ["The reviewed reference was never issued."]})
+        self.assertIn("核对所列业务阻断是否已解除", render_current_quality(view))
+        scope = dict(openScope=True, admittedCount=1, verdict="PARTIAL",
+                     obligations=[dict(id="one", status="PASS", reason="ADMITTED_EVIDENCE",
+                                       required=True, receipts=[], objective="One admitted check")])
+        page = render_current_quality(dict(view, context={}, verdict="PARTIAL", businessObligations=scope))
+        self.assertIn("确认剩余必验范围及实际依赖", page)
+        page = render_current_quality(dict(view, context={}, status="ADVISORY_STRATEGY_RECEIVED",
+                                           designReceipt=dict(source="REMOTE_QI", risk="Stale state",
+                                                              method="INDEPENDENT_READBACK", oracle="Compare both reads.")))
+        self.assertIn("单独冻结可执行的业务义务", page)
+        self.assertIn("建议验证方法</dt><dd>独立读回", page)
+        self.assertIn("判据建议", page)
+
     def test_report_does_not_share_activity_on_success_or_failure(self):
         probe = (
             "import sys; "
