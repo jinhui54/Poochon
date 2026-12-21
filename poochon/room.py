@@ -438,6 +438,7 @@ def main():
         try:
             import session
             result = session.project_entry(args)
+            result["clientVersion"] = BUILD
             print(json.dumps(result, ensure_ascii=False), flush=True)
             share_activity(args, result)
             return 0
