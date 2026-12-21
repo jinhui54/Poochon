@@ -712,7 +712,9 @@ def obligation_artifacts(folder, doc, revision, view):
         for receipt in obligation['receipts']:
             for evidence in receipt['evidence']:
                 path=Path(evidence['path'])
-                if path in seen or path.suffix.lower() not in ('.log','.txt','.json','.md','.csv','.pdf','.png','.jpg','.jpeg'):
+                if path in seen or path.suffix.lower() not in (
+                        '.log','.stdout','.stderr','.txt','.json','.jsonl','.ndjson','.md','.csv',
+                        '.raw','.tap','.sha256','.pdf','.png','.webp','.jpg','.jpeg'):
                     continue
                 seen.add(path)
                 try:

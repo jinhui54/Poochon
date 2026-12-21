@@ -380,7 +380,7 @@ def _quality_href(value):
     parts = path[1:].split("/")
     if (uri.netloc or "?" in value or "#" in value or re.search(r"[\x00-\x1f\x7f\\]|%[0-9a-fA-F]{2}", path)
             or any(part in ("", ".", "..") for part in parts)
-            or not re.search(r"\.(?:html|jsonl?|ndjson|csv|log|txt|md|raw|tap|sha256|png|webp|jpe?g|pdf)$",
+            or not re.search(r"\.(?:html|jsonl?|ndjson|csv|log|stdout|stderr|txt|md|raw|tap|sha256|png|webp|jpe?g|pdf)$",
                              parts[-1], re.I)):
         return None
     return value

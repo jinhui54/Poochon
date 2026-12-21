@@ -80,10 +80,10 @@ class ObligationTest(unittest.TestCase):
         obj = 'object-pickup-17'
         if method == 'INDEPENDENT_READBACK':
             record = dict(v=1, challenge=challenge, objectRef=obj, values=dict(released=good))
-            raw = self.write(label('primary'), b'Stored named pickup in isolated fixture\n'
+            raw = self.write(label('primary.stdout'), b'Stored named pickup in isolated fixture\n'
                              + obligations.OBSERVATION + session.wire(record))
             alternate = dict(record, objectRef='other-object') if wrong_object else record
-            readback = self.write(label('readback'), b'Cold query loaded named pickup state\n'
+            readback = self.write(label('readback.stdout'), b'Cold query loaded named pickup state\n'
                                   + obligations.READBACK + session.wire(alternate))
         elif method == 'SEMANTIC_REVIEW':
             raw = self.write(label('primary'), b'The handbook allows release only after the seal is checked.')
@@ -136,6 +136,11 @@ class ObligationTest(unittest.TestCase):
         view, changed = self.run_project(verify=fresh)
         self.assertTrue(changed)
         self.assertEqual(('PARTIAL', 1), (view['verdict'], view['admittedCount']))
+        artifacts = session.obligation_artifacts(self.root, {'mission':'local-report-fixture','original':'Check the pickup.'},
+                                                  self.candidate, view)
+        evidence = Path(artifacts['EXECUTION_EVIDENCE']['path']).read_text()
+        for key in ('raw','readback'):
+            self.assertIn(f'href="{Path(fresh["proof"][key]).as_uri()}"', evidence)
         unchanged = self.run_project(verify=fresh)
         self.assertEqual(('UNCHANGED', False), (unchanged[0]['action']['status'], unchanged[1]))
 
