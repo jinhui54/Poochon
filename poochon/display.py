@@ -146,17 +146,28 @@ def render(packet, design, runs, *, service_reply=False):
     return _HEAD + f'<div id="outcome">{result}</div><div id="work">{process}</div></main></body></html>'
 
 
+_PROJECT_STATUSES = {
+    "PASS": ("通过", "pass"),
+    "FAIL": ("未通过", "fail"),
+    "PARTIAL": ("部分通过", "pending"),
+    "BLOCKED": ("受阻", "pending"),
+    "NOT_VERIFIED": ("未核实", "pending"),
+}
+
+
+def _project_check_cards(checks):
+    return "".join(
+        f'<article><h3>{text(check["name"])} · '
+        f'<span class="{_PROJECT_STATUSES[check["status"]][1]}">{_PROJECT_STATUSES[check["status"]][0]}</span></h3>'
+        + facts(("预期", text(check["expected"])), ("实际", text(check["actual"]))) + '</article>'
+        for check in checks)
+
+
 def render_project(task):
     """Render a saved project verdict without deriving or changing its status."""
     if not isinstance(task, dict):
         raise ValueError("项目报告格式无效")
-    statuses = {
-        "PASS": ("通过", "pass"),
-        "FAIL": ("未通过", "fail"),
-        "PARTIAL": ("部分通过", "pending"),
-        "BLOCKED": ("受阻", "pending"),
-        "NOT_VERIFIED": ("未核实", "pending"),
-    }
+    statuses = _PROJECT_STATUSES
     verdict = task.get("verdict")
     checks = task.get("checks")
     history = task.get("history")
@@ -209,16 +220,78 @@ def render_project(task):
                         ("未测风险", text(task["gaps"])),
                         ("下一步", text(task["next"])),
                         ("记录时间", text(task["asOf"]))) + '</section>')
-    check_cards = "".join(
-        f'<article><h3>{text(check["name"])} · '
-        f'<span class="{statuses[check["status"]][1]}">{statuses[check["status"]][0]}</span></h3>'
-        + facts(("预期", text(check["expected"])), ("实际", text(check["actual"]))) + '</article>'
-        for check in checks)
+    check_cards = _project_check_cards(checks)
     results = overview + '<section><h2>逐项验收</h2>' + (check_cards or '<p>尚无验收项。</p>') + '</section>'
     events = "".join(f'<article><h3>{text(event["label"])}</h3><p>{text(event["detail"])}</p></article>'
                      for event in history)
     process = '<section><h2>执行记录</h2>' + (events or '<p>尚无执行记录。</p>') + '</section>'
     return _HEAD + f'<div id="outcome">{results}</div><div id="work">{process}</div></main></body></html>'
+
+
+def render_project_coverage(base, coverage, *, mission, target, base_name, base_sha256):
+    """Display the validated current coverage alongside its immutable base review."""
+    mission_label, mission_tone = _PROJECT_STATUSES[coverage["missionVerdict"]]
+    base_label, base_tone = _PROJECT_STATUSES[coverage["baseVerdict"]]
+    base_state = "补充复核时有效" if coverage["baseFresh"] else "至补充复核时已过期，保留为历史"
+    unresolved = coverage["unresolved"] or "完整业务覆盖仍待验证。"
+    header = (
+        f'<section class="summary"><h2 class="{mission_tone}">Mission 整体裁决 · {mission_label}</h2>'
+        + facts(("承诺交付", text(base["promise"])), ("业务影响", text(base["impact"])),
+                ("剩余未验证范围", text(unresolved)), ("本版复核时间", text(coverage["extensions"][-1]["checkedAt"])),
+                ("发布建议", "本报告不足以建议发布。"))
+        + f'<p><span class="{base_tone}">原比对 · {base_label}</span> · {base_state}</p></section>'
+    )
+
+    obligations = []
+    for row in coverage["obligations"]:
+        special = {"CONFLICT": ("结论冲突", "fail"), "STALE": ("证据过期，待复核", "pending")}
+        status, tone = special[row["status"]] if row["status"] in special else _PROJECT_STATUSES[row["status"]]
+        obligations.append(
+            f'<article><h3>{text(row["label"])} · <span class="{tone}">{status}</span></h3>'
+            + (f'<p>对应原范围条目 · {text(row["gap"])}</p>' if row["gap"] else '') + '</article>'
+        )
+    coverage_results = '<section><h2>本候选的补充覆盖</h2>' + ''.join(obligations) + '</section>'
+    base_results = (
+        '<section><h2>原独立比对</h2>'
+        + facts(("核验时间", text(base["asOf"])), ("独立判断", text(base["discovery"])),
+                ("原范围边界", text(base["gaps"])))
+        + _project_check_cards(base["checks"]) + '</section>'
+    )
+    details = []
+    extension_history = []
+    for extension in coverage["extensions"]:
+        label, tone = _PROJECT_STATUSES[extension["decision"]]
+        obligation = extension["obligation"]
+        details.append(
+            f'<section><h2>{text(obligation["label"])} · <span class="{tone}">{label}</span></h2>'
+            + facts(("独立判断", text(extension["review"])), ("适用限制", text(extension["restrictions"])))
+            + ('' if extension["fresh"] else '<p>本条证据已过期。以下为历史实测。</p>')
+            + _project_check_cards(extension["checks"]) + '</section>'
+        )
+        plan = extension["plan"]
+        extension_history.append(
+            f'<article><h3>{text(obligation["label"])} · {label}</h3>'
+            + facts(("候选版本", text(extension["target"]["commit"])),
+                    ("文件树", text(extension["target"]["tree"])), ("覆盖义务", text(obligation["id"])),
+                    ("扩展编号", text(extension["id"])), ("独立复核者", text(extension["reviewer"])),
+                    ("复核时间", text(extension["checkedAt"])), ("复核凭据", text(extension["pin"])),
+                    ("原结果摘要", text(extension["raw"])), ("独立读回摘要", text(extension["readback"])),
+                    ("风险", text(plan["risk"])), ("调查", text(plan["investigation"])),
+                    ("对照", text(plan["control"])), ("变体", text(plan["variant"])),
+                    ("判据", text(plan["oracleDesign"])), ("建议动作", text(plan["next"]))) + '</article>'
+        )
+    provenance = (
+        '<section><h2>报告来源</h2>'
+        + facts(("任务编号", text(mission)), ("当前候选", text(target["commit"])), ("文件树", text(target["tree"])),
+                ("原报告", f'<a href="{text(base_name)}">打开原独立比对报告</a>'), ("原报告摘要", text(base_sha256)))
+        + '</section>'
+    )
+    original = ''.join(f'<article><h3>{text(event["label"])}</h3><p>{text(event["detail"])}</p></article>'
+                       for event in base["history"])
+    outcomes = header + coverage_results + ''.join(details) + base_results
+    process = (provenance + '<section><h2>原候选与执行历史</h2>' + original + '</section>'
+               + '<section><h2>补充复核记录</h2>' + ''.join(extension_history) + '</section>')
+    return _HEAD + f'<div id="outcome">{outcomes}</div><div id="work">{process}</div></main></body></html>'
 
 
 _HEAD = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">

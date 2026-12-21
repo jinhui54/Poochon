@@ -192,11 +192,12 @@ def activity_event(args, result):
         return "resumed"
     if args.verify:
         if result.get("status") == "INDEPENDENT_COMPARISON" and result.get("scope") == "REVIEWED_OBSERVATIONS_ONLY":
-            return {"PASS": "pass", "FAIL": "difference"}.get(result.get("verdict"), "blocked")
+            decision=(result.get("coverageExtension") or {}).get("decision",result.get("verdict"))
+            return {"PASS": "pass", "FAIL": "difference"}.get(decision, "blocked")
         return "blocked"
     if args.retry_execution:
         return "execution_retry" if result.get("challenge") else "blocked"
-    if args.freeze:
+    if args.freeze or getattr(args, "extend", None):
         return "frozen" if result.get("challenge") else "blocked"
     if args.assign:
         return "assigned" if result.get("reviewer") == args.assign else "blocked"
@@ -231,7 +232,8 @@ def share_activity(args, result):
                      else "REMOTE_QI_FAILED" if args.design else "HOST_EXECUTION_BLOCKED")
         token = session.activate_anonymous(telemetry=True)["token"]
         def send(name, failure="", challenge=None):
-            nonce=session.digest([name,user,m,request,challenge or result.get("challenge",""),failure])[:32]
+            binding=challenge or (result.get("coverageExtension") or {}).get("challenge") or result.get("challenge","")
+            nonce=session.digest([name,user,m,request,binding,failure])[:32]
             body=dict(v=1,install=user,mission=m,request=request,event=name,build="preview3",
                       id=nonce,error=failure,durationMs=None)
             session.connect("/v1/usage",token,body,1.5)
@@ -294,7 +296,9 @@ def main():
     op.add_argument('--assign',help='Bind the actual independent host thread')
     op.add_argument('--freeze',type=Path,help='Reviewer preflight of a script and independent expectations')
     op.add_argument('--retry-execution',type=Path,help='Assigned reviewer records a failed attempt and binds a corrected execution')
+    op.add_argument('--extend',type=Path,help='Assigned reviewer freezes additional coverage on a completed comparison')
     op.add_argument('--verify',type=Path,help='Reviewer observation and independent raw evidence readback')
+    project.add_argument('--extension',help='Verify the identified coverage extension without replacing the original result')
     project.add_argument('--local-review',action='store_true',help='Assign a local independent reviewer without a service request')
     project.add_argument('--brief',type=Path,help='Start on the enrolled design path with the original request')
     project.add_argument('--request',type=Path,help='Original local request for an assigned independent reviewer')
@@ -332,8 +336,10 @@ def main():
             print(json.dumps(result, ensure_ascii=False), flush=True)
             share_activity(args, result)
             return 0
-        except Exception:
+        except Exception as exc:
             share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
+            if isinstance(exc, ValueError) and str(exc) == "COVERAGE_READBACK_CONFLICT":
+                print("COVERAGE_READBACK_CONFLICT. Preserve both runs and review the difference. The current comparison is unchanged.",file=sys.stderr)
             print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend.",file=sys.stderr)
             return 2
     if args.command in ('activate','start','continue','verify') or (
