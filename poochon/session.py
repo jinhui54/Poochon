@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -448,6 +449,10 @@ def project_entry(args):
     require((root/'.git').exists() and not (root/'.git').is_symlink())
     require(not args.brief or args.begin)
     require(not args.local_review or args.assign)
+    require(not args.report_material or args.current_report)
+    if args.current_report:
+        require(args.mission and not args.share_usage and not args.request)
+        args.reopen=True
     if args.brief:
         args.design=True
     require(bool(args.allow_remote)==bool(args.design or args.recover))
@@ -456,7 +461,11 @@ def project_entry(args):
     if args.begin:
         installation()
     actor=session
-    require(bool(args.request)==bool(args.freeze or args.verify or args.retry_execution))
+    require(not args.extension or (args.verify and re.fullmatch('[a-f0-9]{64}',args.extension)))
+    require(not args.continue_reviewer or (args.mission and args.host_witness))
+    require(not args.host_witness or ((args.request or args.continue_reviewer) and
+                                     re.fullmatch('[a-f0-9]{64}',args.host_witness)))
+    require(bool(args.request)==bool(args.freeze or args.verify or args.retry_execution or args.extend))
     if args.request:
         require(args.request.is_absolute() and args.request.resolve(strict=True)==args.request and
                 args.request.name=='request.json' and args.request.is_relative_to(Path.home()/'.poochon/requests'))
@@ -533,8 +542,14 @@ def project_entry(args):
         result=dict(status='LOCAL_HANDOFF',mission=mission,candidate=revision,initial=doc['candidate'],
                     request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
                     dispatch='NOT_SENT',remote='NOT_CALLED',workingCopy='NOT_VERIFIED',verdict='NOT_VERIFIED')
+        def finish(readback):
+            if args.current_report:
+                require(current()==revision)
+                readback['currentReport']=current_quality(folder,doc,readback,args.report_material)
+            return readback
         pinfile=folder/'review-pin'
-        if args.design or args.recover or args.request or args.assign or (folder/'dispatch.json').exists() or (folder/'local-assignment').exists():
+        if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
+                or (folder/'dispatch.json').exists() or (folder/'local-assignment').exists()):
             if args.local_review:
                 require(not gaps and not (folder/'dispatch.json').exists() and not pinfile.exists()
                         and not (folder/'design.json').exists() and args.assign!=session
@@ -545,10 +560,16 @@ def project_entry(args):
                 require(decode(read(record),4096)['reviewer']==args.assign)
             if not (folder/'local-assignment').exists():
                 require((folder/'dispatch.json').exists() or args.design)
-            reviewed=project_checks(folder,doc,revision,result,args,actor,current)
-            if args.candidate_worktree and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON'):
+            try:
+                reviewed=project_checks(folder,doc,revision,result.copy(),args,actor,current)
+            except (OSError,ValueError,KeyError,TypeError,RuntimeError):
+                if not args.current_report:
+                    raise
+                reviewed=dict(result,status='EVIDENCE_UNAVAILABLE',acceptance='OPEN',
+                    next='The existing evidence or design could not be verified. Preserve the historical records and inspect the missing or changed source.')
+            if not args.current_report and args.candidate_worktree and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','AWAITING_EVIDENCE','INDEPENDENT_COMPARISON','REVIEWER_CONTINUED'):
                 save(locator,str(work).encode())
-            return reviewed
+            return finish(reviewed)
         result.update(next='Start a separate host reviewer and assign it with --local-review. No signup required.')
         if args.review:
             require(not gaps and re.fullmatch('[a-f0-9]{64}',args.review_sha256))
@@ -557,7 +578,7 @@ def project_entry(args):
             pin=read(pinfile).decode('ascii')
             require(re.fullmatch('[a-f0-9]{64}',pin))
         else:
-            return result
+            return finish(result)
         snapshot=folder/(pin+'.json')
         path=args.review or snapshot
         blob=read(path)
@@ -565,11 +586,11 @@ def project_entry(args):
         review=decode(blob,65536)
         if not args.review and (gaps or review['reviews'][-1]['target']!=revision):
             result.update(status='REVIEW_OUTDATED')
-            return result
+            return finish(result)
         if not review_window(review):
             require(not args.review)
             result.update(status='REVIEW_OUTDATED')
-            return result
+            return finish(result)
         detail=resume(packet,path,pin,project=True)
         latest=detail['reviews'][-1]
         require(detail['reviews'][0]['target']['tree']==doc['tree'])
@@ -599,7 +620,73 @@ def project_entry(args):
         require(read(output,1048576)==html)
         result.update(status='HISTORICAL_ONLY',recordedDecision=latest['decision'],report=str(output),
                       acceptance='OPEN',next=detail['next'],reviewCount=len(detail['reviews']))
-        return result
+        return finish(result)
+
+
+def report_material(path, result):
+    """Check optional presentation sources, without importing them into the evidence ledger."""
+    if path is None:
+        return {}, [], None
+    kinds={'environment','observed','originalReview','independentReadback','notExecuted',
+           'businessBlockers','productBlockers','risks','contributions','timing'}
+    require(path.is_absolute() and path.resolve(strict=True)==path)
+    data=decode(read(path,65536),65536)
+    require(set(data)=={'v','mission','requestSha256','candidate','asOf','context','sources'} and data['v']==1)
+    require(all(data[k]==result[k] for k in ('mission','requestSha256','candidate')))
+    as_of=datetime.fromisoformat(data['asOf'].replace('Z','+00:00'))
+    require(as_of.tzinfo is not None and as_of<=datetime.now(timezone.utc))
+    context=data['context']
+    require(type(context) is dict and set(context)<=kinds)
+    for values in context.values():
+        require(type(values) is list and len(values)<=20 and all(type(v) is str and 1<=len(v)<=1000 for v in values))
+    require(type(data['sources']) is list and 1<=len(data['sources'])<=20)
+    links=[]
+    paths=set()
+    for ref in data['sources']:
+        require(set(ref)=={'label','path','sha256','kind'} and ref['kind'] in ('TEST_PLAN','EXECUTION_EVIDENCE','REFERENCE'))
+        require(type(ref['label']) is str and 1<=len(ref['label'])<=120 and re.fullmatch('[a-f0-9]{64}',ref['sha256']))
+        source=Path(ref['path'])
+        require(source.is_absolute() and source not in paths and source.suffix.lower() in
+                {'.md','.txt','.json','.csv','.pdf','.png','.jpg','.jpeg','.webp'})
+        paths.add(source)
+        try:
+            available=snapshot(source)['sha256']==ref['sha256']
+        except (OSError,ValueError,RuntimeError):
+            available=False
+        links.append(dict(label=ref['label'],kind=ref['kind'],sha256=ref['sha256'],
+                          available=available,href=source.as_uri() if available else None))
+    if not all(link['available'] for link in links):
+        context={'productBlockers':['One or more presentation originals are missing or changed. Unadmitted statements supported by that material are withheld.']}
+    return context,links,as_of.isoformat()
+
+
+def current_quality(folder, doc, result, material):
+    """Archive a content-addressed projection, not an admission or verdict update."""
+    from display import render_current_quality
+
+    context,links,as_of=report_material(material,result)
+    current=result['status']=='INDEPENDENT_COMPARISON' and result['verdict'] in ('PASS','FAIL')
+    legacy=result.get('report')
+    if legacy:
+        history=Path(legacy)
+        require(history.parent==folder and re.fullmatch(r'[a-f0-9]{64}\.html', history.name))
+    view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],
+              status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current else 'NOT_VERIFIED',
+              scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
+              reviewer=result.get('reviewer'),next=result.get('next'),cutoff=as_of,
+              checks=result.get('checks',[]) if current else [],coverage=result.get('coverage') if current else None,
+              previous=result.get('previous',[]),attempts=result.get('attempts',[]),
+              attachmentGaps=result['attachmentGaps'],assignment=result.get('assignment'),legacy=Path(legacy).as_uri() if legacy else None,
+              links=links,context=context)
+    view['snapshot']=digest(view)
+    html=render_current_quality(view).encode()
+    pin=sha256(html).hexdigest()
+    output=folder/('current-quality-v1-'+pin+'.html')
+    if output.exists():
+        require(read(output,1048576)==html)
+    else:
+        save(output,html)
+    return dict(version=1,path=str(output),sha256=pin,snapshot=view['snapshot'])
 
 def revision_at(root, path, ancestor=None, source=None, *, clean=False):
     """Select an explicit registered checkout of the very same repository."""
@@ -820,6 +907,126 @@ def snapshot(path):
     return dict(path=str(p),sha256=sha256(read(p,16*1024*1024)).hexdigest())
 
 
+def native_session(thread):
+    """Read only the metadata of the actual Codex actor named in this operation."""
+    require(re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',thread))
+    directory=Path.home()/'.codex'/'sessions'
+    require(directory.resolve()==directory)
+    path,=directory.glob('*/*/*/rollout-*'+thread+'*.jsonl')
+    require(path.resolve(strict=True)==path and path.stat().st_uid==os.getuid()
+            and not path.stat().st_mode&0o022)
+    with path.open('rb') as log:
+        head=log.readline(65537)
+    require(0<len(head)<=65536)
+    row=json.loads(head,object_pairs_hook=unique)
+    require(row['type']=='session_meta' and row['payload']['id']==thread)
+    return path,row['payload'],sha256(head).hexdigest()
+
+
+def native_review_call(actor, value, witness):
+    """Corroborate a current literal native command, not a claim in its input file."""
+    require(witness==snapshot(value)['sha256'])
+    path,_,header=native_session(actor)
+    with path.open('rb') as log:
+        size=log.seek(0,os.SEEK_END)
+        log.seek(max(0,size-524288))
+        if size>524288:
+            log.readline()
+        lines=log.read(524288).splitlines()
+    completed=set()
+    for line in reversed(lines):
+        if not (b'function_call' in line or b'custom_tool_call' in line):
+            continue
+        event=json.loads(line)
+        if event.get('type')!='response_item':
+            continue
+        item=event['payload']
+        kind=item.get('type')
+        if kind in ('function_call_output','custom_tool_call_output'):
+            completed.add(item.get('call_id'))
+            continue
+        if item.get('call_id') in completed or witness.encode() not in line:
+            continue
+        if kind=='function_call' and item.get('name')=='exec_command':
+            payload=json.loads(item['arguments'])
+        elif kind=='custom_tool_call' and item.get('name')=='exec':
+            match=re.fullmatch(r'\s*const r\s*=\s*await tools\.exec_command\((\{.*\})\);\s*text\(r\.output\);\s*',
+                               item.get('input',''),re.S)
+            if not match:
+                continue
+            payload=json.loads(match.group(1))
+        else:
+            continue
+        require(Path(payload['workdir']).resolve(strict=True)==Path.cwd().resolve())
+        argv=shlex.split(payload['cmd'])
+        require(len(argv)>len(sys.argv) and argv[-len(sys.argv):]==sys.argv)
+        prefix=argv[:-len(sys.argv)]
+        if prefix[:1]==['env']:
+            require(prefix[1:2]==['POOCHON_OFFLINE=1'])
+            prefix=prefix[2:]
+        require(prefix and Path(prefix[0]).is_absolute() and
+                Path(prefix[0]).resolve(strict=True)==Path(sys.executable).resolve(strict=True) and
+                all(re.fullmatch('-[IBEs]+',x) for x in prefix[1:]))
+        at=datetime.fromisoformat(event['timestamp'].replace('Z','+00:00'))
+        require(0<=(datetime.now(timezone.utc)-at).total_seconds()<=120)
+        return digest([header,item['call_id'],event['timestamp'],witness])
+    raise ValueError('REVIEWER_HOST_UNVERIFIED')
+
+
+def reviewer_history(original, state, doc, reply, request):
+    current=original
+    permitted={original}
+    records=state.get('reviewerContinuations',[])
+    for stored in records:
+        record={k:v for k,v in stored.items() if k!='pin'}
+        require(stored['pin']==digest(record) and stored['from']==current and stored['to'] not in permitted and
+                stored['owner']==doc['thread'] and stored['contract']==doc['contractDigest'] and stored['request']==request and
+                (stored['design'] is None or stored['design']==digest(reply)))
+        current=stored['to']
+        permitted.add(current)
+    return current,permitted,records
+
+
+def continue_reviewer(args, state_path, state, doc, result, revision, reply, history):
+    active,permitted,records=history
+    data=decode(read(args.continue_reviewer),65536)
+    require(set(data)=={'v','previous','reviewer','target','reason'} and data['v']==1 and
+            data['target']==revision and data['reason'] in ('UNAVAILABLE','HOST_RESTARTED','CAPACITY_LIMIT'))
+    replacement=data['reviewer']
+    require(replacement!=doc['thread'])
+    try:
+        call=native_review_call(doc['thread'],args.continue_reviewer,args.host_witness)
+    except (KeyError,TypeError,ValueError,OSError):
+        result.update(status='REVIEWER_CONTINUATION_BLOCKED',reviewer=active,
+                      next='Authorize continuation in a literal command from the original native owner session.')
+        return result
+    if records and replacement==active:
+        row=records[-1]
+        require(row['from']==data['previous'] and row['target']==revision and row['reason']==data['reason'])
+    else:
+        require(data['previous']==active and replacement not in permitted)
+        try:
+            _,meta,child=native_session(replacement)
+            origin=meta['source']['subagent']['thread_spawn']
+            require(origin['parent_thread_id']==doc['thread'] and origin['depth']>0)
+        except (KeyError,TypeError,ValueError,OSError):
+            result.update(status='REVIEWER_CONTINUATION_BLOCKED',reviewer=active,
+                          next='Use an actual native independent reviewer and an owner command visible in the local host. Preserve the original review.')
+            return result
+        row=dict(v=1,owner=doc['thread'],contract=doc['contractDigest'],request=result['requestSha256'],
+                 target=revision,design=digest(reply) if reply else None,reason=data['reason'],
+                 evidence=digest([state['runs'],state.get('coverageExtensions',[])]),
+                 hostCall=call,nativeChild=child,**{'from':active,'to':replacement})
+        row['pin']=digest(row)
+        state['reviewerContinuations']=[*records,row]
+        payload=wire(state)
+        require(len(payload)<=1048576)
+        save(state_path,payload)
+    result.update(status='REVIEWER_CONTINUED',reviewer=replacement,reviewerContinuation=row['pin'],
+                  next='Open the existing Mission. Retain completed reviews and freeze a fresh challenge for unfinished work.')
+    return result
+
+
 def failed_execution(recovery, anchor):
     """Authenticate the original attempt by its freeze and reviewed native receipt."""
     need={'kind','review','execution','stdout','stderr'}
@@ -872,6 +1079,13 @@ def attempt_history(history):
             require(previous is not None and previous.get('failure') and
                     row['retryOf']==anchor['retryOf']==digest(previous['anchor']) and
                     all(anchor[k]==previous['anchor'][k] for k in ('target','source','design','reviewer','request')))
+        if 'reviewerResumes' in row:
+            require(previous is not None and 'proof' not in previous and
+                    row['reviewerResumes']==anchor['reviewerResumes']==digest(previous['anchor']) and
+                    anchor['reviewer']!=previous['anchor']['reviewer'] and
+                    all(anchor[k]==previous['anchor'][k] for k in ('target','source','script','design','request')))
+            if attempts[-1]['state']=='AWAITING_EVIDENCE':
+                attempts[-1]['state']='REVIEWER_SUPERSEDED'
         entry=dict(challenge=challenge,commit=anchor['target']['commit'],state=row.get('decision','AWAITING_EVIDENCE'))
         if 'failure' in row:
             failure=row['failure']
@@ -883,6 +1097,8 @@ def attempt_history(history):
             entry.update(state='EXECUTION_FAILED',failure=failure)
         if 'retryOf' in row:
             entry['retryOf']=row['retryOf']
+        if 'reviewerResumes' in row:
+            entry['reviewerResumes']=row['reviewerResumes']
         attempts.append(entry)
         previous=row
     return attempts,blocked
@@ -903,7 +1119,7 @@ def compare_project(plan, anchor, measured):
     return rows
 
 
-def native_evidence(run,anchor,raw,observed,now):
+def native_evidence(run,anchor,raw,observed,now,*,coverage=False):
     """Reopen the two originals. The reviewer still has to establish execution and meaning."""
     require(set(run)=={'command','startedAt','finishedAt','count','exitCode','replay','extracts'})
     require(type(run['exitCode']) is int and run['exitCode']==0 and type(run['count']) is int and run['count']>0)
@@ -930,6 +1146,13 @@ def native_evidence(run,anchor,raw,observed,now):
         require(len(records)==2 and not any(line.startswith(markers[1-i]) for line in lines))
         for kind in ('control','variant'):
             record,=[r for r in records if r['branch']==kind]
+            if coverage:
+                require(set(record)=={'v','challenge','branch','values'} and record['v']==1 and
+                        record['challenge']==digest(anchor) and
+                        set(record['values'])==set(measured['observations'][kind]) and
+                        all(type(v) is bool for v in record['values'].values()))
+                if record['values']!=measured['observations'][kind]:
+                    raise ValueError("COVERAGE_READBACK_CONFLICT")
             require(wire(record)==wire(dict(v=1,challenge=digest(anchor),branch=kind,
                                             values=measured['observations'][kind])))
         original=b'\n'.join(line for line in lines if not line.startswith(markers))
@@ -941,23 +1164,223 @@ def native_evidence(run,anchor,raw,observed,now):
     return replay
 
 
+def coverage_gaps(text):
+    return [part.strip() for part in re.split(r'(?<=[。！？!?；;])\s*|(?<=\.)\s+|\n+',text) if part.strip()]
+
+
+def freeze_coverage(path, revision, base, reviewer, current):
+    review=decode(read(path),65536)
+    require(set(review)=={'v','target','plan','oracle','obligation','script','source'} and
+            review['v']==1 and review['target']==revision)
+    plan=review['plan']
+    require(set(plan)=={'risk','investigation','control','variant','oracleDesign','next'} and
+            all(isinstance(v,str) and 5<=len(v.strip())<=800 for v in plan.values()) and
+            plan['control'].strip().casefold()!=plan['variant'].strip().casefold())
+    oracle=review['oracle']
+    require(set(oracle)=={'control','variant'})
+    a,b=oracle['control'],oracle['variant']
+    require(set(a)==set(b) and 1<=len(a)<=12 and all(re.fullmatch('[a-z][a-z0-9_]{1,63}',k) and
+            type(a[k]) is type(b[k]) is bool for k in a))
+    obligation=review['obligation']
+    require(set(obligation)=={'id','label','gap'} and
+            re.fullmatch('[a-z][a-z0-9_]{1,63}',obligation['id']) and
+            isinstance(obligation['label'],str) and 6<=len(obligation['label'].strip())<=180)
+    gap=obligation['gap']
+    require(gap is None or coverage_gaps(base['proof']['gaps']).count(gap)==1)
+    source=review['source']
+    require(set(source)=={'file','sha256','answer'} and isinstance(source['answer'],str) and
+            12<=len(source['answer'])<=2000 and not Path(source['file']).is_absolute())
+    require(current(source=source,clean=True)==revision)
+    script=snapshot(review['script'])
+    design=dict(plan=plan,oracle=oracle,obligation=obligation)
+    anchor=dict(v=1,request=base['anchor']['request'],base=base['pin'],target=revision,reviewer=reviewer,
+                design=digest(design),source=source,script=script)
+    identity=digest([anchor,design])
+    anchor.update(nonce=os.urandom(16).hex(),frozenAt=datetime.now(timezone.utc).isoformat())
+    return dict(id=identity,anchor=anchor,design=design)
+
+
+def coverage_runs(paths, anchor, raw, replay, execution, now):
+    """Pin the two native receipts as well as their separate raw observations."""
+    require(set(paths)=={'primary','readback'})
+    parse=lambda ts:datetime.fromisoformat(ts.replace('Z','+00:00'))
+    end=parse(anchor['frozenAt'])
+    files={}
+    for kind,output in (('primary',raw),('readback',replay)):
+        ref=snapshot(paths[kind])
+        content=read(Path(ref['path']))
+        require(sha256(content).hexdigest()==ref['sha256'])
+        run=decode(content,65536)
+        require({'v','challenge','candidate','tree','scriptSha256','command','startedAt',
+                 'finishedAt','exitCode','outputSha256'}<=set(run) and run['v']==1 and
+                type(run['exitCode']) is int and run['exitCode']==0)
+        require(run['challenge']==digest(anchor) and run['candidate']==anchor['target']['commit'] and
+                run['tree']==anchor['target']['tree'] and run['scriptSha256']==anchor['script']['sha256'] and
+                run['outputSha256']==output['sha256'])
+        command=run['command']
+        require(isinstance(command,str) and 4<=len(command.strip())<=1200 and
+                anchor['script']['path'] in command and run['challenge'] in command and
+                not re.search(r"(?i)bearer |sk-(?:proj-)?[A-Za-z_0-9-]{18,}|password=|api[_-]?key=",command))
+        require(end<=parse(run['startedAt'])<parse(run['finishedAt'])<=parse(now))
+        end=parse(run['finishedAt'])
+        if kind=='primary':
+            require(all(run[k]==execution[k] for k in ('command','startedAt','finishedAt','exitCode')))
+        files[kind]=ref
+    return files
+
+
+def coverage_comparison(entry, proof):
+    anchor=entry['anchor']
+    raw,observed=proof['raw'],proof['observations']
+    require(all(snapshot(item['path'])==item for item in (raw,observed,anchor['script'])))
+    run=proof['execution']
+    replay=native_evidence(run,anchor,raw,observed,proof['checkedAt'],coverage=True)
+    require(replay==proof['replay'])
+    receipts=coverage_runs({k:v['path'] for k,v in proof['runs'].items()},anchor,raw,replay,run,proof['checkedAt'])
+    require(receipts==proof['runs'])
+    sources=[raw,observed,replay,*receipts.values()]
+    require(len({v['path'] for v in [*sources,anchor['script']]})==6 and
+            len({v['sha256'] for v in [*sources,anchor['script']]})==6)
+    oracle=entry['design']['oracle']
+    checks=[dict(field=k,control=oracle['control'][k],variant=oracle['variant'][k])
+            for k in sorted(oracle['control'])]
+    rows=compare_project({'checks':checks},anchor,decode(read(Path(observed['path'])),65536))
+    decision='PASS' if all(row['status']=='PASS' for row in rows) else 'FAIL'
+    return rows,decision,sources
+
+
+def summarize_coverage(base, base_output, comparisons, as_of):
+    groups={}
+    extensions=[]
+    for row in comparisons:
+        fresh=0<=(as_of-datetime.fromisoformat(row['checkedAt'])).total_seconds()<=86400
+        extensions.append(dict(row,fresh=fresh))
+        obligation=row['obligation']
+        _,decisions=groups.setdefault(obligation['id'],(obligation,set()))
+        # An expired success cannot close a current gap. Preserve an observed failure on the exact candidate.
+        if fresh or row['decision']=='FAIL':
+            decisions.add(row['decision'])
+    obligations=[dict(obligation,status='CONFLICT' if len(values)>1 else next(iter(values),'STALE'))
+                 for obligation,values in groups.values()]
+    matched={o['gap'] for o in obligations if o['status']=='PASS' and o['gap'] is not None}
+    gaps=base['proof']['gaps']
+    unresolved=' '.join(g for g in coverage_gaps(gaps) if g not in matched) if matched else gaps
+    failed=base['decision']=='FAIL' or any(o['status'] in ('FAIL','CONFLICT') for o in obligations)
+    age=(as_of-datetime.fromisoformat(base['proof']['checkedAt'])).total_seconds()
+    return dict(missionVerdict='FAIL' if failed else 'PARTIAL',baseVerdict=base['decision'],
+                baseReport=str(base_output),baseFresh=0<=age<=86400,unresolved=unresolved,
+                obligations=obligations,extensions=extensions)
+
+
+def coverage_state(entries, base, history, revision, current, result, args, base_output, failed_inputs, reviewers):
+    """Extend the current base proof. The original row and report are never rewritten here."""
+    used=set(failed_inputs)
+    for row in history:
+        for role in ('raw','replay','observations'):
+            item=row.get('proof',{}).get(role)
+            if item:
+                used.update((item['path'],item['sha256']))
+    for row in entries:
+        proof=row.get('proof')
+        if proof and row['anchor']['base']!=base['pin']:
+            originals=[proof[k] for k in ('raw','observations','replay')]
+            for item in [*originals,*proof['runs'].values()]:
+                used.update((item['path'],item['sha256']))
+    selected=[row for row in entries if row['anchor']['base']==base['pin']]
+    hold=None
+    requested=args.extension
+    if args.extend:
+        hold=freeze_coverage(args.extend,revision,base,result['reviewer'],current)
+        for entry in selected:
+            if ('proof' not in entry and entry['anchor']['reviewer']!=result['reviewer'] and
+                    entry['design']['obligation']['id']==hold['design']['obligation']['id']):
+                require(entry['design']==hold['design'])
+        requested=hold['id']
+        if any(row['id']==requested for row in selected):
+            hold=None
+    if args.extension:
+        require(any(row['id']==args.extension for row in selected))
+    if hold:
+        selected.append(hold)
+    projection=[]
+    groups={}
+    changed=hold is not None
+    for entry in selected:
+        anchor,design=entry['anchor'],entry['design']
+        require(anchor['target']==revision and anchor['request']==result['requestSha256'] and
+                anchor['reviewer'] in reviewers and anchor['design']==digest(design))
+        identity={k:v for k,v in anchor.items() if k not in ('nonce','frozenAt')}
+        require(entry['id']==digest([identity,design]))
+        obligation=design['obligation']
+        key=obligation['id']
+        require(groups.setdefault(key,obligation)==obligation and not any(other!=key and g['gap']==obligation['gap']
+                    for other,g in groups.items() if obligation['gap'] is not None))
+        active=(requested==entry['id'])
+        if active:
+            result['coverageExtension']=dict(id=entry['id'],challenge=digest(anchor),target=revision)
+        proof=entry.get('proof')
+        if args.extension==entry['id']:
+            require(anchor['reviewer']==result['reviewer'])
+            receipt=decode(read(args.verify),65536)
+            require(set(receipt)=={'v','observations','raw','review','gaps','execution','runs'} and receipt['v']==1)
+            if proof:
+                require(proof['receipt']==digest(receipt))
+            else:
+                require(current(source=anchor['source'],clean=True)==revision)
+                run=receipt['execution']
+                require(all(isinstance(receipt[k],str) and 10<=len(receipt[k])<=1500 for k in ('review','gaps')))
+                proof=dict(raw=snapshot(receipt['raw']),observations=snapshot(receipt['observations']),
+                    replay=snapshot(run['replay']),execution=run,runs={k:snapshot(v) for k,v in receipt['runs'].items()},
+                    checkedAt=datetime.now(timezone.utc).isoformat(),review=receipt['review'],
+                    gaps=receipt['gaps'],receipt=digest(receipt))
+                entry['proof']=proof
+                changed=True
+        if not proof:
+            if active:
+                result['coverageExtension']['status']='AWAITING_EVIDENCE'
+                result['challenge']=digest(anchor)
+            continue
+        require(current(source=anchor['source'],clean=True)==revision)
+        rows,decision,sources=coverage_comparison(entry,proof)
+        evidence={v[k] for v in sources for k in ('path','sha256')}
+        require(not used.intersection(evidence))
+        used.update(evidence)
+        pin=digest([anchor,proof,decision])
+        if 'pin' not in entry:
+            require(args.extension==entry['id'])
+            entry.update(pin=pin,decision=decision)
+        require(entry['pin']==pin and entry['decision']==decision)
+        if active:
+            result['coverageExtension'].update(status='ADMITTED',decision=decision)
+        projection.append(dict(id=entry['id'],pin=pin,target=revision,decision=decision,obligation=obligation,
+            checks=rows,checkedAt=proof['checkedAt'],reviewer=anchor['reviewer'],raw=proof['raw']['sha256'],
+            readback=proof['replay']['sha256'],review=proof['review'],restrictions=proof['gaps'],plan=design['plan']))
+    if hold:
+        entries.append(hold)
+    if not projection:
+        return None,changed
+    projection.sort(key=lambda row:(datetime.fromisoformat(row['checkedAt']),row['id']))
+    return projection,changed
+
+
 def project_checks(folder, doc, revision, result, args, actor, current):
     from display import render_project
     require(not args.review)
+    extending=bool(args.extend or args.extension)
+    base_verify=bool(args.verify and not args.extension)
     local=(folder/'local-assignment').exists()
     if local:
         require(not args.design and not args.recover and not (folder/'dispatch.json').exists())
         assignment=decode(read(folder/'local-assignment'),4096)
         owner=assignment['reviewer']
-        require(assignment['request']==result['requestSha256'] and owner!=doc['thread']
-                and (not args.assign or args.assign==owner) and (not args.request or actor==owner))
+        require(assignment['request']==result['requestSha256'] and owner!=doc['thread'])
         result.update(status='AWAITING_LOCAL_DESIGN',reviewer=owner,acceptance='OPEN',
                       next='Ask the assigned reviewer to freeze a local comparison before testing.')
         selected=folder/'local-design.json'
         if not selected.exists() and not args.freeze:
-            require(not args.verify and not args.retry_execution)
-            return result
-        if not selected.exists():
+            require(not args.verify and not args.retry_execution and not extending)
+            reply,plan=None,None
+        elif not selected.exists():
             require(not result['attachmentGaps'] and assignment['target']==revision)
             data=decode(read(args.freeze),65536)
             plan=data['plan']
@@ -973,7 +1396,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             reply=decode(read(selected),65536)
             require(reply['assignment']==digest(assignment))
             plan=reply['proposal']
-        result.update(designDigest=digest(plan),assignment=plan)
+        if plan:
+            result.update(designDigest=digest(plan),assignment=plan)
         payload=assignment,reply,plan
     else:
         payload=get_plan(folder,doc,revision,result,args,current)
@@ -987,38 +1411,66 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     require(current(event['target']['commit'])==revision)
     reviewer=folder/'reviewer'
     if local and not reviewer.exists():
+        if args.current_report:
+            return result
         save(reviewer,owner.encode('ascii'))
-    if args.assign:
+    if args.assign and not reviewer.exists():
         require(re.fullmatch('[a-zA-Z0-9_-]{6,128}',args.assign) and args.assign!=doc['thread'])
-        if not reviewer.exists():
-            save(reviewer,args.assign.encode('ascii'))
-        require(read(reviewer).decode()==args.assign)
+        save(reviewer,args.assign.encode('ascii'))
     if not reviewer.exists():
-        require(not args.request)
+        require(not args.request and not args.continue_reviewer)
         return result
-    result['reviewer']=read(reviewer).decode('ascii')
-    require(result['reviewer']!=doc['thread'] and (not args.request or result['reviewer']==actor))
+    original_reviewer=read(reviewer).decode('ascii')
+    require(original_reviewer!=doc['thread'] and (not local or original_reviewer==owner))
     state=folder/'runs.json'
-    history=decode(read(state,1048576),1048576)['runs'] if state.exists() else []
-    if any('failure' in item or 'retryOf' in item for item in history):
+    state_doc=decode(read(state,1048576),1048576) if state.exists() else dict(v=1,runs=[])
+    history=state_doc['runs']
+    extensions=state_doc.get('coverageExtensions',[])
+    roles=reviewer_history(original_reviewer,state_doc,doc,reply,result['requestSha256'])
+    active,reviewers,continuations=roles
+    result['reviewer']=active
+    require(not args.assign or args.assign==active)
+    require(not args.request or active==actor)
+    tracked_attempts=any('failure' in item or 'retryOf' in item or 'reviewerResumes' in item for item in history)
+    if tracked_attempts:
         # Check the predecessor before allowing a write; evidence loss must not advance the Mission.
         attempt_history(history)
+    if args.continue_reviewer:
+        require(actor==doc['thread'] and current(clean=True)==revision)
+        return continue_reviewer(args,state,state_doc,doc,result,revision,reply,roles)
+    if continuations:
+        result['reviewerHistory']=continuations
+        if args.request:
+            try:
+                native_review_call(actor,args.freeze or args.retry_execution or args.verify or args.extend,args.host_witness)
+            except (KeyError,TypeError,ValueError,OSError):
+                result.update(status='REVIEWER_CONTINUATION_BLOCKED',
+                              next='Use the current independent native reviewer to bind the exact operation.')
+                return result
+    if plan is None:
+        return result
     last=history[-1] if history else None
     same=bool(last and last['target']==revision)
+    if extending and not (same and last.get('proof',{}).get('readbackBound') is True and
+                          'missionVerdict' in last):
+        raise ValueError('COVERAGE_EXTENSION_BLOCKED')
     if last and not same:
         require(current(last['target']['commit'])==revision)
         result.update(status='RETEST_REQUIRED',next='Check the changed revision against the original design.')
     if args.freeze or args.retry_execution:
         if args.freeze and same and 'proof' in last:
+            require(not any(x['anchor']['base']==last['pin'] for x in extensions))
             previous=datetime.fromisoformat(last['proof']['checkedAt'])
             same=last['proof'].get('readbackBound') is True and (datetime.now(timezone.utc)-previous).total_seconds()<=86400
         require(args.request)
         recovery=None
+        inherited=bool(args.freeze and same and 'proof' not in last and last['anchor']['reviewer']!=active)
         if args.retry_execution:
             require(same and last and 'proof' not in last and 'failure' not in last and
+                    last['anchor']['reviewer']==active and
                     current(source=last['anchor']['source'],clean=True)==revision)
         else:
-            require(not same)
+            require(not same or inherited)
         review=decode(read(args.retry_execution or args.freeze),65536)
         if args.retry_execution:
             recovery=review.pop('recovery')
@@ -1034,10 +1486,16 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                 and 12<=len(source['answer'])<=2000 and not Path(source['file']).is_absolute())
         require(current(source=source)==revision)
         expected={branch:{x['field']:x[branch] for x in plan['checks']} for branch in ('control','variant')}
-        require(wire(review['oracle'])==wire(expected))
+        if wire(review['oracle'])!=wire(expected):
+            raise ValueError('FROZEN_DESIGN_SCOPE_MISMATCH')
         anchor=dict(v=1,request=result['requestSha256'],design=digest(reply),target=revision,
                     reviewer=actor,source=source,script=snapshot(review['script']),
                     nonce=os.urandom(16).hex(),frozenAt=datetime.now(timezone.utc).isoformat())
+        if inherited:
+            prior=last['anchor']
+            require(all(anchor[k]==prior[k] for k in ('target','source','script','design','request')) and
+                    current(source=source,clean=True)==revision)
+            anchor['reviewerResumes']=digest(prior)
         if recovery is not None:
             original=last['anchor']
             require(source==original['source'] and original['design']==digest(reply))
@@ -1052,26 +1510,29 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         last=dict(target=revision,anchor=anchor)
         if recovery is not None:
             last['retryOf']=anchor['retryOf']
+        if inherited:
+            last['reviewerResumes']=anchor['reviewerResumes']
+            tracked_attempts=True
         history.append(last)
-        save(state,wire(dict(v=1,runs=history)))
+        save(state,wire(state_doc))
         same=True
     result['previous']=[dict(commit=r['target']['commit'],decision=r.get('decision','NOT_VERIFIED'))
                         for r in history if r is not last or not same]
     failed_inputs=set()
-    if any('failure' in item or 'retryOf' in item for item in history):
+    if tracked_attempts or args.retry_execution:
         result['attempts'],failed_inputs=attempt_history(history)
     if not same:
         require(not args.verify)
         return result
     anchor=last['anchor']
     require(anchor['request']==result['requestSha256'] and anchor['design']==digest(reply)
-            and anchor['reviewer']==result['reviewer'] and anchor['target']==revision)
-    require(current(source=anchor['source'],clean=bool(last.get('retryOf')))==revision)
+            and anchor['reviewer'] in reviewers and anchor['target']==revision)
+    require(current(source=anchor['source'],clean=bool(last.get('retryOf') or last.get('reviewerResumes')))==revision)
     require(snapshot(anchor['script']['path'])==anchor['script'])
     result.update(challenge=digest(anchor),script=anchor['script'],status='AWAITING_EVIDENCE',
                   next='Run the pinned test and send the raw output to the independent reviewer. If execution is blocked, keep the native receipt and logs for a reviewed retry on this Mission.')
-    if args.verify:
-        require('proof' not in last and args.request)
+    if base_verify:
+        require('proof' not in last and args.request and anchor['reviewer']==active)
         receipt=decode(read(args.verify),65536)
         require(set(receipt)=={'v','observations','raw','review','gaps','execution'})
         require(all(isinstance(receipt[k],str) and 10<=len(receipt[k])<=1500 for k in ('review','gaps')))
@@ -1091,6 +1552,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     for file in (proof['raw'],proof['observations']):
         require(snapshot(file['path'])==file)
     if 'execution' not in proof or proof.get('readbackBound') is not True:
+        require(not extending)
         result.update(status='HISTORICAL_ONLY',next='Keep the prior report as history. Freeze again for a bound independent readback.')
         return result
     run=proof['execution']
@@ -1103,7 +1565,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     rows=compare_project(plan,anchor,measured)
     decision='PASS' if all(row['status']=='PASS' for row in rows) else 'FAIL'
     mission_verdict='FAIL' if decision=='FAIL' else 'PARTIAL'
-    if args.verify:
+    if base_verify:
         last.update(proof=proof,decision=decision,missionVerdict=mission_verdict,
                     pin=digest([anchor,proof,decision]))
     require(last['decision']==decision and last['pin']==digest([anchor,proof,decision]))
@@ -1111,7 +1573,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     if not legacy:
         require(last['missionVerdict']==mission_verdict)
     age=(datetime.now(timezone.utc)-datetime.fromisoformat(proof['checkedAt'])).total_seconds()
-    if not 0<=age<=86400:
+    if not 0<=age<=86400 and not (extending or extensions):
         result.update(status='REVIEW_OUTDATED',next='Review the evidence again. No current verdict.')
         return result
     prior=any(row['decision']=='FAIL' for row in result['previous'])
@@ -1153,10 +1615,10 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         report_fields['missionVerdict']=mission_verdict
     report=render_project(report_fields).encode()
     output=folder/(last['pin']+'.html')
-    require(current(source=anchor['source'],clean=bool(last.get('retryOf')))==revision)
-    if args.verify:
+    require(current(source=anchor['source'],clean=bool(last.get('retryOf') or last.get('reviewerResumes')))==revision)
+    if base_verify:
         save(output,report)
-        save(state,wire(dict(v=1,runs=history)))
+        save(state,wire(state_doc))
         if 'attempts' in result:
             result['attempts'],_=attempt_history(history)
     require(read(output,1048576)==report)
@@ -1169,8 +1631,44 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     result.update(status='INDEPENDENT_COMPARISON',verdict=decision,missionVerdict=mission_verdict,
                   report=str(output),checks=rows,scope='REVIEWED_OBSERVATIONS_ONLY',
                   next='Keep scope limits; do not publish on this comparison.' if ok else plan['next'])
+    if extending or extensions:
+        comparisons,changed=coverage_state(extensions,last,history,revision,current,result,args,output,failed_inputs,reviewers)
+        if comparisons:
+            as_of=datetime.fromisoformat(comparisons[-1]['checkedAt'])
+            coverage=summarize_coverage(last,output,comparisons,as_of)
+            report_path=coverage_report(folder,result,report_fields,output,coverage,write=changed)
+            current_coverage=summarize_coverage(last,output,comparisons,datetime.now(timezone.utc))
+            result.update(coverage=current_coverage,report=str(report_path),missionVerdict=current_coverage['missionVerdict'])
+            if coverage!=current_coverage:
+                result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED',reportHistorical=True,
+                              next='Some comparisons have expired. The report is an archived version; renew the affected coverage.')
+            elif not coverage['baseFresh']:
+                result.update(verdict='NOT_VERIFIED',next='The base comparison is historical. Use only the current independently reviewed coverage.')
+        elif not 0<=age<=86400:
+            result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED')
+        if changed:
+            state_doc['coverageExtensions']=extensions
+            payload=wire(state_doc)
+            require(len(payload)<=1048576)
+            save(state,payload)
     return result
 
 
 def packet_goal(event):
     return event['packet']['brief']['expected']
+
+
+def coverage_report(folder, result, report_fields, base_output, coverage, *, write=False):
+    """Keep the original report and read or archive a separate immutable coverage view."""
+    from display import render_project_coverage
+
+    require(base_output.parent==folder and re.fullmatch(r'[a-f0-9]{64}\.html',base_output.name)
+            and coverage['baseReport']==str(base_output) and coverage['extensions'])
+    base_sha256=sha256(read(base_output,1048576)).hexdigest()
+    rendered=render_project_coverage(report_fields,coverage,mission=result['mission'],target=result['candidate'],
+                                     base_name=base_output.name,base_sha256=base_sha256).encode()
+    output=folder/(sha256(rendered).hexdigest()+'.html')
+    if write and not output.exists():
+        save(output,rendered)
+    require(read(output,1048576)==rendered)
+    return output
