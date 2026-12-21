@@ -302,12 +302,15 @@ def doctor_project():
 
     version = None
     root = False
+    candidate = False
     try:
         version = git("--version")
         root = Path(git("rev-parse", "--show-toplevel")).resolve() == Path.cwd().resolve()
+        if root:
+            candidate = bool(re.fullmatch("[0-9a-f]{40}",git("rev-parse", "--verify", "HEAD^{commit}")))
     except (OSError, subprocess.SubprocessError, UnicodeError):
         pass
-    return dict(version=version, projectRoot=root)
+    return dict(version=version, projectRoot=root, committedCandidate=candidate)
 
 
 def doctor_remote():
@@ -335,9 +338,15 @@ def doctor(online):
     installation = doctor_installation()
     git = doctor_project()
     python_ok = sys.version_info >= (3, 10)
-    local_ok = python_ok and git["projectRoot"] and installation["status"] in {
+    installed_ok = python_ok and installation["status"] in {
         "MATCHED_INSTALL_RECEIPT", "UNMANAGED",
     }
+    local_ok = installed_ok and git["projectRoot"] and git["committedCandidate"]
+    next_action = "CHECK_PROJECT_AND_INSTALLATION"
+    if local_ok:
+        next_action = "USE_IN_CODING_HOST"
+    elif installed_ok and git["projectRoot"]:
+        next_action = "OPEN_PROJECT_WITH_COMMITTED_HEAD"
     remote = dict(status="UNCHECKED")
     if online:
         if os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
@@ -353,7 +362,7 @@ def doctor(online):
         isolation="NOT_CHECKED", reviewer="NOT_CHECKED", tests="NOT_RUN",
         replayAvailable=None, protocol=remote.get("protocol"), remoteScope=remote["status"],
         service=remote,
-        nextAction="USE_IN_CODING_HOST" if local_ok else "CHECK_PROJECT_AND_INSTALLATION",
+        nextAction=next_action,
     ), 0 if local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "REACHABLE"} else 2
 
 

@@ -52,7 +52,15 @@ class DoctorTest(unittest.TestCase):
                 self.assertEqual(invocation.returncode, expected, invocation.stderr + invocation.stdout)
                 return json.loads(invocation.stdout)
 
+            empty = run(2)
+            self.assertTrue(empty["git"]["projectRoot"])
+            self.assertFalse(empty["git"]["committedCandidate"])
+            self.assertEqual(empty["nextAction"], "OPEN_PROJECT_WITH_COMMITTED_HEAD")
+            subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Fixture"],
+                           cwd=project, env=env, check=True)
             report = run(0)
+            self.assertTrue(report["git"]["committedCandidate"])
             self.assertEqual(report["installation"]["status"], "MATCHED_INSTALL_RECEIPT")
             self.assertEqual(report["installation"]["runningVersion"], room.BUILD)
             self.assertEqual(report["installation"]["files"], files)
