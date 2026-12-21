@@ -134,7 +134,7 @@ class InvocationReceiptTest(unittest.TestCase):
             def invoke(folder, design=False, recover=False):
                 result = dict(requestSha256="d" * 64, attachmentGaps=[], verdict="NOT_VERIFIED")
                 session.get_plan(folder, {**request, "candidate": revision}, revision, result,
-                                 SimpleNamespace(design=design, brief=brief_file, recover=recover),
+                                 SimpleNamespace(design=design, brief=brief_file, recover=recover, design_strategy=False),
                                  lambda *_args: revision)
                 return result
 

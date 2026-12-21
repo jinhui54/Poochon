@@ -143,7 +143,7 @@ class ObligationTest(unittest.TestCase):
         report = render_current_quality(dict(status='DESIGN_RECEIVED', verdict='PARTIAL',
                                              scopedVerdict='NOT_VERIFIED', reviewer=self.reviewer,
                                              businessObligations=view))
-        self.assertIn('由已分配的独立评审按原设计冻结尚未完成的检查', report)
+        self.assertIn('确认剩余必验范围及实际依赖', report)
         self.assertIn('完整验收范围待确认', report)
         self.assertIn('尚未登记计划</p><ul class="lines"><li>parcel', report)
         self.assertIn('独立证据已正式接纳', report)
