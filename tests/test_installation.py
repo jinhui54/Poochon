@@ -42,7 +42,7 @@ class InstallationTest(unittest.TestCase):
     def place_previous(self, target):
         target.mkdir(parents=True)
         with zipfile.ZipFile(PREVIOUS) as archive:
-            for filename in INSTALLER.FILES:
+            for filename in INSTALLER.PREVIEW_32:
                 (target / filename).write_bytes(archive.read(f"poochon/{filename}"))
 
     def test_fresh_install_repeat_and_exact_remove(self):
