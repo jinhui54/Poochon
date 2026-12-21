@@ -451,7 +451,7 @@ def project_entry(args):
     require(not args.local_review or args.assign)
     require(not args.report_material or args.current_report)
     if args.current_report:
-        require(args.mission and not args.share_usage and not args.request)
+        require(args.mission and not args.request)
         args.reopen=True
     if args.brief:
         args.design=True

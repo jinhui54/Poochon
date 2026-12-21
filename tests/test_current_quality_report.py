@@ -77,3 +77,20 @@ class CurrentQualityReportTest(unittest.TestCase):
         file.write_text(json.dumps(data))
         self.current("--report-material", str(file), code=2)
         self.assertFalse((self.folder / "runs.json").exists())
+
+    def test_report_does_not_share_activity_on_success_or_failure(self):
+        probe = (
+            "import sys; "
+            f"sys.path.insert(0, {str(ROOM.parent)!r}); "
+            "import room; "
+            "room.activity_key = lambda: (print('USAGE_ATTEMPTED', file=sys.stderr), False)[1]; "
+            "raise SystemExit(room.main())"
+        )
+        env = {key: value for key, value in self.env.items() if key not in ("POOCHON_OFFLINE", "DO_NOT_TRACK")}
+        for mission, code in ((self.opened["mission"], 0), ("mission-" + "0" * 24, 2)):
+            with self.subTest(mission=mission):
+                completed = subprocess.run([sys.executable, "-B", "-c", probe, "project", "--current-report",
+                                            "--mission", mission, "--share-usage"], cwd=self.repo,
+                                           env=env, text=True, capture_output=True, timeout=15)
+                self.assertEqual(completed.returncode, code, completed.stderr)
+                self.assertNotIn("USAGE_ATTEMPTED", completed.stderr)
