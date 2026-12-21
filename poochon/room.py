@@ -302,6 +302,8 @@ def main():
     op.add_argument('--retry-execution',type=Path,help='Assigned reviewer records a failed attempt and binds a corrected execution')
     op.add_argument('--extend',type=Path,help='Assigned reviewer freezes additional coverage on a completed comparison')
     op.add_argument('--verify',type=Path,help='Reviewer observation and independent raw evidence readback')
+    op.add_argument('--freeze-obligation',type=Path,help='Freeze one independently reviewed obligation')
+    op.add_argument('--verify-obligation',type=Path,help='Review evidence bound to one frozen obligation')
     project.add_argument('--extension',help='Verify the identified coverage extension without replacing the original result')
     project.add_argument('--local-review',action='store_true',help='Assign a local independent reviewer without a service request')
     project.add_argument('--brief',type=Path,help='Start on the enrolled design path with the original request')

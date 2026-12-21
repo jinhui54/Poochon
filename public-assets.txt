@@ -10,6 +10,7 @@ poochon/README.md
 poochon/SKILL.md
 poochon/check.py
 poochon/display.py
+poochon/obligations.py
 poochon/room.py
 poochon/session.py
 public-assets.txt
@@ -38,6 +39,7 @@ site/social-card.png
 site/style.css
 site/work.html
 tests/test_coverage_extension.py
+tests/test_business_obligations.py
 tests/test_current_quality_report.py
 tests/test_recoverable_acceptance.py
 tests/test_reviewer_continuation.py

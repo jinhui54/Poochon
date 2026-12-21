@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-FILES = ("SKILL.md", "room.py", "session.py", "display.py", "check.py")
+FILES = ("SKILL.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 
 def no_links(path: Path) -> None:
     for part in (path, *path.parents):
@@ -95,7 +95,7 @@ def install(project: Path, *, user: bool = False, remove: bool = False) -> str:
             raise ValueError("Installation path appeared during staging")
         os.rename(stage, target)
         stage = None
-        return f"Installed five public Skill files at {target}. Skill discovery still needs host confirmation."
+        return f"Installed {len(files)} public Skill files at {target}. Skill discovery still needs host confirmation."
     except Exception:
         if stage is not None:
             shutil.rmtree(stage)
