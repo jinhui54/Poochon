@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Professional QA for AI coding projects. Extend test coverage, independently verify user workflows, and get evidence-based QA reports.">
+<meta name="description" content="Professional QA for your AI coding projects. Add missing test cases, find bugs missed by existing tests, and get evidence-based reports with real test results.">
 <title>Professional QA for your AI coding projects. | Poochon</title>
 <link rel="stylesheet" href="./style.css"><script src="./metrics.js" defer></script><script src="./demo.js" defer></script><script src="./start.js" defer></script>
 
@@ -10,7 +10,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poochon">
 <meta property="og:title" content="Professional QA for your AI coding projects. | Poochon">
-<meta property="og:description" content="Professional QA for AI coding projects. Extend test coverage, independently verify user workflows, and get evidence-based QA reports.">
+<meta property="og:description" content="Professional QA for your AI coding projects. Add missing test cases, find bugs missed by existing tests, and get evidence-based reports with real test results.">
 <meta property="og:url" content="https://poochon.lynxworks.ai/">
 <meta property="og:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
 <meta property="og:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Professional QA for your AI coding projects. | Poochon">
-<meta name="twitter:description" content="Professional QA for AI coding projects. Extend test coverage, independently verify user workflows, and get evidence-based QA reports.">
+<meta name="twitter:description" content="Professional QA for your AI coding projects. Add missing test cases, find bugs missed by existing tests, and get evidence-based reports with real test results.">
 <meta name="twitter:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta name="twitter:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
 </head>
@@ -31,21 +31,22 @@
     <h1>Professional QA for your <em>AI coding projects.</em></h1>
     <p class="hero-sub">Your coding agent builds. Poochon independently verifies.</p>
     <ul class="hero-values">
-      <li>Extend test coverage beyond existing checks.</li>
-      <li>Independently verify real user workflows.</li>
-      <li>Get evidence-based QA reports with actionable findings.</li>
+      <li>Add missing test cases.</li>
+      <li>Find bugs missed by existing tests.</li>
+      <li>Get professional QA reports with real test results.</li>
     </ul>
     <div class="hero-actions">
       <a class="button button-primary" href="./preview-3.2/poochon-kit.zip" download data-install-click data-download-kit>Download for Codex <span aria-hidden="true">↓</span></a>
       <a class="button button-light" href="#install-prompt" data-copy-target="install-prompt" data-copy-status="hero-copy-status">Copy install prompt</a>
     </div>
     <p class="copy-status" id="hero-copy-status" role="status"></p>
+    <a class="hero-report-link" href="./task-qa.html">See a real QA report <span aria-hidden="true">→</span></a>
     <ol class="hero-path" aria-label="First-use steps">
       <li>Download</li>
       <li>Install with Codex</li>
       <li>Verify with <code>$poochon</code></li>
     </ol>
-    <p class="hero-foot">Free open alpha. No signup. No Poochon API key.</p>
+    <p class="hero-foot">Free open alpha. No Poochon signup or API key.</p>
     <p class="hero-requirements"><a href="./preview-3.2/#install">Preview 3.2 · Setup requirements</a> · Codex usage still applies.</p>
   </div>
 
@@ -57,72 +58,97 @@
       <button type="button" id="preview-tab-report" role="tab" aria-controls="preview-report" aria-selected="false" tabindex="-1">QA Report</button>
     </div>
     <div class="preview-panel" id="preview-start" role="tabpanel" aria-labelledby="preview-tab-start" tabindex="0">
-      <h2>Add QA to your Codex workflow.</h2>
+      <header class="preview-panel-head">
+        <h2>Add QA to your Codex workflow.</h2>
+        <a href="./preview-3.2/#install">Preview 3.2 guide</a>
+      </header>
       <ol class="start-walkthrough">
         <li>
-          <div><strong>Download Poochon</strong><span>Save the official <code>poochon-kit.zip</code> in Downloads.</span></div>
+          <div class="stage-content">
+            <h3>Download Poochon</h3>
+            <a class="kit-file" href="./preview-3.2/poochon-kit.zip" download data-install-click data-download-kit>
+              <span><code>poochon-kit.zip</code><small>Save the official kit to Downloads</small></span><span aria-hidden="true">↓</span>
+            </a>
+          </div>
         </li>
         <li>
-          <div><strong>Install with Codex</strong><span>Open your Git project and paste the full install prompt.</span><code class="workflow-command">Install Poochon.</code></div>
+          <div class="stage-content">
+            <h3>Install with Codex</h3>
+            <div class="workflow-card">
+              <div class="workflow-context"><span>Codex</span><span>Your Git project</span></div>
+              <p>Paste the copied prompt in your project’s Codex conversation.</p>
+              <a href="#install-prompt" data-copy-target="install-prompt" data-copy-status="walkthrough-copy-status">Copy install prompt</a>
+              <div class="install-output"><span>Installer output</span><samp>Installed five public Skill files…</samp></div>
+            </div>
+            <p class="copy-status" id="walkthrough-copy-status" role="status"></p>
+          </div>
         </li>
         <li>
-          <div><strong>Start verifying</strong><span>Select <code>$poochon</code> in your project and request an independent check.</span></div>
+          <div class="stage-content">
+            <h3>Start verifying</h3>
+            <div class="workflow-card">
+              <div class="workflow-context"><span>After building</span><a href="#first-check">First verification guide</a></div>
+              <code class="workflow-command">$poochon Verify my work.</code>
+              <a class="workflow-result" href="./task-qa.html"><span><strong>QA report</strong><small>Completed sample</small></span><span aria-hidden="true">→</span></a>
+            </div>
+          </div>
         </li>
       </ol>
-      <dl class="workflow-prompts">
-        <div><dt>Before building</dt><dd><code>Use $poochon to independently verify the result.</code></dd></div>
-        <div><dt>After building</dt><dd><code>$poochon Verify my work.</code></dd></div>
-      </dl>
-      <a class="preview-link" href="./qa-report.html">View full sample report <span aria-hidden="true">→</span></a>
+      <p class="workflow-before"><strong>Before building</strong> <code>Use $poochon to independently verify the result.</code></p>
     </div>
     <div class="preview-panel" id="preview-coverage" role="tabpanel" aria-labelledby="preview-tab-coverage" tabindex="0" hidden>
-      <p class="evidence-label">Anonymized isolated verification</p>
-      <h2>More complete test coverage.</h2>
-      <p>Requirement: an owner can start editing saved work from any supported view.</p>
-      <table class="evidence-table">
-        <thead><tr><th scope="col">Test case</th><th scope="col">Initial checks</th><th scope="col">Independent QA</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Authorized work opens</th><td>Not established</td><td><span class="qa-status qa-pass">PASS</span></td></tr>
-          <tr><th scope="row">Edit action across views</th><td>Not established</td><td><span class="qa-status qa-fail">FAIL</span></td></tr>
-          <tr><th scope="row">Edit targets saved work</th><td>Not established</td><td><span class="qa-status qa-blocked">BLOCKED</span></td></tr>
-          <tr><th scope="row">Private controls stay hidden</th><td>Not established</td><td><span class="qa-status qa-pass">PASS</span></td></tr>
-          <tr><th scope="row">No unauthorized execution</th><td>Not established</td><td><span class="qa-status qa-pass">PASS</span></td></tr>
-        </tbody>
-      </table>
-      <dl class="qa-metrics">
-        <div><dt>Initial checks</dt><dd>74/74 CI steps</dd></div>
-        <div><dt>Additional checks</dt><dd>10 QA observations</dd></div>
-        <div><dt>Missed issues</dt><dd>1 confirmed</dd></div>
+      <p class="evidence-label">One requirement · Same app revision</p>
+      <h2>Task management QA results</h2>
+      <div class="qa-mini-window">
+        <table class="evidence-table">
+          <thead><tr><th scope="col">Test case</th><th scope="col">Codex Self-test</th><th scope="col">Poochon QA</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Create, edit and complete a task</th><td><span class="qa-status qa-pass">PASS</span></td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+            <tr><th scope="row">Task still appears after page reload</th><td><span class="qa-status qa-pass">PASS</span></td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+            <tr><th scope="row">Users can only see and change their own tasks</th><td><span class="qa-status qa-pass">PASS</span></td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+            <tr><th scope="row">Signed-out users cannot access tasks</th><td><span class="qa-status qa-pass">PASS</span></td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+            <tr><th scope="row">Browser shows saved status after app restart</th><td><span class="qa-status qa-not-tested">Not tested</span></td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+            <tr><th scope="row">Deleted task stays gone after browser reload</th><td><span class="qa-status qa-not-tested">Not tested</span></td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <dl class="qa-metrics" aria-label="Counts for the six cases shown">
+        <div><dt>Original cases shown</dt><dd>4</dd></div>
+        <div><dt>Additional browser cases</dt><dd>2</dd></div>
+        <div><dt>Missed bugs found</dt><dd>0</dd></div>
       </dl>
-      <p class="evidence-note">CI passed overall. Coverage of each row is unknown. A missing edit action blocked the related target check.</p>
+      <p class="evidence-note">Codex checked restart and deletion through the API. QA added the two browser journeys.</p>
+      <a class="preview-link" href="./task-qa.html">View the comparison and evidence <span aria-hidden="true">→</span></a>
     </div>
     <div class="preview-panel" id="preview-findings" role="tabpanel" aria-labelledby="preview-tab-findings" tabindex="0" hidden>
-      <p class="evidence-label">Anonymized isolated verification</p>
-      <h2>Find what existing tests missed.</h2>
+      <p class="evidence-label">Separate historical case · Independent browser QA</p>
+      <h2>A real bug despite green CI.</h2>
       <dl class="finding-steps">
-        <div><dt>Existing checks passed</dt><dd><span class="qa-status qa-pass">PASS</span> CI finished with 74/74 workflow steps.</dd></div>
-        <div><dt>Independent acceptance failed</dt><dd><span class="qa-status qa-fail">FAIL</span> 8/10 observations matched. Owners could open saved work in the alternate view. Neither of its two tested surfaces offered the edit action.</dd></div>
-        <div><dt>Confirmed finding</dt><dd>The standard view offered the edit action. Both tested surfaces omitted it in the alternate view. An isolated browser run and independent review confirmed the workflow gap.</dd></div>
-        <div><dt>Fix independently retested</dt><dd><span class="qa-status qa-pass">PASS</span> 10/10 scoped observations. The restored actions targeted the current saved work.</dd></div>
+        <div><dt>Business requirement</dt><dd>Owners can edit saved work from every supported view.</dd></div>
+        <div><dt>Existing CI</dt><dd><span class="qa-status qa-pass">PASS</span> The original workflow completed. Its coverage of this path is unknown.</dd></div>
+        <div class="finding-impact"><dt>Independent browser check</dt><dd><span class="qa-status qa-fail">FAIL</span> Owners could open saved work in the alternate view. Neither tested surface let them start editing.</dd></div>
+        <div><dt>Fix independently retested</dt><dd><span class="qa-status qa-pass">PASS</span> The actions returned on both surfaces and targeted the current saved work.</dd></div>
       </dl>
+      <p class="evidence-note">The task management comparison found no new bugs. This earlier review confirmed one.</p>
       <a class="preview-link" href="./qa-report.html#quality-process">View execution and retest <span aria-hidden="true">→</span></a>
     </div>
     <div class="preview-panel" id="preview-report" role="tabpanel" aria-labelledby="preview-tab-report" tabindex="0" hidden>
-      <p class="evidence-label">Public excerpt from an independent review</p>
-      <h2>Professional QA Report.</h2>
-      <p class="qa-report-verdict">Overall verdict <span class="qa-status qa-partial">PARTIAL</span></p>
-      <nav class="report-preview-links" aria-label="Full report sections">
-        <a href="./qa-report.html#test-results">Test Results</a>
-        <a href="./qa-report.html#quality-process">Quality Process</a>
-      </nav>
-      <dl class="report-excerpt">
-        <div><dt>Case</dt><dd>Edit saved work from supported views</dd></div>
-        <div><dt>Expected</dt><dd>The owner can start an edit in each supported view.</dd></div>
-        <div><dt>Observed</dt><dd><span class="qa-status qa-fail">FAIL</span> The alternate view lacked the edit action on both tested surfaces.</dd></div>
-        <div><dt>Independent retest</dt><dd><span class="qa-status qa-pass">PASS</span> 10/10 scoped browser and data observations after the fix.</dd></div>
-        <div><dt>Remaining scope</dt><dd>Production behavior and the broader workflow remain unverified.</dd></div>
-      </dl>
-      <a class="preview-link" href="./qa-report.html">View full sample report <span aria-hidden="true">→</span></a>
+      <p class="evidence-label">Public sample from an actual Poochon check</p>
+      <h2>Professional QA report</h2>
+      <div class="qa-mini-window">
+        <div class="qa-mini-head"><strong>Task management</strong><span>Overall verdict <strong class="qa-status qa-partial">PARTIAL</strong></span></div>
+        <nav class="report-preview-links" aria-label="Full report sections">
+          <a href="./task-qa.html#test-results">Test Results</a>
+          <a href="./task-qa.html#quality-process">Quality Process</a>
+        </nav>
+        <dl class="report-excerpt">
+          <div><dt>Expected</dt><dd>Only the task owner can see it or change it.</dd></div>
+          <div><dt>Observed</dt><dd><span class="qa-status qa-pass">PASS</span> Both test accounts saw only their own tasks. Only owners’ changes were saved.</dd></div>
+          <div><dt>Independent rerun</dt><dd>All 8 observations matched the frozen expectations for the two roles.</dd></div>
+          <div><dt>Remaining scope</dt><dd>Other browsers and production use were outside this review.</dd></div>
+        </dl>
+      </div>
+      <a class="preview-link" href="./task-qa.html">View full sample report <span aria-hidden="true">→</span></a>
     </div>
   </section>
 </section>
@@ -135,6 +161,7 @@
     <li>Start verifying with <a href="#first-check"><code>$poochon</code></a> once Codex confirms installation.</li>
   </ol>
   <p class="copy-status" id="download-copy-status" role="status"></p>
+  <p class="download-recovery">Already have an older Poochon Skill? <a href="./preview-3.2/#existing-skill">See the safe upgrade steps.</a></p>
   <a href="./preview-3.2/#install">Open the versioned installation guide <span aria-hidden="true">↗</span></a>
 </section>
 <section class="section wrap" id="cases"><div class="section-intro"><h2>Examples</h2><p>See what a check can test and what an example report looks like.</p></div><div class="case-grid"><article class="case-card"><div class="case-num">01 <span>COMMERCE</span></div><div class="case-art price" aria-hidden="true"><b>$29.00</b><i>→</i><b>$39.00</b></div><h3>Checkout price changed after confirmation</h3><p>A confirmed price could drift before checkout. An independent reviewer found the mismatch. A local scoped retest checked the guard.</p><a href="./checkout.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">02 <span>CONTINUITY</span></div><div class="case-art work" aria-hidden="true"><span>Saved revision</span><b>✓</b><span>Current summary</span><b>?</b></div><h3>Previously saved work appeared to disappear after a question</h3><p>The current summary vanished after an ordinary question, while the saved revision remained. The coding agent found it. A local scoped retest followed.</p><a href="./work.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">03 <span>BUSINESS LOGIC</span></div><div class="case-art rebate" aria-hidden="true"><b>97.45%</b><i>≠</i><b>97.5%</b></div><h3>Rounded values caused an incorrect rebate</h3><p>A controlled regression shows why eligibility must use the exact rate, even when the display rounds to the threshold.</p><a href="./rebate.html">Explore the case ↗</a></article></div></section>

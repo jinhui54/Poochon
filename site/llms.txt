@@ -2,7 +2,7 @@
 
 > Professional QA for your AI coding projects.
 
-Your coding agent builds. Poochon independently verifies. Poochon extends test coverage beyond existing checks, independently verifies real user workflows, and delivers evidence-based QA reports with actionable findings.
+Your coding agent builds. Poochon independently verifies. Poochon adds missing test cases, finds bugs missed by existing tests through independent workflow checks, and produces professional QA reports with real test results.
 
 You define what you need. Codex builds it. Poochon verifies it.
 
@@ -11,7 +11,8 @@ You define what you need. Codex builds it. Poochon verifies it.
 - Independent software acceptance and additional test coverage based on the original business requirement.
 - Verification of real workflows with authorized local tools and evidence.
 - Independent bug verification and retest, with the original failure retained.
-- [Full sample QA report](https://poochon.lynxworks.ai/qa-report.html) shows a confirmed missing action from an isolated browser review, green initial CI, the scoped repair retest, and the limitations.
+- [Task management QA report](https://poochon.lynxworks.ai/task-qa.html) compares actual Codex self-tests with a local independent Poochon check on the same revision. Two additional browser journeys passed. No new bug was found in this case.
+- [Historical repair report](https://poochon.lynxworks.ai/qa-report.html) shows a confirmed missing action from an isolated browser review, green initial CI, the scoped repair retest, and the limitations.
 
 ## Current public release
 

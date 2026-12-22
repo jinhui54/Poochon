@@ -40,4 +40,6 @@ site/sitemap.xml
 site/social-card.png
 site/start.js
 site/style.css
+site/task-qa-evidence.json
+site/task-qa.html
 site/work.html
