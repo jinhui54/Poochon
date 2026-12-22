@@ -107,6 +107,33 @@ class InstallationTest(unittest.TestCase):
         self.assertEqual(self.invoke(*invocation).returncode, 2)
         self.assertEqual(modified.read_bytes(), b"My modified instructions")
 
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
+    def test_coverage_upgrade_preserves_old_install_and_refuses_user_files(self):
+        target = self.home / ".agents/skills/poochon"
+        self.place_previous(target)
+        cache = target / "__pycache__"
+        cache.mkdir()
+        cache_file = cache / "room.cpython-314.pyc"
+        cache_file.write_bytes(b"cached bytecode")
+        unknown = cache / "user-notes.txt"
+        unknown.write_bytes(b"user bytes")
+        hashes = INSTALLER.PREVIEW_32
+        with patch.object(INSTALLER, "COVERAGE_PREVIEW", hashes), patch.object(INSTALLER, "PREVIEW_32", {}):
+            with self.assertRaisesRegex(ValueError, "differs"):
+                INSTALLER.install(self.home, user=True, upgrade=True)
+            self.assertEqual(unknown.read_bytes(), b"user bytes")
+            unknown.unlink()
+            with self.assertRaisesRegex(ValueError, "differs"):
+                INSTALLER.install(self.home, user=True)
+            message = INSTALLER.install(self.home, user=True, upgrade=True)
+        backup, = target.parent.parent.glob(".poochon-previous-*")
+        self.assertIn(str(backup), message)
+        self.assertTrue(INSTALLER.matching(backup, hashes, preserve_python_cache=True))
+        self.assertEqual((backup / "__pycache__" / cache_file.name).read_bytes(), b"cached bytecode")
+        self.assertFalse(cache.exists())
+        self.assertEqual(self.evidence.read_text(encoding="utf-8"), "Prior report")
+        self.assertEqual(json.loads((target / INSTALLER.RECEIPT).read_text())["version"], INSTALLER.VERSION)
+
     def test_exchange_failure_preserves_original_installation(self):
         self.place_previous(self.target)
         with patch.object(INSTALLER, "exchange_directories", side_effect=OSError("exchange failed")):

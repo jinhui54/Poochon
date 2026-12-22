@@ -8,13 +8,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
 FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3-p04.3"
+VERSION = "r2.3-preview.3.3-p04.4"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 
@@ -26,6 +27,15 @@ PREVIEW_32 = {
     "session.py": "6de452ccf031ad5be6382adf8b387d663b7de113b81410f02fcfae24d2b1a093",
     "display.py": "beb666b17cfe4ad5ec2d683682582f0854f9bb0c528aaf7131c448d39b45179e",
     "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+}
+
+# Earlier exact five-file Coverage Extension build, observed in a user installation.
+COVERAGE_PREVIEW = {
+    "SKILL.md": "eb764586e311833df95b54f763fc459256dd7b5eef30179b9313fcc6b5f7323f",
+    "room.py": "0955e70f7110adac4482bc52c7d24b84f8ca18fe7f8a022e06b39846b033d6e5",
+    "session.py": "945e4049476225b9848e9541e13824f6c118ed646d4276caa18ebfd909dc1ac0",
+    "display.py": "f71cb1fee7fed4491c545c9d4bd47a1f6931620d5b796216a6bf77affe934967",
+    "check.py": PREVIEW_32["check.py"],
 }
 
 # Exact integrated Preview 3.3 candidate 39ec7bb8, including its install receipt.
@@ -63,6 +73,14 @@ PREVIEW_P04_2 = {
     RECEIPT: "ef4095f2c154bfbf4c46e919874a88878c1bfd9c58b2863463f2444ac5ce145d",
 }
 
+PREVIEW_P04_3 = {
+    **PREVIEW_P04_2,
+    "display.py": "4ba7376cb5dc1160aa123dda1b8f1f59a247cf04e246df24199dcb5887e88a87",
+    "room.py": "000e125fe1f7f1b7e52416fcf198cbf75b8c201dc4f58e6142e68e7ce9a01057",
+    "session.py": "7bbb220305cf9dcf91fa684020adbb0f36bd16a97fade49eb81b285b7608a95f",
+    RECEIPT: "af4cd029c6d48afaef6b4d8e2b97c59c9eadd6453bec9ab42041f023fe213d6b",
+}
+
 def no_links(path: Path) -> None:
     for part in (path, *path.parents):
         if part.is_symlink():
@@ -94,14 +112,22 @@ def source_files() -> dict[str, bytes]:
 def content_hashes(files: dict[str, bytes]) -> dict[str, str]:
     return {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
 
-def matching(target: Path, hashes: dict[str, str]) -> bool:
+def matching(target: Path, hashes: dict[str, str], *, preserve_python_cache: bool = False) -> bool:
     no_links(target)
     if not target.is_dir():
         return False
-    entries = list(target.iterdir())
-    return {p.name for p in entries} == set(hashes) and all(
+    entries = {p.name: p for p in target.iterdir()}
+    if preserve_python_cache and "__pycache__" in entries:
+        cache = entries.pop("__pycache__")
+        if cache.is_symlink() or not cache.is_dir() or any(
+            path.is_symlink() or not path.is_file()
+            or not re.fullmatch(r"(?:check|display|room|session)\.cpython-\d+(?:\.opt-[12])?\.pyc", path.name)
+            for path in cache.iterdir()
+        ):
+            return False
+    return entries.keys() == hashes.keys() and all(
         not p.is_symlink() and p.is_file() and p.stat().st_size <= MAX_FILE_BYTES
-        and hashlib.sha256(p.read_bytes()).hexdigest() == hashes[p.name] for p in entries)
+        and hashlib.sha256(p.read_bytes()).hexdigest() == hashes[p.name] for p in entries.values())
 
 def exchange_directories(stage: Path, target: Path) -> None:
     if sys.platform != "darwin":
@@ -132,6 +158,7 @@ def write_staged_skill(stage: Path, files: dict[str, bytes]) -> None:
 
 def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, upgrade: bool) -> str:
     previous = None
+    preserve_previous = False
     if not remove:
         check_duplicate(target)
     if target.exists():
@@ -145,8 +172,12 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
         if upgrade:
             previous = next(((label, hashes) for label, hashes in (
                 ("Preview 3.2", PREVIEW_32), ("Preview 3.3 candidate", PREVIEW_33),
-                ("Preview 3.3 P04.1 candidate", PREVIEW_P04_1), ("Preview 3.3 P04.2 candidate", PREVIEW_P04_2)
+                ("Preview 3.3 P04.1 candidate", PREVIEW_P04_1), ("Preview 3.3 P04.2 candidate", PREVIEW_P04_2),
+                ("Preview 3.3 P04.3 candidate", PREVIEW_P04_3)
             ) if matching(target, hashes)), None)
+            if previous is None and matching(target, COVERAGE_PREVIEW, preserve_python_cache=True):
+                previous = "Coverage Extension preview f4060d7", COVERAGE_PREVIEW
+                preserve_previous = True
         if previous is None:
             raise ValueError("Existing poochon Skill differs; refusing to change it")
     elif remove:
@@ -154,25 +185,28 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
     elif upgrade:
         raise ValueError("No matching earlier Skill to upgrade; omit --upgrade for a fresh install")
 
-    stage = Path(tempfile.mkdtemp(prefix=".poochon-stage-", dir=target.parent))
+    stage_parent = target.parent.parent if preserve_previous else target.parent
+    stage_prefix = ".poochon-previous-" if preserve_previous else ".poochon-stage-"
+    stage = Path(tempfile.mkdtemp(prefix=stage_prefix, dir=stage_parent))
     preserve_stage = False
     try:
         write_staged_skill(stage, files)
         if previous is not None:
             label, hashes = previous
-            if not matching(target, hashes):
+            if not matching(target, hashes, preserve_python_cache=preserve_previous):
                 raise ValueError(f"Existing {label} Skill changed during staging")
             exchange_directories(stage, target)
             preserve_stage = True
-            if not matching(stage, hashes):
+            if not matching(stage, hashes, preserve_python_cache=preserve_previous):
                 try:
                     exchange_directories(stage, target)
                 except OSError as error:
                     raise ValueError(f"Concurrent change; original Skill preserved at {stage}") from error
                 preserve_stage = False
                 raise ValueError(f"Existing {label} Skill changed during upgrade and was restored")
-            preserve_stage = False
-            return f"Upgraded matching {label} Skill at {target}. Skill discovery still needs host confirmation."
+            preserve_stage = preserve_previous
+            backup = f" Original installation preserved at {stage}." if preserve_previous else ""
+            return f"Upgraded matching {label} Skill at {target}.{backup} Skill discovery still needs host confirmation."
         if target.exists() or target.is_symlink():
             raise ValueError("Installation path appeared during staging")
         os.rename(stage, target)
