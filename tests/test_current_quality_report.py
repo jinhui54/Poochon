@@ -82,7 +82,9 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("C-02 · Read a customer view.", results)
         self.assertIn("生产环境", results)
         self.assertIn("C-03 · Compare another layout.", results)
+        self.assertIn("已执行且正式接纳的断言", results)
         self.assertIn("已实测 1 / 已冻结 1", results)
+        self.assertIn("剩余必验范围</dt><dd>C-02", results)
         self.assertIn("必验规模</dt><dd>2", results)
         self.assertIn("有正式接纳证据的义务</dt><dd>1", results)
         self.assertIn('<th scope="row">click_count</th><td>1</td><td>1</td>', results)
@@ -160,6 +162,104 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("Chose the clipped confirmation risk.", process)
         self.assertIn("QI04 · 测试策略</dt><dd>未记录", process)
         self.assertNotIn("Not a capability.", process)
+
+    def test_historical_presentation_is_folded_and_cannot_drive_current_status(self):
+        view = self.model()
+        view.pop("missionHandoff")
+        view["historicalContext"] = dict(
+            candidate=view["businessObligations"]["history"][0]["target"],
+            asOf="2026-12-20T11:00:00Z",
+            observed=["Old conclusion only."],
+            businessBlockers=["Old funding blocker."],
+            productBlockers=["Old adapter blocker."],
+            timing=["An old design measurement."],
+        )
+        results, process = render_current_quality(view).split('<div id="work">', 1)
+        self.assertIn("处理验收范围中列出的必验阻断", results)
+        self.assertIn("剩余必验范围</dt><dd>C-02", results)
+        for old_claim in ("Old conclusion only.", "Old funding blocker.", "Old adapter blocker.",
+                          "An old design measurement."):
+            self.assertNotIn(old_claim, results)
+            self.assertIn(old_claim, process)
+        self.assertIn("<details><summary>历史随附记录</summary>", process)
+        self.assertIn("材料记录时间</dt><dd>2026-12-20T11:00:00Z", process)
+
+    def test_structured_findings_count_distinct_reviewed_records_and_show_resolution(self):
+        view = self.model()
+        row = view["businessObligations"]["history"][0]
+        observed = dict(id="F-01", caseId="C-01", title="Missing <notice>",
+                        cause="The checked path omitted it.", receipt=row["receipts"][0]["pin"],
+                        candidate=row["target"], state="RESOLVED")
+        open_finding = dict(id="F-02", caseId="C-02", title="Revoked customer view",
+                            cause="The view was missing in independent readback.",
+                            receipt="9" * 64, candidate=view["candidate"], state="OPEN")
+        missing_original = dict(id="F-03", caseId="C-03", title="Old unavailable measurement",
+                                cause="The historical original was independently reviewed.",
+                                receipt="6" * 64, candidate=row["target"], state="REVIEW_REQUIRED")
+        view["businessObligations"]["findings"] = [observed, observed, open_finding, missing_original]
+        view["context"] = {"defects": ["A supplemental observation."]}
+        view["links"] = [dict(label="Available support", kind="REFERENCE", available=True,
+                              href="file:///tmp/source.md")]
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn("已知缺陷总数未知", results)
+        self.assertIn("已确认缺陷</dt><dd>2", results)
+        self.assertIn("已解决</dt><dd>1", results)
+        self.assertIn("待处理</dt><dd>1", results)
+        self.assertIn("待核对历史发现</dt><dd>1", results)
+        self.assertIn("F-03 · Old unavailable measurement", results)
+        self.assertEqual(1, results.count("F-01 · Missing &lt;notice&gt;"))
+        self.assertIn("复验已解决", results)
+        self.assertIn("尚未解决", results)
+        self.assertIn(row["receipts"][0]["pin"], results)
+        self.assertIn("A supplemental observation.", results)
+
+    def test_native_process_facts_keep_historical_roles_and_timing_distinct(self):
+        view = self.model()
+        view.update(designReceipt=dict(source="REMOTE_QI", risk="Earlier risk.", oracle="Compare two views.",
+                                       latencyMs=135), processFacts=[
+            dict(id="QI04", role="PRIVATE_QI", state="HISTORY_REUSED", detail="Prior strategy reused."),
+            dict(id="QI05", role="REVIEWER", state="CURRENT", detail="Froze <expected>."),
+            dict(id="QI06", role="HOST", state="RECORDED", detail="Ran a tracked fixture."),
+            dict(id="QI08", role="PUBLIC_CLIENT", state="NOT_RUN", detail="No new model request."),
+        ], processTiming=[
+            dict(label="历史设计请求耗时", value=135, unit="毫秒"),
+            dict(label="隔离测试实际耗时", value=2.75, unit="秒"),
+            dict(label="整个任务耗时", value=None, unit="秒"),
+        ], historicalContext=dict(qiCapabilities=["QI03: Older unsupported process claim."],
+                                  timing=["Obsolete exact-duration claim."]))
+        results, process = render_current_quality(view).split('<div id="work">', 1)
+        self.assertNotIn("Prior strategy reused.", results)
+        self.assertIn("Private QI · 沿用历史记录 · Prior strategy reused.", process)
+        self.assertIn("独立复核者 · 当前记录 · Froze &lt;expected&gt;.", process)
+        self.assertIn("执行宿主 · 已记录 · Ran a tracked fixture.", process)
+        self.assertIn("Poochon 客户端 · 未执行 · No new model request.", process)
+        self.assertIn("历史设计请求耗时</dt><dd>135 毫秒", process)
+        self.assertIn("远程 QI 设计建议（历史回执）", process)
+        self.assertEqual(1, process.count("135 毫秒"))
+        self.assertIn("隔离测试实际耗时</dt><dd>2.75 秒", process)
+        self.assertIn("整个任务耗时</dt><dd>未知", process)
+        self.assertIn("QI03 · 职业风险发现</dt><dd>未记录", process)
+        self.assertGreater(process.index("Older unsupported process claim."), process.index("历史随附记录"))
+
+    def test_frozen_oracle_renders_without_promoting_it_to_execution(self):
+        view = self.model()
+        row = view["businessObligations"]["obligations"][1]
+        row.update(planFreeze=dict(pin="a" * 64, reviewer="independent-freezer",
+                                   frozenAt="2026-12-22T12:00:00Z",
+                                   failWhen=["The role sees privileged state."],
+                                   blockWhen=["There is no approved production route."]),
+                   oracle=dict(values=dict(authorized_role_sees_public=True)))
+        results, process = render_current_quality(view).split('<div id="work">', 1)
+        plan = render_obligation_artifact(view, "TEST_PLAN")
+        self.assertIn("已实测 1 / 已冻结 2", results)
+        self.assertIn("计划判据已冻结，等待执行挑战。", results)
+        self.assertIn("authorized_role_sees_public</th><td>true</td><td>未实测</td>", results)
+        for page in (process, plan):
+            self.assertIn("独立计划冻结", page)
+            self.assertIn("independent-freezer", page)
+            self.assertIn("The role sees privileged state.", page)
+            self.assertIn("There is no approved production route.", page)
+            self.assertIn("独立判据 · 读回值", page)
 
 
 class CurrentQualityReportTest(unittest.TestCase):

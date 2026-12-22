@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3-p04.1"
+VERSION = "r2.3-preview.3.3-p04.2"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 
@@ -37,6 +37,18 @@ PREVIEW_33 = {
     "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
     "obligations.py": "091c214606746847481972f4c2b3a45dbc072c1a54e946647a2001faf3bbdf55",
     RECEIPT: "cdc8c150fced4f0c0b460fe1b1e2cb14ef867390d26e58bd794dfb1234d099b4",
+}
+
+# Exact P04.1 review kit 810e14d7, including its installation receipt.
+PREVIEW_P04_1 = {
+    "SKILL.md": "a3a592efca98ea690b5b9260bfebc12d5851554efdadf5ece37ff4cdf8d80ab8",
+    "ASSURANCE.md": "83ec24e18cf869385882547499baca3142f77e298e4d42eef49ff310d9068f14",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+    "display.py": "bf1b0291d63bdfa1e4c52dd89263b198386f609e49b0dbf947295d2d3dedf2bb",
+    "obligations.py": "ac37ec33a5ba4df2216554318e8ffccb258f974d8ca7fd389e2e2a0be15a9409",
+    "room.py": "bd8bd3909bc888db7f73bc2f3c810d5705e6bab7f1c78ea68f39110a8ff90249",
+    "session.py": "fa96c3137a894ae3a55a9b0671eefd8e10ebd090a0e9f5d720224be28e96fb52",
+    RECEIPT: "57ffc05346a14bb69f2d2c33e1122eaeda5b468800b61d63313e9f050ee732ae",
 }
 
 def no_links(path: Path) -> None:
@@ -120,7 +132,8 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
             return f"Removed matching Skill at {target}; evidence and other files preserved"
         if upgrade:
             previous = next(((label, hashes) for label, hashes in (
-                ("Preview 3.2", PREVIEW_32), ("Preview 3.3 candidate", PREVIEW_33)
+                ("Preview 3.2", PREVIEW_32), ("Preview 3.3 candidate", PREVIEW_33),
+                ("Preview 3.3 P04.1 candidate", PREVIEW_P04_1)
             ) if matching(target, hashes)), None)
         if previous is None:
             raise ValueError("Existing poochon Skill differs; refusing to change it")
@@ -203,7 +216,7 @@ def main() -> int:
     mode.add_argument("--project", help="Root of an existing Git project")
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--remove", action="store_true", help="Remove only an exact matching installation")
-    operation.add_argument("--upgrade", action="store_true", help="Upgrade only an exact matching Preview 3.2 installation")
+    operation.add_argument("--upgrade", action="store_true", help="Upgrade an exact Preview 3.2 or supported Preview 3.3 installation")
     args = parser.parse_args()
     try:
         project = Path.home() if args.user else project_root(args.project)

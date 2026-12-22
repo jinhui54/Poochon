@@ -29,6 +29,48 @@ class MissionScopeTest(unittest.TestCase):
         result, _ = self.project(verify=self.evidence(plan, challenge, good=True))
         return challenge, result
 
+    def test_production_plan_freezes_before_execution_and_remains_blocked(self):
+        entry=self.entry('pickup','C01',environment='PRODUCTION',method='SINGLE_EXECUTION',
+                         prerequisites=[],dependencies=[],steps=['Read the current authorized result.'],
+                         evidenceRequirements=['Use an authenticated original and independent readback.'],
+                         oracle={'values':{'released':True}})
+        plans={'pickup':dict(failWhen=['Trusted result does not confirm the release.'],
+                             blockWhen=['No genuine authenticated independent reader.'])}
+        value=self.scope([entry],frozenPlans=plans)
+        with self.assertRaises(ValueError):
+            self.project(register_scope=value)
+        view,_=self.project(register_scope=value,review_witness='a'*64)
+        row,=view['obligations']
+        self.assertEqual(('BLOCKED','NOT_VERIFIED',0),(row['status'],view['verdict'],view['admittedCount']))
+        self.assertNotIn('challenge',row)
+        self.assertEqual(64,len(row['planFreeze']['pin']))
+        wrong=dict(entry,oracle={'values':{'released':False}})
+        with self.assertRaises(ValueError):
+            self.project(register_scope=self.scope([wrong],revision=2,previous=view['scope']['pin'],
+                frozenPlans=plans),review_witness='b'*64)
+        runtime=dict(self.plan('pickup',environment='PRODUCTION'),steps=entry['steps'])
+        challenge=self.project(freeze=runtime)[0]['action']
+        with self.assertRaisesRegex(ValueError,'PRODUCTION_UNADMITTED'):
+            self.project(verify=self.evidence(runtime,challenge,good=True))
+        self.assertEqual(0,self.project()[0]['admittedCount'])
+
+    def test_reviewed_root_requires_one_real_failure_pin(self):
+        plan=self.plan('pickup',method='CONTROLLED_COMPARISON')
+        anchor=self.project(freeze=plan)[0]['action']
+        failed=self.project(verify=self.evidence(plan,anchor,good=False))[0]
+        pin=failed['obligations'][0]['receipts'][0]['pin']
+        self.candidate=dict(commit='8'*40,tree='9'*40)
+        anchor,repaired=self.verify_pass(self.plan('pickup',method='CONTROLLED_COMPARISON'))
+        entry=self.entry('pickup','C01',reuse=dict(challenge=anchor['challenge'],planDigest=repaired['obligations'][0]['planDigest']))
+        finding=dict(id='unsealed_release',obligation='pickup',receipt=pin,title='Unsealed pickup',
+                     cause='The negative comparison shows release without seal verification.')
+        for rows in ([finding,dict(finding,id='duplicate_cause')],[dict(finding,receipt='f'*64)]):
+            with self.assertRaises(ValueError):
+                self.project(register_scope=self.scope([entry],findings=rows),review_witness='a'*64)
+        view,_=self.project(register_scope=self.scope([entry],findings=[finding]),review_witness='a'*64)
+        self.assertEqual('RESOLVED',view['findings'][0]['state'])
+        self.assertEqual('FAIL',view['history'][0]['receipts'][0]['decision'])
+
     def test_full_denominator_precedes_scripts_and_replay_retains_first_native_witness(self):
         entries = [self.entry('pickup', 'C01'), self.entry('parcel', 'C02'),
                    self.entry('labels', 'C03', 'OPTIONAL'), self.entry('posting', 'C04', 'DEFERRED'),

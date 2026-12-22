@@ -681,6 +681,11 @@ def current_quality(folder, doc, result, material):
     ]
     current=result['status']=='INDEPENDENT_COMPARISON' and result['verdict'] in ('PASS','FAIL')
     obligations=result.get('businessObligations')
+    historical_context={}
+    if obligations and obligations.get('scope') and context:
+        historical_context=dict(context,asOf=as_of,candidate=result['candidate'])
+        context={}
+    process_facts,process_timing,recorded_until=quality_process(result)
     legacy=result.get('report')
     if legacy:
         history=Path(legacy)
@@ -688,11 +693,12 @@ def current_quality(folder, doc, result, material):
     view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],
               status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations else 'NOT_VERIFIED',
               scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
-              reviewer=result.get('reviewer'),cutoff=as_of,
+              reviewer=result.get('reviewer'),cutoff=recorded_until or as_of,
               checks=result.get('checks',[]) if current else [],coverage=result.get('coverage') if current else None,
               previous=result.get('previous',[]),attempts=result.get('attempts',[]),
               attachmentGaps=result['attachmentGaps'],assignment=result.get('assignment'),legacy=Path(legacy).as_uri() if legacy else None,
               links=links,artifactLinks=artifact_links,context=context,businessObligations=obligations,
+              historicalContext=historical_context,processFacts=process_facts,processTiming=process_timing,
               designReceipt=result.get('qualityDesign'),execution=result.get('qualityExecution') if current else None,
               missionHandoff=result.get('missionHandoff'),executionStatus=result.get('executionStatus'),
               legacyComparison=result.get('legacyComparison'),assuranceSnapshot=result.get('assuranceSnapshot'),
@@ -711,6 +717,58 @@ def archive_project_html(folder, name, html):
     else:
         save(output,html)
     return dict(version=1,path=str(output),sha256=pin)
+
+
+def quality_process(result):
+    """Read observed work and timings from admitted native and retained design receipts."""
+    projection=result.get('businessObligations') or {}
+    design=result.get('qualityDesign') or {}
+    invocation=result.get('qiInvocation') or {}
+    rows=projection.get('obligations',[])
+    receipts={item['pin']: item for row in rows for item in row.get('receipts',[])
+              if item['pin'] in row.get('admittedPins',[]) and item.get('executionTimeline')}
+    scope=projection.get('scope') or {}
+    facts,timing=[],[]
+
+    def fact(index,role,state,detail):
+        facts.append(dict(id=f'QI{index:02d}',role=role,state=state,detail=detail))
+
+    def point(value):
+        return datetime.fromisoformat(value.replace('Z','+00:00'))
+
+    remote_design=design.get('source')=='REMOTE_QI'
+    if remote_design:
+        origin='HISTORY_REUSED' if invocation.get('designSource') in ('LOCAL_HISTORY','STORED_SERVICE_RESULT') else 'RECORDED'
+        fact(1,'PRIVATE_QI',origin,'已保存设计服务回执中的原始需求解释。')
+        fact(3,'PRIVATE_QI',origin,'已保存专业风险建议，实际缺陷发现者另见证据来源。')
+        fact(4,'PRIVATE_QI',origin,' · '.join(item['id'] for item in design.get('uses',[])) or '策略建议已记录。')
+        for field,label,unit in (('latencyMs','已保存 Private QI 回执耗时','毫秒'),
+                                 ('standardRateUSD','已保存 Private QI 费率估算','USD')):
+            if type(design.get(field)) in (int,float):
+                timing.append(dict(label=label,value=design[field],unit=unit))
+    if receipts:
+        fact(2,'HOST','RECORDED','正式证据已绑定候选源码和项目原生工具。')
+        fact(6,'HOST','RECORDED',f'{len(receipts)} 份当前有效正式回执含宿主执行及独立观测。')
+        for role,label in (('primary','宿主原生执行合计'),('readback','独立复跑或读回合计')):
+            elapsed=sum((point(run['finishedAt'])-point(run['startedAt'])).total_seconds()
+                        for run in (row['executionTimeline'][role] for row in receipts.values()))
+            timing.append(dict(label=label,value=round(elapsed,3),unit='秒'))
+        interval=sum((point(row['checkedAt'])-point(row['observedAt'])).total_seconds() for row in receipts.values())
+        timing.append(dict(label='独立观测结束至接纳合计（流程间隔）',value=round(interval,3),unit='秒'))
+        fact(7,'REVIEWER','RECORDED','独立 Reviewer 已核验实际执行产物。')
+    plans=sum(bool(row.get('planFreeze') or row.get('challenge')) for row in rows)
+    if plans:
+        fact(5,'REVIEWER','CURRENT',f'{plans} 个当前用例有独立冻结计划或执行挑战。')
+    if projection:
+        fact(7,'PUBLIC_CLIENT','CURRENT','核对当前候选的有效回执，按原范围聚合裁决。')
+    if result.get('missionHandoff'):
+        fact(8,'PUBLIC_CLIENT','CURRENT','已从当前 Mission 推导后续动作、负责角色和恢复门槛。')
+    if invocation.get('request')=='NONE':
+        timing.append(dict(label='本次报告操作请求 Remote QI',value=0,unit='次'))
+        if not remote_design:
+            fact(4,'PRIVATE_QI','NOT_RUN','本次报告未请求远程设计。')
+    stamps=([scope['registeredAt']] if 'registeredAt' in scope else [])+[r['checkedAt'] for r in receipts.values()]
+    return facts,timing,max(stamps,key=point) if stamps else None
 
 
 def obligation_artifacts(folder, doc, revision, view, result=None):
@@ -735,7 +793,7 @@ def obligation_artifacts(folder, doc, revision, view, result=None):
                                   sha256=evidence['sha256'],available=available,href=path.as_uri() if available else None))
     fields=('id','revision','case','scopeStatus','objective','risk','sourceRefs','prerequisites','dependencies',
             'scope','statusReason','applicability','required','method','evidencePolicy','challenge','planDigest',
-            'target','frozenAt','steps','oracle','script','source','evidenceRequirements')
+            'target','frozenAt','steps','oracle','script','source','evidenceRequirements','planFreeze')
     plans=[{key:row[key] for key in fields if key in row} for row in view['obligations']]
     report=result if result is not None else {}
     report['planSnapshot']=digest([report.get('requestSha256',digest(doc['original'])),revision,view.get('scope'),plans])
@@ -816,7 +874,7 @@ def assurance_handoff(result, view, comparison):
         comparison['status'] in ('NONE','PASS','FAIL') or
         comparison['status']=='OPEN' and disposition.get('status') in ('DEFERRED','NOT_APPLICABLE'))
     state='COMPLETED' if complete else 'PARTIALLY_EXECUTED' if admitted else 'BLOCKED' if blocked else 'NOT_STARTED'
-    if result.get('dispatch')=='RESPONSE_UNKNOWN':
+    if result.get('status')=='RESPONSE_UNKNOWN':
         action='Recover the existing design response by request ID before any new dispatch.'
     elif result['missionVerdict']=='FAIL':
         action='Send the recorded failure to the original owner. Retest the committed repair against the same expectations.'
@@ -830,7 +888,17 @@ def assurance_handoff(result, view, comparison):
         action='Review the original comparison and preserve its evidence before determining its current disposition.'
     else:
         action='Review the delivery decision and remaining scope in the current report.'
-    return dict(state=state,nextAction=action,tasks=tasks)
+    handoff=dict(state=state,nextAction=action,tasks=tasks)
+    production=[row for row in view['obligations'] if row.get('environment')=='PRODUCTION'
+                and row.get('required') and row['status']=='BLOCKED']
+    if production:
+        handoff['productionAdmission']=dict(status='BLOCKED',execute=False,
+            reason='TRUSTED_PRODUCTION_SOURCE_UNAVAILABLE',
+            plannedCases=[row['case']['id'] for row in production if row.get('case') and row.get('planFreeze')],
+            requiredEvidence=['AUTHORIZED_SINGLE_EXECUTION','INDEPENDENT_AUTHORIZED_READER',
+                              'AUTHENTICATED_CANONICAL_WORK_AND_COST'],
+            recovery='READ_EXISTING_OPERATION_BEFORE_ANY_EXECUTION')
+    return handoff
 
 def revision_at(root, path, ancestor=None, source=None, *, clean=False):
     """Select an explicit registered checkout of the very same repository."""
@@ -1598,7 +1666,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             call,=reply['inference']
             result['qualityDesign']=dict(source='REMOTE_QI',risk=report_design['risk'],oracle=report_design['oracleDesign'],
                                          method=report_design.get('strategy'),uses=reply['adviceTrace']['uses'],
-                                         latencyMs=call.get('latencyMs'))
+                                         latencyMs=call.get('latencyMs'),standardRateUSD=call.get('standardRateUSD'))
     reviewer=folder/'reviewer'
     if local and not reviewer.exists():
         if args.current_report:
