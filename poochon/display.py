@@ -619,9 +619,12 @@ def _quality_contribution(view, context):
     if design:
         remote = design.get("source") == "REMOTE_QI"
         origin = "远程 QI 设计建议" if remote else "本地独立设计"
-        if remote and any(item.get("id") == "QI04" and item.get("state") == "HISTORY_REUSED"
-                          for item in view.get("processFacts") or []):
-            origin += "（历史回执）"
+        if remote:
+            for item in view.get("processFacts") or []:
+                if item.get("id") == "QI04" and item.get("role") == "PRIVATE_QI":
+                    origin += {"HISTORY_REUSED": "（本地历史回执）", "SERVICE_READBACK": "（服务只读恢复）"}.get(
+                        item.get("state"), "")
+                    break
         detail = [("风险", text(design.get("risk"))), ("判据建议" if remote else "独立判据", text(design.get("oracle")))]
         if design.get("method"):
             detail.append(("建议验证方法", _quality_obligation_label(design["method"])))
@@ -678,9 +681,8 @@ def _quality_material_originals(view):
     return ('<details><summary>打开随附记录的原件</summary>' + _quality_links(rows, None) + '</details>') if rows else ""
 
 
-def _quality_historical_context(context):
-    if not isinstance(context, dict):
-        return ""
+def _quality_historical_context(context, links, legacy):
+    context = context or {}
     detail = _quality_details((
         ("当时的观察", context.get("observed")),
         ("当时记录的业务阻断", context.get("businessBlockers")),
@@ -697,14 +699,15 @@ def _quality_historical_context(context):
         ("耗时说明", context.get("timing")),
         ("专业能力说明", context.get("qiCapabilities")),
     ))
-    if not detail:
+    if not detail and not links and not legacy:
         return ""
     candidate = (context.get("candidate") or {}).get("commit")
     provenance = [(label, text(value)) for label, value in
                   (("材料对应候选", candidate), ("材料记录时间", context.get("asOf"))) if value]
     return ('<section><details><summary>历史随附记录</summary>'
             '<p>以当时的材料为准。当前范围和下一步见测试结果。</p>'
-            + (facts(*provenance) if provenance else "") + detail + '</details></section>')
+            + (facts(*provenance) if provenance else "") + detail
+            + (_quality_links(links, legacy) if links or legacy else "") + '</details></section>')
 
 
 def _quality_findings(projection):
@@ -748,7 +751,8 @@ def _quality_qi_capabilities(view, context):
     labels = ("需求理解", "代码调查", "职业风险发现", "测试策略", "测试设计与判据", "证据与执行协同", "质量判定", "后续质量决策")
     roles = {"PRIVATE_QI": "Private QI", "REVIEWER": "独立复核者", "HOST": "执行宿主",
              "PUBLIC_CLIENT": "Poochon 客户端", "FOUNDER": "Founder"}
-    states = {"HISTORY_REUSED": "沿用历史记录", "RECORDED": "已记录", "CURRENT": "当前记录",
+    states = {"HISTORY_REUSED": "沿用历史记录", "SERVICE_READBACK": "从服务只读取回已保存结果",
+              "RECORDED": "已记录", "CURRENT": "当前记录",
               "NOT_RUN": "未执行", "UNKNOWN": "未知"}
     by_id = {}
     for item in view.get("processFacts") or []:
@@ -895,7 +899,7 @@ def _quality_assertion_table(row):
 def _quality_scope(projection, *, plan=False):
     rows = projection.get("obligations", [])
     declared = projection.get("declaredRequired")
-    recognized = {row["id"] for row in rows if row.get("challenge") or (
+    recognized = {row["id"] for row in rows if row.get("planFreeze") or row.get("challenge") or (
         "scopeStatus" not in row and row.get("registered") is not False)}
     missing = [item for item in (declared or []) if item not in recognized]
     scope = projection.get("scope") or {}
@@ -1213,6 +1217,9 @@ def render_current_quality(view):
     context = view.get("context")
     context = context if isinstance(context, dict) else {}
     projection = view.get("businessObligations") or {}
+    scope = projection.get("scope") or {}
+    links, legacy_link = view.get("links"), view.get("legacy")
+    current_links, current_legacy = (None, None) if scope else (links, legacy_link)
     execution_status = view.get("executionStatus")
     if execution_status is None:
         execution_status = "COMPLETED" if view.get("execution") else "UNKNOWN"
@@ -1226,7 +1233,7 @@ def render_current_quality(view):
         f'<p><strong>执行进度</strong>{_quality_state(execution_status, code=True)}</p>'
         f'<p><strong>业务交付验收</strong>{_quality_state(view.get("acceptance"), code=True)}</p></div>'
         f'<div class="next"><h3>下一步</h3><p class="lines">{text(_quality_next(view, context))}</p></div>'
-        + _quality_result_links(view.get("artifactLinks"), view.get("links"), view.get("legacy"))
+        + _quality_result_links(view.get("artifactLinks"), current_links, current_legacy)
         + "</section>"
     )
     attachment_gaps = view.get("attachmentGaps")
@@ -1250,7 +1257,6 @@ def render_current_quality(view):
         if legacy.get("reason"):
             comparison += f'<p class="lines">{_quality_obligation_label(legacy["reason"])}</p>'
         legacy_section = '<section><h2>原独立比对</h2>' + comparison + legacy_checks + _quality_coverage(view.get("coverage")) + '</section>'
-    scope = projection.get("scope") or {}
     results = (
         '<h2 class="print-heading">测试结果</h2>' + summary
         + (f'<section><h2>附件缺口</h2>{attached}</section>' if attached else "")
@@ -1302,11 +1308,13 @@ def render_current_quality(view):
         + _quality_contribution(view, context)
         + _quality_qi_capabilities(view, context)
         + supplemental
-        + _quality_historical_context(view.get("historicalContext"))
+        + _quality_historical_context(view.get("historicalContext"), links if scope else None,
+                                      legacy_link if scope else None)
         + legacy_section
         + _quality_history(view.get("previous"))
         + _quality_history(view.get("attempts"), attempts=True)
-        + f'<section><h2>本地证据与历史报告</h2>{_quality_links(view.get("links"), view.get("legacy"))}</section>'
+        + (f'<section><h2>本地证据与历史报告</h2>{_quality_links(current_links, current_legacy)}</section>'
+           if not scope else "")
     )
     return _QUALITY_DOCUMENT + _QUALITY_TABS + f'<div id="outcome">{results}</div><div id="work">{work}</div></main></body></html>'
 

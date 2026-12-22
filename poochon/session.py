@@ -738,7 +738,8 @@ def quality_process(result):
 
     remote_design=design.get('source')=='REMOTE_QI'
     if remote_design:
-        origin='HISTORY_REUSED' if invocation.get('designSource') in ('LOCAL_HISTORY','STORED_SERVICE_RESULT') else 'RECORDED'
+        origin={'LOCAL_HISTORY':'HISTORY_REUSED','STORED_SERVICE_RESULT':'SERVICE_READBACK'}.get(
+            invocation.get('designSource'),'RECORDED')
         fact(1,'PRIVATE_QI',origin,'已保存设计服务回执中的原始需求解释。')
         fact(3,'PRIVATE_QI',origin,'已保存专业风险建议，实际缺陷发现者另见证据来源。')
         fact(4,'PRIVATE_QI',origin,' · '.join(item['id'] for item in design.get('uses',[])) or '策略建议已记录。')

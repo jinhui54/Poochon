@@ -174,6 +174,9 @@ class CurrentQualityRendererTest(unittest.TestCase):
             productBlockers=["Old adapter blocker."],
             timing=["An old design measurement."],
         )
+        old_plan = "file:///tmp/old-plan.md"
+        view["links"] = [dict(label="Old plan", kind="TEST_PLAN", available=True, href=old_plan)]
+        view["legacy"] = "file:///tmp/old-report.html"
         results, process = render_current_quality(view).split('<div id="work">', 1)
         self.assertIn("处理验收范围中列出的必验阻断", results)
         self.assertIn("剩余必验范围</dt><dd>C-02", results)
@@ -183,6 +186,10 @@ class CurrentQualityRendererTest(unittest.TestCase):
             self.assertIn(old_claim, process)
         self.assertIn("<details><summary>历史随附记录</summary>", process)
         self.assertIn("材料记录时间</dt><dd>2026-12-20T11:00:00Z", process)
+        for link in (old_plan, view["legacy"]):
+            self.assertNotIn(link, results)
+            self.assertEqual(1, process.count(link))
+            self.assertIn(link, process.split("历史随附记录</summary>", 1)[1].split("</section>", 1)[0])
 
     def test_structured_findings_count_distinct_reviewed_records_and_show_resolution(self):
         view = self.model()
@@ -234,12 +241,17 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("执行宿主 · 已记录 · Ran a tracked fixture.", process)
         self.assertIn("Poochon 客户端 · 未执行 · No new model request.", process)
         self.assertIn("历史设计请求耗时</dt><dd>135 毫秒", process)
-        self.assertIn("远程 QI 设计建议（历史回执）", process)
+        self.assertIn("远程 QI 设计建议（本地历史回执）", process)
         self.assertEqual(1, process.count("135 毫秒"))
         self.assertIn("隔离测试实际耗时</dt><dd>2.75 秒", process)
         self.assertIn("整个任务耗时</dt><dd>未知", process)
         self.assertIn("QI03 · 职业风险发现</dt><dd>未记录", process)
         self.assertGreater(process.index("Older unsupported process claim."), process.index("历史随附记录"))
+        view["processFacts"][0]["state"] = "SERVICE_READBACK"
+        recovered = render_current_quality(view)
+        self.assertIn("远程 QI 设计建议（服务只读恢复）", recovered)
+        self.assertIn("从服务只读取回已保存结果", recovered)
+        self.assertNotIn("远程 QI 设计建议（本地历史回执）", recovered)
 
     def test_frozen_oracle_renders_without_promoting_it_to_execution(self):
         view = self.model()
@@ -252,6 +264,7 @@ class CurrentQualityRendererTest(unittest.TestCase):
         results, process = render_current_quality(view).split('<div id="work">', 1)
         plan = render_obligation_artifact(view, "TEST_PLAN")
         self.assertIn("已实测 1 / 已冻结 2", results)
+        self.assertNotIn("必验清单已列名、尚未登记计划", results)
         self.assertIn("计划判据已冻结，等待执行挑战。", results)
         self.assertIn("authorized_role_sees_public</th><td>true</td><td>未实测</td>", results)
         for page in (process, plan):

@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3-p04.2"
+VERSION = "r2.3-preview.3.3-p04.3"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 
@@ -49,6 +49,18 @@ PREVIEW_P04_1 = {
     "room.py": "bd8bd3909bc888db7f73bc2f3c810d5705e6bab7f1c78ea68f39110a8ff90249",
     "session.py": "fa96c3137a894ae3a55a9b0671eefd8e10ebd090a0e9f5d720224be28e96fb52",
     RECEIPT: "57ffc05346a14bb69f2d2c33e1122eaeda5b468800b61d63313e9f050ee732ae",
+}
+
+# Exact P04.2 review kit 8c25c81b, including its installation receipt.
+PREVIEW_P04_2 = {
+    "SKILL.md": "a3a592efca98ea690b5b9260bfebc12d5851554efdadf5ece37ff4cdf8d80ab8",
+    "ASSURANCE.md": "7eedea42c11e22ff2796e3273cb73dea576c053642bef4181cd60c4f2d99e415",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+    "display.py": "20f9d2ddee72ca45b27c3d03e9a5df5c9abb8913a60e3974da5e87ac9504cbfa",
+    "obligations.py": "261e76890b66ea8a7e2c8fb55c76c764151a9a8de51e33d957ef62928fe2da4b",
+    "room.py": "f88862da7547a7a3b970b98c72288a31e9e4407300089efb97d06e98fce93867",
+    "session.py": "e2a0254c62e6f00ccdaaa99c9b2a43a4eb825dccf76ba29e90de152a834a8a85",
+    RECEIPT: "ef4095f2c154bfbf4c46e919874a88878c1bfd9c58b2863463f2444ac5ce145d",
 }
 
 def no_links(path: Path) -> None:
@@ -133,7 +145,7 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
         if upgrade:
             previous = next(((label, hashes) for label, hashes in (
                 ("Preview 3.2", PREVIEW_32), ("Preview 3.3 candidate", PREVIEW_33),
-                ("Preview 3.3 P04.1 candidate", PREVIEW_P04_1)
+                ("Preview 3.3 P04.1 candidate", PREVIEW_P04_1), ("Preview 3.3 P04.2 candidate", PREVIEW_P04_2)
             ) if matching(target, hashes)), None)
         if previous is None:
             raise ValueError("Existing poochon Skill differs; refusing to change it")
