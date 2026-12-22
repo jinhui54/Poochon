@@ -53,4 +53,5 @@ tests/test_doctor.py
 tests/test_installation.py
 tests/test_mission_scope.py
 tests/test_recoverable_acceptance.py
+tests/test_remote_fallback.py
 tests/test_reviewer_continuation.py
