@@ -4,9 +4,13 @@
 
 **Your coding agent builds. Poochon independently verifies.**
 
-Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship. [Open the install guide](https://poochon.lynxworks.ai/preview-3.2/#install) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.2/poochon-kit.zip) · [Read the example reports](CASES.md).
+- Extend test coverage beyond existing checks.
+- Independently verify real user workflows.
+- Get evidence-based QA reports with actionable findings.
 
 You define what you need. Codex builds it. Poochon verifies it.
+
+In an anonymized isolated review, a green CI run coexisted with a missing owner action in a supported view. Independent browser checks recorded the failure and subsequently verified the fix in the tested views. [View the full sample QA report](https://poochon.lynxworks.ai/qa-report.html) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.2/poochon-kit.zip).
 
 ## Start in Codex
 
@@ -22,7 +26,7 @@ Free to try. No Poochon account, invitation or API key required. Use your existi
 
 ## What to look for in the result
 
-A useful report gives you a decision you can check. For a save flow, look for what happened after saving and what was visible after reopening. A success message alone leaves persistence unverified.
+Compare the original user requirement with the actual outcome. The report shows the tests and evidence, the confirmed finding and its user impact, and what the independent retest could verify.
 
 - **A failure** should include the shortest way to reproduce it and the consequence for the user. After a repair, rerun that same case and keep both results.
 - **A pass** applies to the tested behavior, version and environment. It leaves other paths open.

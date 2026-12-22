@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.">
+<meta name="description" content="Professional QA for AI coding projects. Extend test coverage, independently verify user workflows, and get evidence-based QA reports.">
 <title>Professional QA for your AI coding projects. | Poochon</title>
 <link rel="stylesheet" href="./style.css"><script src="./metrics.js" defer></script><script src="./demo.js" defer></script><script src="./start.js" defer></script>
 
@@ -10,17 +10,17 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poochon">
 <meta property="og:title" content="Professional QA for your AI coding projects. | Poochon">
-<meta property="og:description" content="Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.">
+<meta property="og:description" content="Professional QA for AI coding projects. Extend test coverage, independently verify user workflows, and get evidence-based QA reports.">
 <meta property="og:url" content="https://poochon.lynxworks.ai/">
 <meta property="og:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Poochon homepage showing the three steps to start verifying in Codex">
+<meta property="og:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Professional QA for your AI coding projects. | Poochon">
-<meta name="twitter:description" content="Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.">
+<meta name="twitter:description" content="Professional QA for AI coding projects. Extend test coverage, independently verify user workflows, and get evidence-based QA reports.">
 <meta name="twitter:image" content="https://poochon.lynxworks.ai/social-card.png">
-<meta name="twitter:image:alt" content="Poochon homepage showing the three steps to start verifying in Codex">
+<meta name="twitter:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -30,12 +30,11 @@
   <div class="hero-copy">
     <h1>Professional QA for your <em>AI coding projects.</em></h1>
     <p class="hero-sub">Your coding agent builds. Poochon independently verifies.</p>
-    <p class="hero-body">Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.</p>
-    <dl class="team-roles" aria-label="Who does what">
-      <div><dt>You</dt><dd>Define what you need.</dd></div>
-      <div><dt>Codex</dt><dd>Build it.</dd></div>
-      <div><dt>Poochon</dt><dd>Verify it.</dd></div>
-    </dl>
+    <ul class="hero-values">
+      <li>Extend test coverage beyond existing checks.</li>
+      <li>Independently verify real user workflows.</li>
+      <li>Get evidence-based QA reports with actionable findings.</li>
+    </ul>
     <div class="hero-actions">
       <a class="button button-primary" href="./preview-3.2/poochon-kit.zip" download data-install-click data-download-kit>Download for Codex <span aria-hidden="true">↓</span></a>
       <a class="button button-light" href="#install-prompt" data-copy-target="install-prompt" data-copy-status="hero-copy-status">Copy install prompt</a>
@@ -46,71 +45,84 @@
       <li>Install with Codex</li>
       <li>Verify with <code>$poochon</code></li>
     </ol>
-    <p class="hero-foot">Free to try. No Poochon account required. Use your existing Codex.</p>
-    <p class="hero-requirements">macOS · Python 3.10+ · Git project · Codex with project Skills and independent review. Your Codex usage still applies.</p>
+    <p class="hero-foot">Free open alpha. No signup. No Poochon API key.</p>
+    <p class="hero-requirements"><a href="./preview-3.2/#install">Preview 3.2 · Setup requirements</a> · Codex usage still applies.</p>
   </div>
 
-  <section class="hero-preview" aria-label="Poochon walkthrough and examples">
-    <div class="preview-top">
-      <span>POOCHON <span aria-hidden="true">/</span> FOR CODEX</span>
-      <span>FREE OPEN ALPHA</span>
-    </div>
-    <div class="preview-tabs" aria-label="Walkthrough and examples" role="tablist" hidden>
-      <button type="button" id="preview-tab-start" role="tab" aria-controls="preview-start" aria-selected="true">Start</button>
-      <button type="button" id="preview-tab-paid" role="tab" aria-controls="preview-paid" aria-selected="false" tabindex="-1">Payment</button>
-      <button type="button" id="preview-tab-saved" role="tab" aria-controls="preview-saved" aria-selected="false" tabindex="-1">Save</button>
-      <button type="button" id="preview-tab-fixed" role="tab" aria-controls="preview-fixed" aria-selected="false" tabindex="-1">Fix</button>
+  <section class="hero-preview" aria-label="Poochon QA capabilities">
+    <div class="preview-tabs" aria-label="QA capabilities and sample evidence" role="tablist" hidden>
+      <button type="button" id="preview-tab-start" role="tab" aria-controls="preview-start" aria-selected="true">Get Started</button>
+      <button type="button" id="preview-tab-coverage" role="tab" aria-controls="preview-coverage" aria-selected="false" tabindex="-1">Test Coverage</button>
+      <button type="button" id="preview-tab-findings" role="tab" aria-controls="preview-findings" aria-selected="false" tabindex="-1">Missed Bugs</button>
+      <button type="button" id="preview-tab-report" role="tab" aria-controls="preview-report" aria-selected="false" tabindex="-1">QA Report</button>
     </div>
     <div class="preview-panel" id="preview-start" role="tabpanel" aria-labelledby="preview-tab-start" tabindex="0">
-      <h2>Get started in 3 steps.</h2>
+      <h2>Add QA to your Codex workflow.</h2>
       <ol class="start-walkthrough">
         <li>
-          <div><strong>Download Poochon</strong><span>Save the official kit in Downloads.</span></div>
-          <code>poochon-kit.zip</code>
+          <div><strong>Download Poochon</strong><span>Save the official <code>poochon-kit.zip</code> in Downloads.</span></div>
         </li>
         <li>
-          <div><strong>Open your project in Codex</strong><span>Paste the install prompt so Codex can find the kit in Downloads.</span></div>
-          <span class="walkthrough-label">Install prompt</span>
+          <div><strong>Install with Codex</strong><span>Open your Git project and paste the full install prompt.</span><code class="workflow-command">Install Poochon.</code></div>
         </li>
         <li>
-          <div><strong>Verify your last change</strong><span>Say <code>$poochon Verify my work.</code></span></div>
-          <code>$poochon</code>
+          <div><strong>Start verifying</strong><span>Select <code>$poochon</code> in your project and request an independent check.</span></div>
         </li>
       </ol>
-      <div class="preview-report">
-        <div><strong>Quality report</strong><span>See what passed, failed or still needs checking.</span></div>
-        <a href="./rebate.html">Sample report <span aria-hidden="true">↗</span></a>
-      </div>
-    </div>
-    <div class="preview-panel" id="preview-paid" role="tabpanel" aria-labelledby="preview-tab-paid" tabindex="0" hidden>
-      <p class="scenario-label">Illustrative scenario</p>
-      <h2>Paid. Still locked.</h2>
-      <p>A customer pays for a membership and sees a receipt. Their account still asks them to upgrade.</p>
-      <dl class="scenario-observations">
-        <div><dt>Checkout</dt><dd>Payment successful</dd></div>
-        <div><dt>Account after checkout</dt><dd>Upgrade to unlock</dd></div>
+      <dl class="workflow-prompts">
+        <div><dt>Before building</dt><dd><code>Use $poochon to independently verify the result.</code></dd></div>
+        <div><dt>After building</dt><dd><code>$poochon Verify my work.</code></dd></div>
       </dl>
-      <p class="scenario-check"><strong>The check</strong> Follow a test purchase through to the account and verify the buyer actually gets access.</p>
+      <a class="preview-link" href="./qa-report.html">View full sample report <span aria-hidden="true">→</span></a>
     </div>
-    <div class="preview-panel" id="preview-saved" role="tabpanel" aria-labelledby="preview-tab-saved" tabindex="0" hidden>
-      <p class="scenario-label">Illustrative scenario</p>
-      <h2>Saved. Then gone.</h2>
-      <p>A customer edits their profile and sees “Saved.” After refreshing the page, their changes disappear.</p>
-      <dl class="scenario-observations">
-        <div><dt>After clicking Save</dt><dd>Saved successfully</dd></div>
-        <div><dt>After a refresh</dt><dd>Old details restored</dd></div>
+    <div class="preview-panel" id="preview-coverage" role="tabpanel" aria-labelledby="preview-tab-coverage" tabindex="0" hidden>
+      <p class="evidence-label">Anonymized isolated verification</p>
+      <h2>More complete test coverage.</h2>
+      <p>Requirement: an owner can start editing saved work from any supported view.</p>
+      <table class="evidence-table">
+        <thead><tr><th scope="col">Test case</th><th scope="col">Initial checks</th><th scope="col">Independent QA</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Authorized work opens</th><td>Not established</td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+          <tr><th scope="row">Edit action across views</th><td>Not established</td><td><span class="qa-status qa-fail">FAIL</span></td></tr>
+          <tr><th scope="row">Edit targets saved work</th><td>Not established</td><td><span class="qa-status qa-blocked">BLOCKED</span></td></tr>
+          <tr><th scope="row">Private controls stay hidden</th><td>Not established</td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+          <tr><th scope="row">No unauthorized execution</th><td>Not established</td><td><span class="qa-status qa-pass">PASS</span></td></tr>
+        </tbody>
+      </table>
+      <dl class="qa-metrics">
+        <div><dt>Initial checks</dt><dd>74/74 CI steps</dd></div>
+        <div><dt>Additional checks</dt><dd>10 QA observations</dd></div>
+        <div><dt>Missed issues</dt><dd>1 confirmed</dd></div>
       </dl>
-      <p class="scenario-check"><strong>The check</strong> Save a change and reopen the page to verify the new details are still there.</p>
+      <p class="evidence-note">CI passed overall. Coverage of each row is unknown. A missing edit action blocked the related target check.</p>
     </div>
-    <div class="preview-panel" id="preview-fixed" role="tabpanel" aria-labelledby="preview-tab-fixed" tabindex="0" hidden>
-      <p class="scenario-label">Illustrative scenario</p>
-      <h2>Fixed. Still broken.</h2>
-      <p>Codex says an export bug is fixed and CI is green. The downloaded file still leaves out the last row.</p>
-      <dl class="scenario-observations">
-        <div><dt>Agent and CI</dt><dd>Fix complete. Checks passed.</dd></div>
-        <div><dt>Downloaded file</dt><dd>Last row missing</dd></div>
+    <div class="preview-panel" id="preview-findings" role="tabpanel" aria-labelledby="preview-tab-findings" tabindex="0" hidden>
+      <p class="evidence-label">Anonymized isolated verification</p>
+      <h2>Find what existing tests missed.</h2>
+      <dl class="finding-steps">
+        <div><dt>Existing checks passed</dt><dd><span class="qa-status qa-pass">PASS</span> CI finished with 74/74 workflow steps.</dd></div>
+        <div><dt>Independent acceptance failed</dt><dd><span class="qa-status qa-fail">FAIL</span> 8/10 observations matched. Owners could open saved work in the alternate view. Neither of its two tested surfaces offered the edit action.</dd></div>
+        <div><dt>Confirmed finding</dt><dd>The standard view offered the edit action. Both tested surfaces omitted it in the alternate view. An isolated browser run and independent review confirmed the workflow gap.</dd></div>
+        <div><dt>Fix independently retested</dt><dd><span class="qa-status qa-pass">PASS</span> 10/10 scoped observations. The restored actions targeted the current saved work.</dd></div>
       </dl>
-      <p class="scenario-check"><strong>The check</strong> Repeat the original failing steps and inspect the actual download.</p>
+      <a class="preview-link" href="./qa-report.html#quality-process">View execution and retest <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="preview-panel" id="preview-report" role="tabpanel" aria-labelledby="preview-tab-report" tabindex="0" hidden>
+      <p class="evidence-label">Public excerpt from an independent review</p>
+      <h2>Professional QA Report.</h2>
+      <p class="qa-report-verdict">Overall verdict <span class="qa-status qa-partial">PARTIAL</span></p>
+      <nav class="report-preview-links" aria-label="Full report sections">
+        <a href="./qa-report.html#test-results">Test Results</a>
+        <a href="./qa-report.html#quality-process">Quality Process</a>
+      </nav>
+      <dl class="report-excerpt">
+        <div><dt>Case</dt><dd>Edit saved work from supported views</dd></div>
+        <div><dt>Expected</dt><dd>The owner can start an edit in each supported view.</dd></div>
+        <div><dt>Observed</dt><dd><span class="qa-status qa-fail">FAIL</span> The alternate view lacked the edit action on both tested surfaces.</dd></div>
+        <div><dt>Independent retest</dt><dd><span class="qa-status qa-pass">PASS</span> 10/10 scoped browser and data observations after the fix.</dd></div>
+        <div><dt>Remaining scope</dt><dd>Production behavior and the broader workflow remain unverified.</dd></div>
+      </dl>
+      <a class="preview-link" href="./qa-report.html">View full sample report <span aria-hidden="true">→</span></a>
     </div>
   </section>
 </section>
@@ -125,13 +137,11 @@
   <p class="copy-status" id="download-copy-status" role="status"></p>
   <a href="./preview-3.2/#install">Open the versioned installation guide <span aria-hidden="true">↗</span></a>
 </section>
-<div class="ticker"><div class="wrap"><span>THE REAL QUESTION</span><strong>Did the outcome survive contact with the actual workflow?</strong><span aria-hidden="true">✳</span></div></div>
 <section class="section wrap" id="cases"><div class="section-intro"><h2>Examples</h2><p>See what a check can test and what an example report looks like.</p></div><div class="case-grid"><article class="case-card"><div class="case-num">01 <span>COMMERCE</span></div><div class="case-art price" aria-hidden="true"><b>$29.00</b><i>→</i><b>$39.00</b></div><h3>Checkout price changed after confirmation</h3><p>A confirmed price could drift before checkout. An independent reviewer found the mismatch. A local scoped retest checked the guard.</p><a href="./checkout.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">02 <span>CONTINUITY</span></div><div class="case-art work" aria-hidden="true"><span>Saved revision</span><b>✓</b><span>Current summary</span><b>?</b></div><h3>Previously saved work appeared to disappear after a question</h3><p>The current summary vanished after an ordinary question, while the saved revision remained. The coding agent found it. A local scoped retest followed.</p><a href="./work.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">03 <span>BUSINESS LOGIC</span></div><div class="case-art rebate" aria-hidden="true"><b>97.45%</b><i>≠</i><b>97.5%</b></div><h3>Rounded values caused an incorrect rebate</h3><p>A controlled regression shows why eligibility must use the exact rate, even when the display rounds to the threshold.</p><a href="./rebate.html">Explore the case ↗</a></article></div></section>
 <section class="section wrap example-demo" aria-labelledby="technical-demo">
 <div><h2 id="technical-demo">Try a technical example.</h2><p>The interactive rebate check shows how an apparently correct number can produce the wrong business result.</p><a href="./rebate-evidence.html">View the test evidence <span aria-hidden="true">↗</span></a></div>
 <div id="demo" class="demo-card" aria-labelledby="demo-title"><div class="demo-top"><span><span class="live-dot"></span> INTERACTIVE CHECK / 01</span><span>~60 SEC</span></div><h2 id="demo-title">A rebate at the edge.</h2><p>2,000 units shipped. A rebate starts when the <strong>exact return rate</strong> reaches 97.5%. It pays 7¢ per returned unit.</p><div class="demo-control"><label for="returned">RETURNED UNITS</label><div class="input-row"><button id="decrease" type="button" aria-label="Decrease returned units by one">−</button><input id="returned" type="number" inputmode="numeric" min="0" max="2000" step="1" value="1949"><button id="increase" type="button" aria-label="Increase returned units by one">+</button></div><button class="boundary-link" id="boundary" type="button">Try 1,950 returns →</button></div><div class="demo-readout" aria-live="polite"><div><span>Shown on screen</span><strong id="shown">97.5%</strong></div><div><span>Actual return rate</span><strong id="exact">97.45%</strong></div><div class="result"><span>Correct rebate</span><strong id="rebate">$0.00</strong></div></div><p class="verdict" id="demo-verdict">One return short. Using the rounded display would pay $136.43 too much.</p><div class="demo-bottom"><span>CONTROLLED EXAMPLE · NO PAYMENT</span><a href="./rebate.html">Sample report ↗</a></div></div></section>
 <section class="section how-band" id="how"><div class="wrap"><div class="section-intro"><h2>What Poochon checks</h2><p>Compare the result with what you asked for using evidence from your project.</p></div><div class="steps"><div class="step"><span>01</span><div><h3>State the promise</h3><p>Freeze one user-visible expectation and its counterexamples before reviewing the implementation.</p></div></div><div class="step"><span>02</span><div><h3>Run the real path</h3><p>Use existing project tests and an isolated workflow. Record the candidate, inputs and observed result.</p></div></div><div class="step"><span>03</span><div><h3>Review independently</h3><p>Report what passed, what failed and what remains unverified, with evidence you can inspect.</p></div></div></div></div></section>
-<section class="section wrap report-block"><div><p class="overline">03 / WHAT YOU GET</p><h2>A result, with <em>receipts.</em></h2><p>See the expectation, execution, observed behavior, risk and next action in one review. A local pass covers only the scope actually tested.</p><a class="button button-light" href="./rebate.html">Open the sample report ↗</a></div><div class="report-visual" aria-label="Illustration of a scoped review"><div class="report-header"><span>POOCHON / REVIEW</span><span>01 / 03</span></div><div class="report-status"><b>!</b><div><small>BUSINESS RULE</small><strong>Boundary failed</strong></div></div><div class="report-line"><span>Expected</span><strong>Exact rate decides eligibility</strong></div><div class="report-line"><span>Observed</span><strong>Rounded display triggered payout</strong></div><div class="report-line"><span>Next</span><strong>Fix the rule and rerun the boundary</strong></div><div class="report-stamp">CONTROLLED REGRESSION ↗</div></div></section>
 <section class="section install-band" id="install">
   <div class="wrap setup-grid">
     <div>

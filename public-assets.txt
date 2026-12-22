@@ -31,6 +31,8 @@ site/preview-3.2/index.html
 site/preview-3.2/poochon-install.py
 site/preview-3.2/poochon-kit.zip
 site/preview-3.2/poochon-preview.zip
+site/qa-evidence.json
+site/qa-report.html
 site/rebate-evidence.html
 site/rebate.html
 site/robots.txt
