@@ -1,0 +1,25 @@
+# Poochon
+
+> Professional QA for your AI coding projects.
+
+Your coding agent builds. Poochon independently verifies. Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.
+
+You define what you need. Codex builds it. Poochon verifies it.
+
+## Current public release
+
+- [Preview 3.3 install guide and checksums](https://poochon.lynxworks.ai/preview-3.3/#install)
+- [Official Codex Kit](https://poochon.lynxworks.ai/preview-3.3/poochon-kit.zip)
+- [GitHub Preview 3.3 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.2)
+- [Download help and feedback](https://poochon.lynxworks.ai/access.html)
+
+Use signed-in Codex on macOS with Python 3.10+ and a local Git project. Start with a project installation. The kit also describes user-scope installation. Verify actual Skill adoption and results in each project. Start from the linked guide and find the official ZIP in Downloads. If the host cannot open it, unzip it once and keep poochon-install.py beside the unopened poochon-preview.zip. ZIP drop and ordinary cross-project verification are still being validated. Normal host permissions still apply.
+
+## First check
+
+In the development conversation, try `$poochon Verify my work.` after the build. After a repair, try `$poochon Verify the fix.` in the same conversation. Use the original requirement and current committed change. If the host lacks the original requirement, ask for the missing context. Before a build, you can ask Codex to plan an independent check and verify that it actually started. These requests do not authorize edits, production access, or deployment.
+
+Poochon reports the tested scope, evidence, and gaps. Independent review and actual local evidence are required for a formal conclusion. Poochon requires no account, invitation, or API key. Your existing Codex usage terms apply.
+
+- [Public examples](https://poochon.lynxworks.ai/#cases)
+- [Privacy and optional activity sharing](https://poochon.lynxworks.ai/access.html#usage)

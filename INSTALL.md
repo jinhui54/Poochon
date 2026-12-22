@@ -1,14 +1,16 @@
 # Install Poochon · Free Open Alpha
 
-Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and signed-in Codex with project Skills and an independent reviewer. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
-
-## Install with your AI agent
-
-Paste the [versioned installation instruction](README.md#install-with-your-ai-agent) into Codex in your Git project, or follow the same steps manually.
+Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and Codex with project Skills. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
 
 ## One download
 
-Save the [Preview 3.3 Codex kit](https://poochon.lynxworks.ai/preview-3.3/poochon-kit.zip) from the official guide or the [named GitHub prerelease](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3). For future versions, start at the [current install page](https://poochon.lynxworks.ai/#install). Compare its SHA-256 with the [official checksums](https://poochon.lynxworks.ai/preview-3.3/#verify). Extract it once into Downloads, verify the extracted installer and client archive against the same checksums, and keep the inner ZIP closed. The installer verifies the inner archive before using it.
+Save the [Codex kit](https://poochon.lynxworks.ai/preview-3.3/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Leave the ZIP in Downloads so Codex can locate it. If Codex cannot open it, extract it once in Finder. Keep the inner ZIP closed. The kit SHA-256 is `f76fb52d30ebce67eb07fefb6ff821ad990f2f806528309d41e3d7a5291402d9`. Open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.4` after installation. The installer checks the inner archive before using it.
+
+Open your project in your signed-in Codex. [Copy the install prompt](https://poochon.lynxworks.ai/preview-3.3/#install) and paste it into that conversation. Codex locates and checks the downloaded files, then asks for any required permission.
+
+> Install Poochon Preview 3.3 in this project. Find the official poochon-kit.zip in Downloads, or the two files if I already unzipped it. Verify the kit and files against https://poochon.lynxworks.ai/preview-3.3/#verify. If needed, unpack the outer ZIP once into a temporary folder. Keep the inner ZIP closed next to its installer. Check macOS, Python 3.10+ and the project’s Git root. Use the official installer with normal permission prompts. Leave app code and Poochon history untouched. Tell me if $poochon is available and how to recover if a step fails.
+
+### Terminal alternative
 
 From your project root, run
 
@@ -18,7 +20,7 @@ python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .
 
 To uninstall this version, use the same command with `--remove`. User edits are protected. Existing evidence is retained.
 
-For a pristine [Preview 3.2](https://poochon.lynxworks.ai/preview-3.2/) installation, add `--upgrade` explicitly. The installer checks every file against the released Preview 3.2 bytes before replacing the Skill on a supported local macOS filesystem. It refuses modified or unknown installations and preserves Mission files and reports. Use the matching old kit for other versions, including [Preview 3.1](https://poochon.lynxworks.ai/preview-3.1/poochon-kit.zip) or [Preview 3](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3/poochon-kit.zip). Reopen an existing Mission before requesting another design.
+For an unchanged Preview 3.2 install, ask Codex to upgrade it with the Preview 3.3 installer’s explicit `--upgrade` option. For other or modified versions, check the matching guide before making changes. The installer preserves local Mission files and reports. Reopen the original Mission before requesting another design. Use your previous kit for removal if you are on [Preview 3.1](https://poochon.lynxworks.ai/preview-3.1/poochon-kit.zip) or [Preview 3](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3/poochon-kit.zip).
 
 ## Free access and feedback
 
@@ -52,13 +54,17 @@ python3 -ISB /path/to/install.py --project .
 
 ## Confirm installation
 
-Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. Once discovered, have Codex run the installed Doctor as shown in the [versioned guide](https://poochon.lynxworks.ai/preview-3.3/#confirm). An installer success message confirms only the file installation. If Codex still cannot select the Skill, [share the activation block](https://poochon.lynxworks.ai/access.html#feedback) without code or logs.
+Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. An installer success message only confirms installation. If Codex still cannot select the Skill, [share the activation block](https://poochon.lynxworks.ai/access.html#feedback) without code or logs.
 
-Try one requirement from a change you just made. For example, if your app supports account switching, ask in Codex.
+Say `$poochon Verify my work.` in the conversation where you made the change. For more context, copy this prompt.
 
-> $poochon Check whether a slow response from account A can restore A’s links after I switch to B. Set the expectation from this requirement first. Use the existing project tests or a local browser with synthetic accounts only. Keep the code unchanged. Show the actual response order, visible links and any gaps.
+> $poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.
 
-Ask for the tested version, the expected and observed behavior and the local evidence you can inspect. If remote design is unavailable, ask to continue the same check with an independent local reviewer. If the prior request is still running or its outcome is unknown, keep its original receipt and check its status before any new request. If a browser or fixture is unavailable, keep that part unverified. The [demo](https://poochon.lynxworks.ai/#demo) and [sample report](https://poochon.lynxworks.ai/rebate.html) are examples only.
+After you fix an issue, say `$poochon Verify the fix.` in the same conversation. You can also use this prompt.
+
+> $poochon Recheck the same issue after my fix using the original requirements. Show what passed, what still fails, and what you could not verify.
+
+Ask for the tested version, the expected and observed behavior and the local evidence you can inspect. If a browser or fixture is unavailable, keep that part unverified. The [demo](https://poochon.lynxworks.ai/#demo) and [sample report](https://poochon.lynxworks.ai/rebate.html) are examples only.
 
 Keep local checks labeled as local. Review information before sharing it with a remote model. Keep credentials, raw project files, private reports and customer records out of remote requests. Your Codex usage terms still apply.
 

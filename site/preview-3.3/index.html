@@ -7,6 +7,15 @@
   <meta name="description" content="Official versioned guide and verified Codex installer for Poochon Preview 3.3.">
   <link rel="canonical" href="https://poochon.lynxworks.ai/preview-3.3/">
   <link rel="stylesheet" href="../cases.css">
+  <script src="../install.js" defer></script>
+  <style>
+    .copy-prompt { display: block; width: 100%; font: inherit; resize: vertical; padding: .65rem; margin: .4rem 0; }
+    .copy-button { min-height: 44px; font: inherit; padding: .4rem .65rem; }
+    .copy-status:not(:empty) { margin-left: .35rem; }
+    code { overflow-wrap: anywhere; }
+    pre { overflow-x: auto; }
+    summary { cursor: pointer; }
+  </style>
 </head>
 <body>
   <header><div class="wrap"><nav>
@@ -15,16 +24,35 @@
   </nav></div></header>
   <main class="wrap">
     <h1>Install Poochon Preview 3.3</h1>
-    <p>Use this prerelease in your existing signed-in Codex project or follow the terminal steps below. <a href="../index.html#install">Current install entry</a> · <a href="https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3">Preview 3.3 on GitHub</a></p>
+    <p>Use macOS, Python 3.10 or newer, and signed-in Codex with Skills. You can install before opening a Git project. For your first check, open the project you worked on. Poochon is free to try. Your Codex usage still applies.</p>
+    <p><a href="./poochon-kit.zip" download>Download the Kit for Codex</a> · <a href="../index.html#install">Currently published version</a> · <a href="https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3">Preview 3.3 on GitHub</a></p>
     <section class="panel accent" id="install">
-      <h2>Install in the current Git project</h2>
+      <h2>Install from the kit in Codex</h2>
+      <p>If Codex can read the ZIP as an attachment, drop the kit into Codex. Or point it to the file in Downloads. Paste <strong>Install Poochon.</strong> and follow the usual permission prompts. If Codex can’t read the archive, follow the manual steps below.</p>
+      <h3>Manual fallback</h3>
       <ol>
-        <li>Check that Codex supports project Skills in a local macOS Git checkout. Confirm Python 3.10 or newer with <code>python3 --version</code> and find the project root with <code>git rev-parse --show-toplevel</code>. If any requirement is missing, report which one and stop.</li>
-        <li>Check for a Poochon Skill in the project’s <code>.agents/skills/poochon/</code> and the user’s <code>~/.agents/skills/poochon/</code> and <code>~/.codex/skills/poochon/</code>. Keep the existing scope. If multiple installs exist or the owner customized the files, stop and report the conflict.</li>
-        <li>Use the Preview 3.3 assets and SHA-256 checks below. Verify the complete kit before extracting, or use the matching installer and archive pair. Leave the inner ZIP closed. Run the verified installer from the project root, with both files in the same download directory.</li>
+        <li><strong>Unzip the outer kit once.</strong> Open START-HERE.html inside the extracted folder. Leave poochon-install.py and poochon-preview.zip there together. Leave the inner ZIP closed.</li>
+        <li><strong>Open your project in Codex.</strong> Use the conversation where you worked on the feature.</li>
+        <li><strong>Copy the install prompt.</strong> Paste it into that conversation and follow the usual Codex permissions.</li>
+        <li><strong><a href="#first-check">Verify with $poochon.</a></strong> Ask for a first check of your feature after the Skill is available.</li>
       </ol>
-      <pre><code>python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .</code></pre>
-      <p>Add <code>--upgrade</code> for a pristine Preview 3.2 install. A supported upgrade swaps the installed Skill directory in one operation and keeps existing Mission evidence. Other versions and modified files need the original kit or manual review. Use <code>--user</code> in place of <code>--project .</code> only to explicitly manage a user-wide installation.</p>
+      <label for="agent-install-prompt">Project-only installation prompt for Codex</label>
+      <textarea class="copy-prompt" id="agent-install-prompt" rows="6" readonly spellcheck="false">Install Poochon Preview 3.3 in this project from the kit I just downloaded and unzipped. Find the project’s Git root and the two kit files in Downloads. Match them to https://poochon.lynxworks.ai/preview-3.3/#verify, check macOS and Python 3.10+, and run the matching installer in this project after any required permission prompt. Leave app code and existing Poochon history untouched. Tell me whether $poochon is available here. If a step fails, tell me exactly what to do next.</textarea>
+      <button type="button" class="copy-button" id="copy-install-prompt" hidden>Copy install prompt</button><span class="copy-status" id="copy-install-status" role="status"></span>
+    </section>
+    <section class="panel" id="confirm">
+      <h2>Check that $poochon is available</h2>
+      <p>Once Codex confirms the install, open the Skill picker in the same project and look for <strong>$poochon</strong>. If it’s missing, refresh or reopen the project and try again. If it still doesn’t appear, ask where it was installed and which step failed. You can also <a href="../access.html#feedback">get help with the blocked step</a>.</p>
+      <p>After installation, Doctor can confirm the installed build. A first check still needs actual evidence before it can verify your feature.</p>
+    </section>
+    <section class="panel" id="first-check">
+      <h2>Verify your first feature</h2>
+      <label for="first-check-text">Ask in the original project conversation.</label>
+      <textarea class="copy-prompt" id="first-check-text" rows="4" readonly spellcheck="false">$poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.</textarea>
+      <p>In your original project conversation, try <strong>$poochon Verify my work.</strong>, <strong>$poochon Verify the fix.</strong> or <strong>$poochon Is this ready to ship?</strong> These phrases do not authorize edits, production access or deployment.</p>
+      <p>Open the report link in the same conversation. Look for what ran, what passed or failed, and anything the check could not verify.</p>
+      <label for="retest-text">After a fix</label>
+      <textarea class="copy-prompt" id="retest-text" rows="3" readonly spellcheck="false">$poochon Recheck the same issue after my fix using the original requirements. Show what passed, what still fails, and what you could not verify.</textarea>
     </section>
     <section class="panel" id="verify">
       <h2>Verify the official release</h2>
@@ -34,29 +62,18 @@
         <li><a href="./SHA256SUMS">SHA-256 checksums for Preview 3.3</a></li>
       </ul>
       <p>After installation, Doctor shows client build <code>r2.3-preview.3.3-p04.4</code>. Use the kit checksum to identify the exact files.</p>
-      <p>Compare the SHA-256 of each downloaded file with its entry in the official versioned checksum file. When using the kit, check the extracted installer and archive against those entries as well. Keep the published names. Stop if a file or checksum is missing or differs. The installer verifies the archive before running the bundled code.</p>
+      <p>Compare the SHA-256 of each downloaded file with its entry in the official versioned checksum file. When using the kit, check the extracted installer and archive against those entries as well. Keep the published names. Stop if a file or checksum is missing or differs. The installer verifies the archive before running the bundled code. The SHA-256 of the outer ZIP includes its offline START-HERE.html guide.</p>
       <pre><code>shasum -a 256 poochon-kit.zip
 shasum -a 256 poochon-install.py poochon-preview.zip</code></pre>
       <p><a href="../preview-3.2/">Preview 3.2 downloads and checksums</a></p>
     </section>
-    <section class="panel" id="confirm">
-      <h2>Confirm Codex can use the Skill</h2>
-      <p>Open the same project in Codex. Select <strong>$poochon</strong> in the Skill picker and have Codex run the installed Doctor from the project root.</p>
-      <pre><code>python3 -EsB .agents/skills/poochon/room.py doctor</code></pre>
-      <p>For a user-wide installation, use the installed <code>room.py</code> under <code>~/.agents/skills/poochon/</code>. If the Skill picker cannot find Poochon, refresh or reopen the project. Report which checks actually ran and any gaps. A direct terminal launch confirms the client can run. Host readiness requires Codex to select and run the Skill.</p>
-      <p>With permission for an external connection, <code>doctor --online</code> checks Remote QI’s public version endpoint. Report connectivity and authorization separately. Confirm the project has suitable local tools and synthetic fixtures before doing any tests.</p>
-    </section>
-    <section class="panel" id="first-check">
-      <h2>Start a check whenever you’re ready</h2>
-      <blockquote><p>$poochon Check whether the change we just made meets the user’s requirement. Use approved local tools and synthetic data. Show the result and anything you could not verify.</p></blockquote>
-      <p>Codex needs a separate reviewer to verify actual evidence. With no independent reviewer, the check remains unverified. If remote design is unavailable, ask to continue the same check locally with an independent reviewer. Keep the original request if its outcome is unknown.</p>
-      <p>To check progress, ask <strong>$poochon</strong> to open the current quality report in the same conversation. It stays local and creates no new test run.</p>
-      <p>Installing the Skill leaves application code, production and test execution untouched. Any remote design needs permission to send the minimal brief. <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
-    </section>
-    <section class="panel" id="remove">
-      <h2>Remove the Skill</h2>
-      <p>Use the same versioned installer and archive that match the installed files. Add <code>--remove</code> to the original command. Review any changes reported by the installer before manual removal. Existing Mission files and reports are retained.</p>
-    </section>
+    <details class="panel" id="remove">
+      <summary>Technical details, upgrades and removal</summary>
+      <p>Run the verified wrapper from the Git project root, with the matching inner ZIP next to it. To install for your user without choosing a project, use <code>--user</code> instead of <code>--project .</code>. Keep the existing scope and stop if the project and user-wide installs conflict.</p>
+      <pre><code>python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .</code></pre>
+      <p>Add <code>--upgrade</code> for a pristine Preview 3.2 install. Supported upgrades preserve existing check history. Other versions and modified files need the original kit or review. Add <code>--remove</code> with the matching kit to remove the Skill. Existing reports are retained.</p>
+      <p>Tests run locally. Remote design needs permission to send a minimal, sanitized description. <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
+    </details>
   </main>
 </body>
 </html>

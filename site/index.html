@@ -2,61 +2,181 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Check whether your Codex change delivers what you asked for. Run independent acceptance checks on your own project with the free Poochon Skill.">
-<title>Poochon | Verify what your coding agent built</title>
-<link rel="stylesheet" href="./style.css"><script src="./metrics.js" defer></script><script src="./demo.js" defer></script><script src="./install.js" defer></script>
+<meta name="description" content="Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.">
+<title>Professional QA for your AI coding projects. | Poochon</title>
+<link rel="stylesheet" href="./style.css"><script src="./metrics.js" defer></script><script src="./demo.js" defer></script><script src="./start.js" defer></script>
 
 <link rel="canonical" href="https://poochon.lynxworks.ai/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poochon">
-<meta property="og:title" content="Poochon | Verify what your coding agent built">
-<meta property="og:description" content="Check whether your Codex change delivers what you asked for. Run independent acceptance checks on your own project with the free Poochon Skill.">
+<meta property="og:title" content="Professional QA for your AI coding projects. | Poochon">
+<meta property="og:description" content="Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.">
 <meta property="og:url" content="https://poochon.lynxworks.ai/">
 <meta property="og:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Poochon homepage and the interactive rebate example">
+<meta property="og:image:alt" content="Poochon homepage showing the three steps to start verifying in Codex">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Poochon | Verify what your coding agent built">
-<meta name="twitter:description" content="Check whether your Codex change delivers what you asked for. Run independent acceptance checks on your own project with the free Poochon Skill.">
+<meta name="twitter:title" content="Professional QA for your AI coding projects. | Poochon">
+<meta name="twitter:description" content="Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.">
 <meta name="twitter:image" content="https://poochon.lynxworks.ai/social-card.png">
-<meta name="twitter:image:alt" content="Poochon homepage and the interactive rebate example">
+<meta name="twitter:image:alt" content="Poochon homepage showing the three steps to start verifying in Codex">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="site-head"><div class="wrap head-inner"><a class="brand" href="#top" aria-label="Poochon home"><span class="brand-mark" aria-hidden="true">✳</span>Poochon<span class="period">.</span></a><nav aria-label="Main navigation"><a href="#cases">Cases</a><a href="#how">How it works</a><a href="#install">Get started</a></nav><a class="head-access" href="./preview-3.3/">Install guide ↗</a></div></header>
+<header class="site-head"><div class="wrap head-inner"><a class="brand" href="#top" aria-label="Poochon home"><span class="brand-mark" aria-hidden="true">✳</span>Poochon<span class="period">.</span></a><nav aria-label="Main navigation"><a href="#install">Getting started</a><a href="#cases">Examples</a><a href="#how">How it works</a></nav><a class="head-access" href="./preview-3.3/poochon-kit.zip" download data-install-click data-download-kit>Download for Codex <span aria-hidden="true">↓</span></a></div></header>
 <main id="main">
 <section class="hero wrap" id="top">
-<div class="hero-copy">
-  <div class="eyebrow">✳ &nbsp; A second set of eyes for code</div>
-  <h1>Your AI says it’s done. <em>Is it really?</em></h1>
-  <p class="hero-sub">Independently verify what your coding agent built.</p>
-  <p class="hero-body">Catch missed requirements, business logic errors and broken workflows before you ship.</p>
-  <div class="hero-actions">
-    <details class="agent-install">
-      <summary class="button button-primary">Install with your AI agent</summary>
-      <div class="install-instruction">
-        <label for="agent-install-prompt">Paste this instruction into your Codex project.</label>
-        <textarea id="agent-install-prompt" rows="6" readonly spellcheck="false">Install Poochon Preview 3.3 using https://poochon.lynxworks.ai/preview-3.3/. Check compatibility with signed-in Codex, verify the versioned kit, install the Skill in this Git project, and confirm Codex can find it. Leave application code unchanged. Skip production access and tests.</textarea>
-        <button id="copy-install-prompt" class="button button-light" type="button" hidden>Copy instruction</button>
-        <p id="copy-install-status" class="copy-status" role="status"></p>
-        <a href="./preview-3.3/">Preview 3.3 downloads and checksums ↗</a>
-      </div>
-    </details>
-    <a class="text-action" href="#demo">Try the 60-second demo ↓</a>
+  <div class="hero-copy">
+    <h1>Professional QA for your <em>AI coding projects.</em></h1>
+    <p class="hero-sub">Your coding agent builds. Poochon independently verifies.</p>
+    <p class="hero-body">Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship.</p>
+    <dl class="team-roles" aria-label="Who does what">
+      <div><dt>You</dt><dd>Define what you need.</dd></div>
+      <div><dt>Codex</dt><dd>Build it.</dd></div>
+      <div><dt>Poochon</dt><dd>Verify it.</dd></div>
+    </dl>
+    <div class="hero-actions">
+      <a class="button button-primary" href="./preview-3.3/poochon-kit.zip" download data-install-click data-download-kit>Download for Codex <span aria-hidden="true">↓</span></a>
+      <a class="button button-light" href="#install-prompt" data-copy-target="install-prompt" data-copy-status="hero-copy-status">Copy install prompt</a>
+    </div>
+    <p class="copy-status" id="hero-copy-status" role="status"></p>
+    <ol class="hero-path" aria-label="First-use steps">
+      <li>Download</li>
+      <li>Install with Codex</li>
+      <li>Verify with <code>$poochon</code></li>
+    </ol>
+    <p class="hero-foot">Free to try. No Poochon account required. Use your existing Codex.</p>
+    <p class="hero-requirements">macOS · Python 3.10+ · Git project · Codex with project Skills and independent review. Your Codex usage still applies.</p>
   </div>
-  <p class="hero-foot">FREE OPEN ALPHA &nbsp; · &nbsp; NO SIGNUP &nbsp; · &nbsp; NO POOCHON API KEY</p>
-  <p>For Codex on macOS. <a href="#install">Manual installation</a></p>
-</div>
-<div id="demo" class="demo-card" aria-labelledby="demo-title"><div class="demo-top"><span><span class="live-dot"></span> INTERACTIVE CHECK / 01</span><span>~60 SEC</span></div><h2 id="demo-title">A rebate at the edge.</h2><p>2,000 units shipped. A rebate starts when the <strong>exact return rate</strong> reaches 97.5%. It pays 7¢ per returned unit.</p><div class="demo-control"><label for="returned">RETURNED UNITS</label><div class="input-row"><button id="decrease" type="button" aria-label="Decrease returned units by one">−</button><input id="returned" type="number" inputmode="numeric" min="0" max="2000" step="1" value="1949"><button id="increase" type="button" aria-label="Increase returned units by one">+</button></div><button class="boundary-link" id="boundary" type="button">Try 1,950 returns →</button></div><div class="demo-readout" aria-live="polite"><div><span>Shown on screen</span><strong id="shown">97.5%</strong></div><div><span>Actual return rate</span><strong id="exact">97.45%</strong></div><div class="result"><span>Correct rebate</span><strong id="rebate">$0.00</strong></div></div><p class="verdict" id="demo-verdict">One return short. Using the rounded display would pay $136.43 too much.</p><div class="demo-bottom"><span>CONTROLLED EXAMPLE · NO PAYMENT</span><a href="./rebate.html">Sample report ↗</a></div></div>
+
+  <section class="hero-preview" aria-label="Poochon walkthrough and examples">
+    <div class="preview-top">
+      <span>POOCHON <span aria-hidden="true">/</span> FOR CODEX</span>
+      <span>FREE OPEN ALPHA</span>
+    </div>
+    <div class="preview-tabs" aria-label="Walkthrough and examples" role="tablist" hidden>
+      <button type="button" id="preview-tab-start" role="tab" aria-controls="preview-start" aria-selected="true">Start</button>
+      <button type="button" id="preview-tab-paid" role="tab" aria-controls="preview-paid" aria-selected="false" tabindex="-1">Payment</button>
+      <button type="button" id="preview-tab-saved" role="tab" aria-controls="preview-saved" aria-selected="false" tabindex="-1">Save</button>
+      <button type="button" id="preview-tab-fixed" role="tab" aria-controls="preview-fixed" aria-selected="false" tabindex="-1">Fix</button>
+    </div>
+    <div class="preview-panel" id="preview-start" role="tabpanel" aria-labelledby="preview-tab-start" tabindex="0">
+      <h2>Get started in 3 steps.</h2>
+      <ol class="start-walkthrough">
+        <li>
+          <div><strong>Download Poochon</strong><span>Save the official kit in Downloads.</span></div>
+          <code>poochon-kit.zip</code>
+        </li>
+        <li>
+          <div><strong>Open your project in Codex</strong><span>Paste the install prompt so Codex can find the kit in Downloads.</span></div>
+          <span class="walkthrough-label">Install prompt</span>
+        </li>
+        <li>
+          <div><strong>Verify your last change</strong><span>Say <code>$poochon Verify my work.</code></span></div>
+          <code>$poochon</code>
+        </li>
+      </ol>
+      <div class="preview-report">
+        <div><strong>Quality report</strong><span>See what passed, failed or still needs checking.</span></div>
+        <a href="./rebate.html">Sample report <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+    <div class="preview-panel" id="preview-paid" role="tabpanel" aria-labelledby="preview-tab-paid" tabindex="0" hidden>
+      <p class="scenario-label">Illustrative scenario</p>
+      <h2>Paid. Still locked.</h2>
+      <p>A customer pays for a membership and sees a receipt. Their account still asks them to upgrade.</p>
+      <dl class="scenario-observations">
+        <div><dt>Checkout</dt><dd>Payment successful</dd></div>
+        <div><dt>Account after checkout</dt><dd>Upgrade to unlock</dd></div>
+      </dl>
+      <p class="scenario-check"><strong>The check</strong> Follow a test purchase through to the account and verify the buyer actually gets access.</p>
+    </div>
+    <div class="preview-panel" id="preview-saved" role="tabpanel" aria-labelledby="preview-tab-saved" tabindex="0" hidden>
+      <p class="scenario-label">Illustrative scenario</p>
+      <h2>Saved. Then gone.</h2>
+      <p>A customer edits their profile and sees “Saved.” After refreshing the page, their changes disappear.</p>
+      <dl class="scenario-observations">
+        <div><dt>After clicking Save</dt><dd>Saved successfully</dd></div>
+        <div><dt>After a refresh</dt><dd>Old details restored</dd></div>
+      </dl>
+      <p class="scenario-check"><strong>The check</strong> Save a change and reopen the page to verify the new details are still there.</p>
+    </div>
+    <div class="preview-panel" id="preview-fixed" role="tabpanel" aria-labelledby="preview-tab-fixed" tabindex="0" hidden>
+      <p class="scenario-label">Illustrative scenario</p>
+      <h2>Fixed. Still broken.</h2>
+      <p>Codex says an export bug is fixed and CI is green. The downloaded file still leaves out the last row.</p>
+      <dl class="scenario-observations">
+        <div><dt>Agent and CI</dt><dd>Fix complete. Checks passed.</dd></div>
+        <div><dt>Downloaded file</dt><dd>Last row missing</dd></div>
+      </dl>
+      <p class="scenario-check"><strong>The check</strong> Repeat the original failing steps and inspect the actual download.</p>
+    </div>
+  </section>
+</section>
+<section class="wrap download-next" id="download-next" aria-labelledby="download-next-title" hidden>
+  <h2 id="download-next-title" tabindex="-1">What to do after downloading</h2>
+  <ol>
+    <li>Save <code>poochon-kit.zip</code> in Downloads. If Codex cannot open it, unzip it once in Finder.</li>
+    <li>Open the project you want to check in Codex.</li>
+    <li><a href="#install-prompt" data-copy-target="install-prompt" data-copy-status="download-copy-status">Copy the installation prompt</a> and paste it into Codex.</li>
+    <li>Start verifying with <a href="#first-check"><code>$poochon</code></a> once Codex confirms installation.</li>
+  </ol>
+  <p class="copy-status" id="download-copy-status" role="status"></p>
+  <a href="./preview-3.3/#install">Open the versioned installation guide <span aria-hidden="true">↗</span></a>
 </section>
 <div class="ticker"><div class="wrap"><span>THE REAL QUESTION</span><strong>Did the outcome survive contact with the actual workflow?</strong><span aria-hidden="true">✳</span></div></div>
-<section class="section wrap" id="cases"><div class="section-intro"><p class="overline">01 / WHAT GETS MISSED</p><h2>The change looked finished. <em>The journey said otherwise.</em></h2><p>Three bounded examples show the gap between an implementation and the result a user expects.</p></div><div class="case-grid"><article class="case-card"><div class="case-num">01 <span>COMMERCE</span></div><div class="case-art price" aria-hidden="true"><b>$29.00</b><i>→</i><b>$39.00</b></div><h3>Checkout price changed after confirmation</h3><p>A confirmed price could drift before checkout. An independent reviewer found the mismatch. A local scoped retest checked the guard.</p><a href="./checkout.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">02 <span>CONTINUITY</span></div><div class="case-art work" aria-hidden="true"><span>Saved revision</span><b>✓</b><span>Current summary</span><b>?</b></div><h3>Previously saved work appeared to disappear after a question</h3><p>The current summary vanished after an ordinary question, while the saved revision remained. The coding agent found it. A local scoped retest followed.</p><a href="./work.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">03 <span>BUSINESS LOGIC</span></div><div class="case-art rebate" aria-hidden="true"><b>97.45%</b><i>≠</i><b>97.5%</b></div><h3>Rounded values caused an incorrect rebate</h3><p>A controlled regression shows why eligibility must use the exact rate, even when the display rounds to the threshold.</p><a href="./rebate.html">Explore the case ↗</a></article></div></section>
-<section class="section how-band" id="how"><div class="wrap"><div class="section-intro"><p class="overline">02 / THE METHOD</p><h2>A check that can <em>disagree.</em></h2><p>A separate reviewer compares the user promise to evidence from the actual change.</p></div><div class="steps"><div class="step"><span>01</span><div><h3>State the promise</h3><p>Freeze one user-visible expectation and its counterexamples before reviewing the implementation.</p></div></div><div class="step"><span>02</span><div><h3>Run the real path</h3><p>Use existing project tests and an isolated workflow. Record the candidate, inputs and observed result.</p></div></div><div class="step"><span>03</span><div><h3>Review independently</h3><p>Report what passed, what failed and what remains unverified, with evidence you can inspect.</p></div></div></div></div></section>
+<section class="section wrap" id="cases"><div class="section-intro"><h2>Examples</h2><p>See what a check can test and what an example report looks like.</p></div><div class="case-grid"><article class="case-card"><div class="case-num">01 <span>COMMERCE</span></div><div class="case-art price" aria-hidden="true"><b>$29.00</b><i>→</i><b>$39.00</b></div><h3>Checkout price changed after confirmation</h3><p>A confirmed price could drift before checkout. An independent reviewer found the mismatch. A local scoped retest checked the guard.</p><a href="./checkout.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">02 <span>CONTINUITY</span></div><div class="case-art work" aria-hidden="true"><span>Saved revision</span><b>✓</b><span>Current summary</span><b>?</b></div><h3>Previously saved work appeared to disappear after a question</h3><p>The current summary vanished after an ordinary question, while the saved revision remained. The coding agent found it. A local scoped retest followed.</p><a href="./work.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">03 <span>BUSINESS LOGIC</span></div><div class="case-art rebate" aria-hidden="true"><b>97.45%</b><i>≠</i><b>97.5%</b></div><h3>Rounded values caused an incorrect rebate</h3><p>A controlled regression shows why eligibility must use the exact rate, even when the display rounds to the threshold.</p><a href="./rebate.html">Explore the case ↗</a></article></div></section>
+<section class="section wrap example-demo" aria-labelledby="technical-demo">
+<div><h2 id="technical-demo">Try a technical example.</h2><p>The interactive rebate check shows how an apparently correct number can produce the wrong business result.</p><a href="./rebate-evidence.html">View the test evidence <span aria-hidden="true">↗</span></a></div>
+<div id="demo" class="demo-card" aria-labelledby="demo-title"><div class="demo-top"><span><span class="live-dot"></span> INTERACTIVE CHECK / 01</span><span>~60 SEC</span></div><h2 id="demo-title">A rebate at the edge.</h2><p>2,000 units shipped. A rebate starts when the <strong>exact return rate</strong> reaches 97.5%. It pays 7¢ per returned unit.</p><div class="demo-control"><label for="returned">RETURNED UNITS</label><div class="input-row"><button id="decrease" type="button" aria-label="Decrease returned units by one">−</button><input id="returned" type="number" inputmode="numeric" min="0" max="2000" step="1" value="1949"><button id="increase" type="button" aria-label="Increase returned units by one">+</button></div><button class="boundary-link" id="boundary" type="button">Try 1,950 returns →</button></div><div class="demo-readout" aria-live="polite"><div><span>Shown on screen</span><strong id="shown">97.5%</strong></div><div><span>Actual return rate</span><strong id="exact">97.45%</strong></div><div class="result"><span>Correct rebate</span><strong id="rebate">$0.00</strong></div></div><p class="verdict" id="demo-verdict">One return short. Using the rounded display would pay $136.43 too much.</p><div class="demo-bottom"><span>CONTROLLED EXAMPLE · NO PAYMENT</span><a href="./rebate.html">Sample report ↗</a></div></div></section>
+<section class="section how-band" id="how"><div class="wrap"><div class="section-intro"><h2>What Poochon checks</h2><p>Compare the result with what you asked for using evidence from your project.</p></div><div class="steps"><div class="step"><span>01</span><div><h3>State the promise</h3><p>Freeze one user-visible expectation and its counterexamples before reviewing the implementation.</p></div></div><div class="step"><span>02</span><div><h3>Run the real path</h3><p>Use existing project tests and an isolated workflow. Record the candidate, inputs and observed result.</p></div></div><div class="step"><span>03</span><div><h3>Review independently</h3><p>Report what passed, what failed and what remains unverified, with evidence you can inspect.</p></div></div></div></div></section>
 <section class="section wrap report-block"><div><p class="overline">03 / WHAT YOU GET</p><h2>A result, with <em>receipts.</em></h2><p>See the expectation, execution, observed behavior, risk and next action in one review. A local pass covers only the scope actually tested.</p><a class="button button-light" href="./rebate.html">Open the sample report ↗</a></div><div class="report-visual" aria-label="Illustration of a scoped review"><div class="report-header"><span>POOCHON / REVIEW</span><span>01 / 03</span></div><div class="report-status"><b>!</b><div><small>BUSINESS RULE</small><strong>Boundary failed</strong></div></div><div class="report-line"><span>Expected</span><strong>Exact rate decides eligibility</strong></div><div class="report-line"><span>Observed</span><strong>Rounded display triggered payout</strong></div><div class="report-line"><span>Next</span><strong>Fix the rule and rerun the boundary</strong></div><div class="report-stamp">CONTROLLED REGRESSION ↗</div></div></section>
-<section class="section install-band" id="install"><div class="wrap install-grid"><div><p class="overline">04 / START LOCALLY</p><h2>Bring a second reviewer into your <em>Codex project.</em></h2><p>Download the kit and install it in a trusted Git project. Open that project in Codex, choose $poochon and describe a committed change. A local independent reviewer checks the evidence. Free during open alpha. No signup, invitation or Poochon API key is required. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls.</p><div class="install-links"><a href="./preview-3.3/poochon-kit.zip" download data-install-click>Download the Codex kit ↓</a><a href="./preview-3.3/#verify">Verify files ↗</a></div><p class="install-note">Extract poochon-kit.zip once in Downloads. Keep the inner ZIP closed. Use macOS, Python 3.10+, Git and Codex. Run the command from your project root. Check the <a href="./preview-3.3/#verify">file hashes</a> first.</p></div><div class="terminal"><div class="terminal-bar"><span>● &nbsp;● &nbsp;●</span> YOUR PROJECT / TERMINAL</div><div class="terminal-content"><p>01 / INSTALL</p><pre><code>python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .</code></pre><p>02 / SELECT THE SKILL IN CODEX</p><pre><code>$poochon Check whether the change we just made meets the user requirement. Freeze the expected outcome, run relevant project tests, and show what passed, failed, or remains unverified.</code></pre><p>03 / REMOVE</p><pre><code>python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project . --remove</code></pre></div></div></div></section>
+<section class="section install-band" id="install">
+  <div class="wrap setup-grid">
+    <div>
+      <h2>Install in your Codex project.</h2>
+      <ol class="setup-steps">
+        <li><strong>Save the kit in Downloads.</strong> Use the install prompt from your project. If Codex cannot open the kit, unzip it once in Finder and keep both files together.</li>
+        <li><strong>Open your project in Codex.</strong> Copy the install prompt and paste it into the conversation for that project.</li>
+        <li><strong>Find <code>$poochon</code> in Codex.</strong> Select it and paste your first verification request. If you don’t see it, reopen the project and check again.</li>
+      </ol>
+      <p class="small">ZIP drop is still being verified across Codex hosts. Use the Downloads approach above for Preview 3.3.</p>
+      <div class="install-links">
+        <a href="./preview-3.3/poochon-kit.zip" download data-install-click data-download-kit>Download the kit <span aria-hidden="true">↓</span></a>
+        <a href="./preview-3.3/#install">Install, check versions or remove <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+    <div class="setup-prompts">
+      <div class="prompt-panel">
+        <label for="install-prompt">Install prompt</label>
+        <textarea id="install-prompt" rows="6" readonly spellcheck="false">Install Poochon Preview 3.3 in this project. Find the official poochon-kit.zip in Downloads, or the two files if I already unzipped it. Verify the kit and files against https://poochon.lynxworks.ai/preview-3.3/#verify. If needed, unpack the outer ZIP once into a temporary folder. Keep the inner ZIP closed next to its installer. Check macOS, Python 3.10+ and the project’s Git root. Use the official installer with normal permission prompts. Leave app code and Poochon history untouched. Tell me if $poochon is available and how to recover if a step fails.</textarea>
+        <button type="button" class="prompt-copy" data-copy-target="install-prompt" data-copy-status="install-copy-status" hidden>Copy install prompt</button>
+        <p class="copy-status" id="install-copy-status" role="status"></p>
+      </div>
+      <div class="prompt-panel" id="first-check">
+        <label for="first-prompt">First verification</label>
+        <p>After a build, try <code>$poochon Verify my work.</code> in the conversation that already has the original requirement. If the requirement is missing, expect Codex to ask which change you mean.</p>
+        <details class="retest-example"><summary>Plan a check before building</summary><p>Try “Build this feature and use $poochon to independently verify it before marking it complete.” Ask Codex to show what it will check before coding. This preview requires the host to actually start an independent review.</p></details>
+        <p>For a release check, try <code>$poochon Is this ready to ship?</code> and review the scope of the result before deciding.</p>
+        <p class="small">If the Skill picker already adds <code>$poochon</code>, paste the rest of the prompt.</p>
+        <textarea id="first-prompt" rows="5" readonly spellcheck="false">$poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.</textarea>
+        <button type="button" class="prompt-copy" data-copy-target="first-prompt" data-copy-status="first-copy-status" hidden>Copy verification prompt</button>
+        <p class="copy-status" id="first-copy-status" role="status"></p>
+        <details class="retest-example">
+          <summary>Recheck after a fix</summary>
+          <p>In the same conversation, say <code>$poochon Verify the fix.</code></p>
+          <label for="retest-prompt">Retest prompt</label>
+          <textarea id="retest-prompt" rows="4" readonly spellcheck="false">$poochon Recheck the same issue after my fix using the original requirements. Show what passed, what still fails, and what you could not verify.</textarea>
+          <button type="button" class="prompt-copy" data-copy-target="retest-prompt" data-copy-status="retest-copy-status" hidden>Copy recheck prompt</button>
+          <p class="copy-status" id="retest-copy-status" role="status"></p>
+        </details>
+      </div>
+    </div>
+  </div>
+</section>
 <section class="section wrap trust" id="privacy"><div class="section-intro"><p class="overline">05 / YOUR WORK STAYS YOURS</p><h2>Scope first. <em>Evidence always.</em></h2></div><div class="trust-grid"><div><span class="trust-icon">◎</span><h3>Local client</h3><p>Your agent needs a separate reviewer, a session ID and an isolated local test setup. Unavailable checks stay unverified. <a href="./access.html#usage">Optional activity sharing ↗</a></p></div><div><span class="trust-icon">⌁</span><h3>Open access</h3><p>Download the Skill now. No invitation, application or signup is needed. Keep raw code and test evidence in your project. With your authorization, remote QI can use a minimal sanitized brief for free professional test design; code, paths, raw inputs and evidence stay local. Actual tests run independently with your local agent. Remote professional design is free during open alpha, subject to service safety and global budget controls. Your Coding Agent usage costs still apply. <a href="./access.html">Install and feedback ↗</a></p></div><div><span class="trust-icon">⊞</span><h3>Evidence has a boundary</h3><p>We’ve exercised Vitest with PostgreSQL and pytest with SQLite locally. Other setups may be unverified. No production approval is implied.</p></div></div></section>
-<section class="closing"><div class="wrap"><p class="overline">FREE OPEN ALPHA</p><h2>Ship what you can <em>stand behind.</em></h2><div class="closing-actions"><a class="button button-inverse" href="#install" data-check-start>Check my own project ↗</a><a href="./preview-3.3/poochon-kit.zip" download data-install-click>Download the kit ↓</a></div><p>Have an observation? <a href="./access.html#feedback">Share feedback</a>.</p></div></section>
+<section class="closing"><div class="wrap"><p class="overline">FREE OPEN ALPHA</p><h2>Ship what you can <em>stand behind.</em></h2><div class="closing-actions"><a class="button button-inverse" href="#install" data-check-start>Check my own project ↗</a><a href="./preview-3.3/poochon-kit.zip" download data-install-click data-download-kit>Download the kit ↓</a></div><p>Have an observation? <a href="./access.html#feedback">Share feedback</a>.</p></div></section>
 </main>
 <footer class="footer"><div class="wrap footer-inner"><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true">✳</span>Poochon<span class="period">.</span></a><div><a href="#privacy">Supported setups</a><a href="./access.html#usage">Privacy</a><a href="./access.html">Install and feedback</a><a id="github" href="https://github.com/jinhui54/Poochon">GitHub</a></div><small>Independent checks for the work that matters.</small></div></footer>
 </body></html>

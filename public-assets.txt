@@ -4,6 +4,7 @@ INSTALL.md
 LICENSE
 README.md
 RELEASE.md
+distribution/preview-3.3/START-HERE.html
 index.html
 install.py
 poochon/ASSURANCE.md
@@ -21,6 +22,7 @@ site/cases.css
 site/checkout.html
 site/demo.js
 site/index.html
+site/llms.txt
 site/install.js
 site/metrics.js
 site/poochon-install.py
@@ -43,6 +45,7 @@ site/rebate.html
 site/robots.txt
 site/sitemap.xml
 site/social-card.png
+site/start.js
 site/style.css
 site/work.html
 tests/fixtures/preview-3.3/poochon-install.py
