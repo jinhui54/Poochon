@@ -585,6 +585,7 @@ def project_entry(args):
                     request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
                     dispatch='NOT_SENT',remote='NOT_CALLED',workingCopy='NOT_VERIFIED',verdict='NOT_VERIFIED')
         has_dispatch=(folder/'dispatch.json').exists()
+        has_pre_dispatch=(folder/'pre-dispatch-current').exists()
         if has_dispatch:
             result.update(dispatch='CLAIMED',remote='UNKNOWN')
         def finish(readback):
@@ -594,7 +595,8 @@ def project_entry(args):
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
-                or has_dispatch or (folder/'local-assignment').exists()):
+                or has_dispatch or (folder/'local-assignment').exists()
+                or (has_pre_dispatch and not (pinfile.exists() or args.review))):
             if args.local_review:
                 require(not gaps and args.assign!=session
                         and re.fullmatch('[a-zA-Z0-9_-]{6,128}',args.assign))
@@ -602,14 +604,15 @@ def project_entry(args):
                 if not record.exists():
                     require(local_review_available(folder))
                     assignment=dict(v=1,reviewer=args.assign,target=revision,request=result['requestSha256'])
-                    if has_dispatch:
+                    if has_dispatch or has_pre_dispatch:
                         require(current(doc['candidate'])==revision)
-                        attempt=project_remote_attempt(folder,read_dispatch(folder,result),result)
+                        attempt=read_unfinished_remote_attempt(folder,result)
+                        require(attempt is not None)
                         assignment['remoteAttempt']=digest(attempt)
                     save(record,wire(assignment))
                 require(decode(read(record),4096)['reviewer']==args.assign)
             if not (folder/'local-assignment').exists():
-                require(has_dispatch or args.design)
+                require(has_dispatch or has_pre_dispatch or args.design)
             try:
                 reviewed=project_checks(folder,doc,revision,result.copy(),args,actor,current)
             except (OSError,ValueError,KeyError,TypeError,RuntimeError):
@@ -1117,6 +1120,52 @@ def read_dispatch(folder, result):
     return event
 
 
+PRE_DISPATCH_STAGES = {
+    'REMOTE_IDENTITY_UNAVAILABLE':'Remote identity could not be confirmed.',
+    'REMOTE_DESIGN_CAPABILITIES_UNVERIFIED':'The service did not confirm strategy-1.',
+}
+
+
+def retain_pre_dispatch_failure(folder, result, revision, stage):
+    """Keep a bounded failure receipt without making a dispatch claim."""
+    require(stage in PRE_DISPATCH_STAGES and not (folder/'dispatch.json').exists())
+    receipt=dict(v=1,request=result['requestSha256'],target=revision,stage=stage)
+    pin=digest(receipt)
+    path=folder/('pre-dispatch-'+pin+'.json')
+    if path.exists():
+        require(read(path,4096)==wire(receipt))
+    else:
+        save(path,wire(receipt))
+    save(folder/'pre-dispatch-current',pin.encode('ascii'))
+    project_pre_dispatch_failure(folder,result)
+
+
+def project_pre_dispatch_failure(folder, result):
+    pointer=folder/'pre-dispatch-current'
+    if not pointer.exists():
+        return None
+    pin=read(pointer,64).decode('ascii')
+    require(re.fullmatch('[a-f0-9]{64}',pin))
+    receipt=decode(read(folder/('pre-dispatch-'+pin+'.json'),4096),4096)
+    require(digest(receipt)==pin and receipt['request']==result['requestSha256'])
+    attempt=dict(status='REMOTE_UNAVAILABLE',outcome='NOT_STARTED',cost='NOT_INCURRED',
+                 reason=receipt['stage'],target=receipt['target'],failureSha256=pin)
+    available=local_review_available(folder) and not (folder/'local-assignment').exists()
+    next_step=PRE_DISPATCH_STAGES[receipt['stage']]+' No design request was sent.'
+    if available:
+        next_step+=' Retry explicitly when available or choose independent local review within the current Mission scope.'
+    result.update(status='REMOTE_UNAVAILABLE',remote='UNAVAILABLE',dispatch='NOT_SENT',
+                  problem=dict(stage=receipt['stage']),remoteAttempt=attempt,
+                  localFallbackAvailable=available,next=next_step)
+    return attempt
+
+
+def read_unfinished_remote_attempt(folder, result):
+    if (folder/'dispatch.json').exists():
+        return project_remote_attempt(folder,read_dispatch(folder,result),result)
+    return project_pre_dispatch_failure(folder,result)
+
+
 def retain_recovery_problem(folder, event, detail):
     receipt=dict(v=1,dispatch=digest(event),detail=detail)
     pin=digest(receipt)
@@ -1181,14 +1230,16 @@ def get_plan(folder, request, revision, result, args, current):
         data=json.loads(raw,object_pairs_hook=unique)
         require(len(wire(data))<=4096 and not result['attachmentGaps'])
     if not claim.exists():
+        if not args.design and (folder/'pre-dispatch-current').exists():
+            project_pre_dispatch_failure(folder,result)
+            return None
         require(args.design and not record.exists() and current(request['candidate'])==revision)
         user=installation()['install']
         packet=project_packet(request,user,data,revision)
         try:
             identity=activate_anonymous(refresh=True)
         except Exception:
-            result.update(status='REMOTE_UNAVAILABLE',remote='UNAVAILABLE',dispatch='NOT_SENT',
-                next='Remote identity could not be confirmed. No model request sent. Choose independent local review within this Mission if its current scope permits.')
+            retain_pre_dispatch_failure(folder,result,revision,'REMOTE_IDENTITY_UNAVAILABLE')
             return None
         require(current()==revision and identity['install']==user)
         if args.design_strategy:
@@ -1198,8 +1249,7 @@ def get_plan(folder, request, revision, result, args, current):
                         and capabilities['version']==identity['version']
                         and isinstance(capabilities['formats'],list) and STRATEGY_FORMAT in capabilities['formats'])
             except (KeyError, TypeError, ValueError, OSError, http.client.HTTPException):
-                result.update(status='REMOTE_UNAVAILABLE',remote='UNAVAILABLE',dispatch='NOT_SENT',
-                    next='The service did not confirm strategy-1. Use a separately authorized paired design or local review.')
+                retain_pre_dispatch_failure(folder,result,revision,'REMOTE_DESIGN_CAPABILITIES_UNVERIFIED')
                 return None
             packet=project_packet(request,user,data,revision,design_version=identity['version'])
             require(current()==revision)
@@ -1757,8 +1807,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         assignment=decode(read(folder/'local-assignment'),4096)
         owner=assignment['reviewer']
         require(assignment['request']==result['requestSha256'] and owner!=doc['thread'])
-        if (folder/'dispatch.json').exists():
-            attempt=project_remote_attempt(folder,read_dispatch(folder,result),result)
+        attempt=read_unfinished_remote_attempt(folder,result)
+        if attempt:
             require(assignment.get('remoteAttempt')==digest(attempt))
             result['qiInvocation']=dict(request='NONE',designSource='LOCAL_REVIEW')
         else:
@@ -2056,6 +2106,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                 ('调查',plan['investigation']+' '+anchor['source']['answer']),
                 ('对照',plan['control']),('变体',plan['variant']),('判据',plan['oracleDesign']),
                 ('本地代码与结果',revision['commit']+' · '+proof['raw']['sha256'])]
+        if attempt and attempt.get('reason') in PRE_DISPATCH_STAGES:
+            events.insert(1,('远程检查停点',attempt['reason']+' · 未提交远程设计请求'))
     else:
         call,=reply['inference']
         events=[('质量工作如何分工','远程服务提出风险与两组检查。编码助手执行，独立会话核对业务依据、测试及原始记录，本地客户端逐项比较。'),

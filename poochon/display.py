@@ -564,6 +564,8 @@ def _quality_next(view, context):
     if attempt and view.get("reviewMode") != "LOCAL_REVIEW":
         fallback = ("现有任务范围允许时，可在同一任务选择本地独立评审。"
                     if view.get("localFallbackAvailable") else "")
+        if attempt["status"] == "REMOTE_UNAVAILABLE":
+            return "入口可用后，可在原任务中明确重试远程设计。" + fallback
         if attempt["outcome"] == "UNKNOWN":
             return "保留原尝试。有授权且入口可用时，先只读查询服务回执。" + fallback
         return "保留原远程尝试。" + fallback
@@ -1243,13 +1245,21 @@ def render_current_quality(view):
     remote_details = ""
     if attempt:
         local = view.get("reviewMode") == "LOCAL_REVIEW"
+        reason = {"REMOTE_IDENTITY_UNAVAILABLE": "远程服务身份未确认",
+                  "REMOTE_DESIGN_CAPABILITIES_UNVERIFIED": "远程服务未确认所需策略能力"}.get(attempt.get("reason"))
         outcome = {"NOT_STARTED": "服务确认未发起模型调用", "FAILED": "服务已记录远程设计失败",
                    "UNKNOWN": "远程设计结果未知"}[attempt["outcome"]]
         cost = "未产生模型费用（服务回执）" if attempt["cost"] == "NOT_INCURRED" else "未知"
+        pre_dispatch = []
+        if reason:
+            outcome, cost = "客户端未提交远程设计请求", "未产生模型费用（未提交设计）"
+            pre_dispatch.append(("停点", reason))
+            if attempt["target"] != candidate:
+                pre_dispatch.append(("原尝试候选", text(attempt["target"]["commit"])))
         remote_details = '<section><h2>原远程设计尝试</h2>' + facts(
             ("当前评审方式", "本地独立评审" if local else "等待设计或评审交接"),
             ("原尝试状态", _quality_state(attempt["status"], code=True)),
-            ("原远程结果", outcome), ("原远程模型费用", cost),
+            ("原远程结果", outcome), ("原远程模型费用", cost), *pre_dispatch,
         ) + '</section>'
     summary = (
         '<section class="summary"><h2>当前质量裁决</h2>'

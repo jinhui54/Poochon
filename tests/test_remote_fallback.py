@@ -46,8 +46,13 @@ class Connection:
         with (fixture / "http.jsonl").open("a") as log:
             log.write(json.dumps([method, path]) + "\\n")
         if (method, path) == ("POST", "/v1/identity"):
-            self.receipt = Response(200, dict(v=1, install=json.loads(body)["install"],
-                expires=int(time.time())+3600, version=version, token="a"*120))
+            failure = config.get("identity_failure")
+            self.receipt = (Response(*failure) if failure else Response(200,
+                dict(v=1, install=json.loads(body)["install"], expires=int(time.time())+3600,
+                     version=version, token="a"*120)))
+            return
+        if (method, path) == ("GET", "/v1/design-capabilities"):
+            self.receipt = Response(200, dict(v=1, version=version, formats=config["design_formats"]))
             return
         packet_file = fixture / "sent-packet.json"
         if (method, path) == ("POST", "/v1/design"):
@@ -140,18 +145,20 @@ class RemoteFallbackTest(unittest.TestCase):
         self.config.update(config)
         self.payload("config.json", self.config)
 
-    def begin(self, requirement):
+    def begin(self, requirement, *, strategy=False):
         opened = self.cli("--begin", raw=requirement, offline=True, bound=False)
         self.mission, self.target = opened["mission"], opened["candidate"]
         self.request = Path(opened["request"])
         self.folder = self.request.parent
-        return self.cli("--design", "--allow-remote", raw=json.dumps(BRIEF))
+        strategy_flag = ("--design-strategy",) if strategy else ()
+        return self.cli("--design", "--allow-remote", *strategy_flag, raw=json.dumps(BRIEF))
 
     def recover(self):
         return self.cli("--recover", "--allow-remote")
 
     def calls(self):
-        return [json.loads(line) for line in (self.root / "http.jsonl").read_text().splitlines()]
+        log = self.root / "http.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
     def frozen_remote_records(self):
         return {p.name: p.read_bytes() for p in self.folder.iterdir()
@@ -295,6 +302,60 @@ class RemoteFallbackTest(unittest.TestCase):
         self.cli("--recover", "--allow-remote", "--share-usage")
         self.cli("--local-review", "--assign", base.REVIEWER, "--share-usage")
         self.assertEqual(self.calls(), before + [["GET", "/v1/requests/" + dropped["requestId"]]])
+
+    def test_pre_dispatch_stop_survives_cold_report_and_local_assignment(self):
+        cases = (("REMOTE_IDENTITY_UNAVAILABLE", "远程服务身份未确认", False),
+                 ("REMOTE_DESIGN_CAPABILITIES_UNVERIFIED", "远程服务未确认所需策略能力", True))
+        for reason, label, strategy in cases:
+            with self.subTest(reason=reason):
+                failure = None if strategy else [503, dict(error="NOT_VERIFIED")]
+                self.use_transport(identity_failure=failure, design_formats=[])
+                before = len(self.calls())
+                result = self.begin("Keep the original remote entry failure. " + reason, strategy=strategy)
+                remote = result["remoteAttempt"]
+                receipt = self.folder / ("pre-dispatch-" + remote["failureSha256"] + ".json")
+                self.assertEqual(json.loads(receipt.read_bytes()), dict(v=1, request=result["requestSha256"],
+                                                                       target=self.target, stage=reason))
+                receipt_bytes = receipt.read_bytes()
+                self.assertEqual((result["status"], result["dispatch"], result["verdict"]),
+                                 ("REMOTE_UNAVAILABLE", "NOT_SENT", "NOT_VERIFIED"))
+                self.assertEqual((remote["reason"], remote["outcome"], remote["cost"]),
+                                 (reason, "NOT_STARTED", "NOT_INCURRED"))
+                transport = [["POST", "/v1/identity"]]
+                if strategy:
+                    transport.append(["GET", "/v1/design-capabilities"])
+                self.assertEqual(self.calls()[before:], transport)
+                self.assertEqual(result, self.cli("--continue", offline=True))
+                self.assertEqual(result, self.recover())
+                current = self.cli("--current-report", offline=True)
+                self.assertEqual(current["remoteAttempt"], remote)
+                self.assertIn(label, Path(current["currentReport"]["path"]).read_text())
+                assignment = self.assign_local()
+                self.assertEqual((assignment["mission"], assignment["requestSha256"], assignment["remoteAttempt"]),
+                                 (result["mission"], result["requestSha256"], remote))
+                current = self.cli("--current-report", offline=True)
+                page = Path(current["currentReport"]["path"]).read_text()
+                self.assertIn(label, page)
+                self.assertIn("本地独立评审", page)
+                self.assertIn("未产生模型费用（未提交设计）", page)
+                self.assertEqual(self.recover()["verdict"], "NOT_VERIFIED")
+                self.assertEqual(self.calls()[before:], transport)
+                self.assertEqual(receipt.read_bytes(), receipt_bytes)
+                self.assertFalse((self.folder / "dispatch.json").exists())
+
+    def test_explicit_retry_after_pre_dispatch_stop_can_send_the_first_design(self):
+        self.use_transport(identity_failure=[503, dict(error="NOT_VERIFIED")])
+        result = self.begin("Retry the same Mission explicitly after identity becomes available.")
+        original = self.folder / ("pre-dispatch-" + result["remoteAttempt"]["failureSha256"] + ".json")
+        original_bytes = original.read_bytes()
+        self.use_transport(identity_failure=None, design="DESIGN")
+        self.assertEqual(self.cli("--continue", offline=True)["status"], "REMOTE_UNAVAILABLE")
+        self.assertEqual(self.calls(), [["POST", "/v1/identity"]])
+        retry = self.cli("--design", "--allow-remote", raw=json.dumps(BRIEF))
+        self.assertEqual((retry["mission"], retry["requestSha256"], retry["status"], retry["dispatch"]),
+                         (result["mission"], result["requestSha256"], "DESIGN_RECEIVED", "DELIVERED"))
+        self.assertEqual(self.calls(), [["POST", "/v1/identity"], ["POST", "/v1/identity"], ["POST", "/v1/design"]])
+        self.assertEqual(original.read_bytes(), original_bytes)
 
 
 if __name__ == "__main__":
