@@ -1,6 +1,6 @@
 # Install Poochon · Free Open Alpha
 
-Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and Codex with project Skills. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
+Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and signed-in Codex with project Skills and an independent reviewer. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
 
 ## Install with your AI agent
 
@@ -8,7 +8,7 @@ Paste the [versioned installation instruction](README.md#install-with-your-ai-ag
 
 ## One download
 
-Save the [Preview 3.3 Codex kit](https://poochon.lynxworks.ai/preview-3.3/poochon-kit.zip). Compare its SHA-256 with the [official checksums](https://poochon.lynxworks.ai/preview-3.3/#verify). Extract it once into Downloads, verify the extracted installer and client archive against the same checksums, and keep the inner ZIP closed. The installer verifies the inner archive before using it.
+Save the [Preview 3.3 Codex kit](https://poochon.lynxworks.ai/preview-3.3/poochon-kit.zip) from the official guide or the [named GitHub prerelease](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3). For future versions, start at the [current install page](https://poochon.lynxworks.ai/#install). Compare its SHA-256 with the [official checksums](https://poochon.lynxworks.ai/preview-3.3/#verify). Extract it once into Downloads, verify the extracted installer and client archive against the same checksums, and keep the inner ZIP closed. The installer verifies the inner archive before using it.
 
 From your project root, run
 
@@ -58,7 +58,7 @@ Try one requirement from a change you just made. For example, if your app suppor
 
 > $poochon Check whether a slow response from account A can restore A’s links after I switch to B. Set the expectation from this requirement first. Use the existing project tests or a local browser with synthetic accounts only. Keep the code unchanged. Show the actual response order, visible links and any gaps.
 
-Ask for the tested version, the expected and observed behavior and the local evidence you can inspect. If a browser or fixture is unavailable, keep that part unverified. The [demo](https://poochon.lynxworks.ai/#demo) and [sample report](https://poochon.lynxworks.ai/rebate.html) are examples only.
+Ask for the tested version, the expected and observed behavior and the local evidence you can inspect. If remote design is unavailable, ask to continue the same check with an independent local reviewer. If the prior request is still running or its outcome is unknown, keep its original receipt and check its status before any new request. If a browser or fixture is unavailable, keep that part unverified. The [demo](https://poochon.lynxworks.ai/#demo) and [sample report](https://poochon.lynxworks.ai/rebate.html) are examples only.
 
 Keep local checks labeled as local. Review information before sharing it with a remote model. Keep credentials, raw project files, private reports and customer records out of remote requests. Your Codex usage terms still apply.
 

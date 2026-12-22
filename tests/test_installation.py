@@ -81,7 +81,7 @@ class InstallationTest(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
     def test_upgrade_from_the_exact_preview_33_candidate_keeps_the_mission(self):
-        previous = ROOT / 'site/preview-3.3/poochon-install.py'
+        previous = ROOT / 'tests/fixtures/preview-3.3/poochon-install.py'
         invocation = ('--project', str(self.project))
         installed = subprocess.run([sys.executable, '-ISB', str(previous), *invocation],
                                    capture_output=True, text=True, check=True)

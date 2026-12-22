@@ -15,7 +15,7 @@
   </nav></div></header>
   <main class="wrap">
     <h1>Install Poochon Preview 3.3</h1>
-    <p>Use this guide in your existing Codex project or follow the same steps in a terminal.</p>
+    <p>Use this prerelease in your existing signed-in Codex project or follow the terminal steps below. <a href="../index.html#install">Current install entry</a> · <a href="https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3">Preview 3.3 on GitHub</a></p>
     <section class="panel accent" id="install">
       <h2>Install in the current Git project</h2>
       <ol>
@@ -33,6 +33,7 @@
         <li><a href="./poochon-install.py" download>Download the installer</a> and <a href="./poochon-preview.zip" download>client archive</a> separately</li>
         <li><a href="./SHA256SUMS">SHA-256 checksums for Preview 3.3</a></li>
       </ul>
+      <p>After installation, Doctor shows client build <code>r2.3-preview.3.3-p04.4</code>. Use the kit checksum to identify the exact files.</p>
       <p>Compare the SHA-256 of each downloaded file with its entry in the official versioned checksum file. When using the kit, check the extracted installer and archive against those entries as well. Keep the published names. Stop if a file or checksum is missing or differs. The installer verifies the archive before running the bundled code.</p>
       <pre><code>shasum -a 256 poochon-kit.zip
 shasum -a 256 poochon-install.py poochon-preview.zip</code></pre>
@@ -48,6 +49,7 @@ shasum -a 256 poochon-install.py poochon-preview.zip</code></pre>
     <section class="panel" id="first-check">
       <h2>Start a check whenever you’re ready</h2>
       <blockquote><p>$poochon Check whether the change we just made meets the user’s requirement. Use approved local tools and synthetic data. Show the result and anything you could not verify.</p></blockquote>
+      <p>Codex needs a separate reviewer to verify actual evidence. With no independent reviewer, the check remains unverified. If remote design is unavailable, ask to continue the same check locally with an independent reviewer. Keep the original request if its outcome is unknown.</p>
       <p>To check progress, ask <strong>$poochon</strong> to open the current quality report in the same conversation. It stays local and creates no new test run.</p>
       <p>Installing the Skill leaves application code, production and test execution untouched. Any remote design needs permission to send the minimal brief. <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
     </section>

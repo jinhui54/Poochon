@@ -8,9 +8,9 @@ A buyer accepts a $29 price. By checkout the same code points to $39. In an isol
 
 Poochon helps you check one promise to a user before you ship. Start with what the user should see, choose a case that could prove the change wrong, then compare the expected result with evidence from your project. You decide whether to accept the change.
 
-[Open the website](https://poochon.lynxworks.ai/) · [Preview 3.3 installation guide and checksums](https://poochon.lynxworks.ai/preview-3.3/) · [Earlier downloads](https://poochon.lynxworks.ai/preview-3.2/) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](https://poochon.lynxworks.ai/rebate.html)
+[Current Open Alpha installation](https://poochon.lynxworks.ai/#install) · [Preview 3.3 guide and checksums](https://poochon.lynxworks.ai/preview-3.3/) · [Preview 3.3 GitHub prerelease](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3) · [Earlier downloads](https://poochon.lynxworks.ai/preview-3.2/) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](https://poochon.lynxworks.ai/rebate.html)
 
-Try the interactive demo on the [public website](https://poochon.lynxworks.ai/). Install for Codex and run local independent checks now. Free during open alpha: no signup, invitation or Poochon API key. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. [Install and share feedback](https://poochon.lynxworks.ai/access.html).
+Try the interactive demo on the [public website](https://poochon.lynxworks.ai/). Install for Codex and run local independent checks now. Free during open alpha. No Poochon signup, invitation or API key. Use your existing Codex sign-in. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. [Install and share feedback](https://poochon.lynxworks.ai/access.html).
 
 ## Install with your AI agent
 
@@ -39,7 +39,7 @@ A useful report gives you a decision you can check. For the account switch, look
 
 Poochon uses the tools your Codex environment already has permission to run. A browser check needs an available browser and local app. A database check needs an isolated database. Existing tests can help reproduce behavior. The expectation should come from the requirement, independently of what the code or its tests say.
 
-Use a macOS Git checkout, Python 3.10 or newer, a Codex host exposing a session identity and an independent reviewer. Check committed revisions. An uncommitted change, unavailable native test dependencies or an unverified reviewer can block a verdict. The supported Skill invocation is `$poochon`. Native @ mentions have not been verified. The Skill runs in your original Codex project with a local independent reviewer. Local checks remain available. Remote professional test design uses only a minimal sanitized brief you authorize. Actual tests remain local and independent.
+Use a macOS Git checkout, Python 3.10 or newer and signed-in Codex with project Skills, a session identity and independent reviewer support. Check committed revisions. An uncommitted change, unavailable native test dependencies or an unverified reviewer can block a verdict. The supported Skill invocation is `$poochon`. Native @ mentions have not been verified. The Skill uses your original Codex project. A separate reviewer must freeze expectations and verify evidence. If the host cannot provide an independent reviewer, the result stays unverified. If remote design is unavailable, the same task can continue locally when an independent reviewer is available. Remote professional test design uses only a minimal sanitized brief you authorize. Actual tests remain local and independent.
 
 The optional Python shortcut covers a narrow set of integer rules in a self-contained function or command. It cannot establish what a user saw, which account had access or whether a payment settled.
 

@@ -45,6 +45,8 @@ site/sitemap.xml
 site/social-card.png
 site/style.css
 site/work.html
+tests/fixtures/preview-3.3/poochon-install.py
+tests/fixtures/preview-3.3/poochon-preview.zip
 tests/test_coverage_extension.py
 tests/test_design_strategy.py
 tests/test_business_obligations.py
