@@ -19,6 +19,7 @@ site/cases.css
 site/checkout.html
 site/demo.js
 site/index.html
+site/llms.txt
 site/metrics.js
 site/poochon-install.py
 site/poochon-kit.zip
@@ -35,5 +36,6 @@ site/rebate.html
 site/robots.txt
 site/sitemap.xml
 site/social-card.png
+site/start.js
 site/style.css
 site/work.html

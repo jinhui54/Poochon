@@ -4,7 +4,13 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 ## One download
 
-Save the [Codex kit](https://poochon.lynxworks.ai/preview-3.2/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Extract it once into Downloads. Keep the inner ZIP closed. The kit SHA-256 is `a6b82cf77c2902c32cb2128d6d94aabf4214300783a6af3a659e0389570ed176`. The kit pins the client snapshot `ce16235d5d96338ff51ef865ec82300171f15fc1`. The installer checks the inner archive before using it.
+Save the [Codex kit](https://poochon.lynxworks.ai/preview-3.2/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Leave the ZIP in Downloads so Codex can locate it. If Codex cannot open it, extract it once in Finder. Keep the inner ZIP closed. The kit SHA-256 is `a6b82cf77c2902c32cb2128d6d94aabf4214300783a6af3a659e0389570ed176`. The kit pins the client snapshot `ce16235d5d96338ff51ef865ec82300171f15fc1`. The installer checks the inner archive before using it.
+
+Open your project in your signed-in Codex. [Copy the install prompt](https://poochon.lynxworks.ai/preview-3.2/#install) and paste it into that conversation. Codex locates and checks the downloaded files, then asks for any required permission.
+
+> Install Poochon Preview 3.2 in this project. Find the official poochon-kit.zip in Downloads, or the two files if I already unzipped it. Verify the kit and files against https://poochon.lynxworks.ai/preview-3.2/#verify. If needed, unpack the outer ZIP once into a temporary folder. Keep the inner ZIP closed next to its installer. Check macOS, Python 3.10+ and the project’s Git root. Use the official installer with normal permission prompts. Leave app code and Poochon history untouched. Tell me if $poochon is available and how to recover if a step fails.
+
+### Terminal alternative
 
 From your project root, run
 
@@ -50,9 +56,13 @@ python3 -ISB /path/to/install.py --project .
 
 Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. An installer success message only confirms installation. If Codex still cannot select the Skill, [share the activation block](https://poochon.lynxworks.ai/access.html#feedback) without code or logs.
 
-Try one requirement from a change you just made. For example, if your app supports account switching, ask in Codex.
+Say `$poochon Verify my work.` in the conversation where you made the change. For more context, copy this prompt.
 
-> $poochon Check whether a slow response from account A can restore A’s links after I switch to B. Set the expectation from this requirement first. Use the existing project tests or a local browser with synthetic accounts only. Keep the code unchanged. Show the actual response order, visible links and any gaps.
+> $poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.
+
+After you fix an issue, say `$poochon Verify the fix.` in the same conversation. You can also use this prompt.
+
+> $poochon Recheck the same issue after my fix using the original requirements. Show what passed, what still fails, and what you could not verify.
 
 Ask for the tested version, the expected and observed behavior and the local evidence you can inspect. If a browser or fixture is unavailable, keep that part unverified. The [demo](https://poochon.lynxworks.ai/#demo) and [sample report](https://poochon.lynxworks.ai/rebate.html) are examples only.
 

@@ -1,29 +1,28 @@
 # Poochon
 
-**AI Coding Independent Acceptance Agent for Codex** · Free Open Alpha
+## Professional QA for your AI coding projects.
 
-Your AI says it’s done. Is it really?
+**Your coding agent builds. Poochon independently verifies.**
 
-A buyer accepts a $29 price. By checkout the same code points to $39. In an isolated test, the app could reserve the higher amount without fresh consent. [See the failed check and the repair](CASES.md).
+Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship. [Open the install guide](https://poochon.lynxworks.ai/preview-3.2/#install) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.2/poochon-kit.zip) · [Read the example reports](CASES.md).
 
-Poochon helps you check one promise to a user before you ship. Start with what the user should see, choose a case that could prove the change wrong, then compare the expected result with evidence from your project. You decide whether to accept the change.
+You define what you need. Codex builds it. Poochon verifies it.
 
-[Open the website](https://poochon.lynxworks.ai/) · [Download the Codex kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.2/poochon-kit.zip) · [Preview 3.2 downloads and checksums](https://poochon.lynxworks.ai/preview-3.2/) · [Install or remove](INSTALL.md) · [Read three cases](CASES.md) · [Sample report](https://poochon.lynxworks.ai/rebate.html)
+## Start in Codex
 
-Try the interactive demo on the [public website](https://poochon.lynxworks.ai/). Install for Codex and run local independent checks now. Free during open alpha: no signup, invitation or Poochon API key. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. [Install and share feedback](https://poochon.lynxworks.ai/access.html).
+1. Save the kit in Downloads. If Codex cannot open the ZIP, unzip it once and leave the two files together.
+2. Open your Git project in Codex. Copy the install prompt from the [Preview 3.2 guide](https://poochon.lynxworks.ai/preview-3.2/#install), paste it in Codex and follow normal permission prompts.
+3. Say `$poochon Verify my work.` and look for a result with evidence and a report link.
 
-## Try it on your last change
+> $poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.
 
-1. Open the Git project in Codex. Pick a change you would otherwise check by hand. Use a disposable local setup with synthetic data.
-2. Follow the [installation guide](INSTALL.md) with the public kit. Check the archive and proposed writes before running the installer. The project Skill lives in `.agents/skills/poochon/` and can appear as untracked files.
-3. Check the Skill list in that project. If Poochon is missing, refresh the list or reopen the project. If it still does not appear, stop at installation and [share the blocked step](https://poochon.lynxworks.ai/access.html#feedback).
-4. Select `$poochon` in Codex and describe one outcome in your own words. Adapt this example to a feature you already have.
+Keep the original requirement in the active conversation. Before a build, ask Codex to arrange an independent check. After a build, ask it to verify the work. An independent result depends on the host providing a separate reviewer and actual project evidence.
 
-> $poochon Check the account switch we just changed. Use two local test accounts. After I switch to B, a delayed response from A must never put A’s links back on screen. Write down what would count as a failure before looking at the implementation. Use only approved local tools. Leave product files untouched. Show what happened and anything you could not verify.
+Free to try. No Poochon account, invitation or API key required. Use your existing Codex. Codex usage still counts.
 
 ## What to look for in the result
 
-A useful report gives you a decision you can check. For the account switch, look for the actual order of the responses, which links appeared and whether the result survived a refresh. A screenshot of the final screen alone leaves the timing question open.
+A useful report gives you a decision you can check. For a save flow, look for what happened after saving and what was visible after reopening. A success message alone leaves persistence unverified.
 
 - **A failure** should include the shortest way to reproduce it and the consequence for the user. After a repair, rerun that same case and keep both results.
 - **A pass** applies to the tested behavior, version and environment. It leaves other paths open.

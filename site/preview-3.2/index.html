@@ -7,6 +7,7 @@
   <meta name="description" content="Download the Poochon Preview 3.2 Codex kit and verify its files.">
   <link rel="canonical" href="https://poochon.lynxworks.ai/preview-3.2/">
   <link rel="stylesheet" href="../cases.css">
+  <script src="../start.js" defer></script>
 </head>
 <body>
   <header>
@@ -18,16 +19,54 @@
     </div>
   </header>
   <main class="wrap">
-    <h1>R2.3 Preview 3.2</h1>
-    <p>If a test stops before completion, your assigned independent reviewer can approve a new attempt on the same Mission and candidate. Poochon keeps the failed receipt and logs. The reviewer checks fresh test output and an independent readback against the original expectations.</p>
-    <section class="panel accent">
-      <h2>Install the Codex kit</h2>
-      <p><a href="./poochon-kit.zip" download>Download the complete kit</a> and check its SHA-256 below. Extract it once into Downloads. Run the installer from your trusted Git project.</p>
-      <pre><code>python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .</code></pre>
-      <p>Select <strong>$poochon</strong> in Codex. For an existing Mission, continue in the original project and use the existing independent reviewer.</p>
+    <h1>Install Poochon in Codex</h1>
+    <p>Preview 3.2 is the current public kit.</p>
+    <p class="small">Requires macOS, Python 3.10 or later, a local Git project and signed-in Codex with project Skills. Poochon is free to try and needs no Poochon account or API key. Your Codex usage still counts.</p>
+    <p><a class="setup-download" href="./poochon-kit.zip" download data-install-click data-download-kit>Download for Codex</a></p>
+    <section class="panel accent" id="install">
+      <div id="download-next">
+      <h2 id="download-next-title" tabindex="-1">What to do after downloading</h2>
+      <ol class="setup-steps">
+  <li><strong>Save the kit in Downloads.</strong> If Codex cannot open <code>poochon-kit.zip</code>, unzip it once in Finder. Keep <code>poochon-install.py</code> and <code>poochon-preview.zip</code> together. Leave the inner ZIP closed.</li>
+  <li><strong>Open your project in Codex.</strong> Use the local Git project you want to check and sign in with your usual Codex account.</li>
+  <li><strong>Paste the install prompt.</strong> Codex checks the two files, finds your project folder and installs the Skill. Confirm any normal permission prompt after checking its scope.</li>
+  <li><strong>Verify your change.</strong> Select <strong>$poochon</strong> in Codex and paste the verification prompt.</li>
+</ol>
+      <div class="setup-prompt">
+  <label for="install-prompt">Paste this in your project’s Codex conversation</label>
+  <textarea id="install-prompt" rows="5" readonly spellcheck="false">Install Poochon Preview 3.2 in this project. Find the official poochon-kit.zip in Downloads, or the two files if I already unzipped it. Verify the kit and files against https://poochon.lynxworks.ai/preview-3.2/#verify. If needed, unpack the outer ZIP once into a temporary folder. Keep the inner ZIP closed next to its installer. Check macOS, Python 3.10+ and the project’s Git root. Use the official installer with normal permission prompts. Leave app code and Poochon history untouched. Tell me if $poochon is available and how to recover if a step fails.</textarea>
+  <button type="button" data-copy-target="install-prompt" data-copy-status="install-prompt-status" hidden>Copy install prompt</button>
+  <span id="install-prompt-status" class="copy-feedback" role="status"></span>
+</div>
+      <p>Missing the downloaded folder? In Finder, open Downloads and find the folder containing both files. If Codex cannot locate it, give Codex that folder’s path.</p>
+      <details><summary>Terminal alternative, upgrades and removal</summary>
+        <p>Use the matching installer from the root of your project. For this release, run:</p>
+        <pre><code>python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .</code></pre>
+        <p>Add <code>--remove</code> to remove this version. If an older release is installed, use that release’s removal instructions before installing Preview 3.2. Existing quality reports stay in place.</p>
+      </details>
+      </div>
     </section>
-    <section class="panel">
-      <h2>Verify files</h2>
+    <section class="panel" id="first-check">
+      <h2>Verify one change</h2>
+  <p>Try <code>$poochon Verify my work.</code> in the conversation that already has the original requirement. If it is missing, expect Codex to ask which change you mean. You can also ask <code>$poochon Is this ready to ship?</code> and review the scope of the result before deciding.</p>
+      <p>Choose a feature you just changed and state what a real user should be able to do. Use a safe local copy and test data. If Codex cannot find the Skill, reopen the same project and check the Skill picker. If it still fails, <a href="../access.html#feedback">report the step where you got stuck</a>.</p>
+      <div class="setup-prompt">
+  <label for="verify-prompt">Paste this after selecting the Poochon Skill</label>
+  <p class="small">If the Skill picker already adds <code>$poochon</code>, paste the rest of the prompt.</p>
+  <textarea id="verify-prompt" rows="5" readonly spellcheck="false">$poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.</textarea>
+  <button type="button" data-copy-target="verify-prompt" data-copy-status="verify-prompt-status" hidden>Copy verification prompt</button>
+  <span id="verify-prompt-status" class="copy-feedback" role="status"></span>
+</div>
+      <p>Look for the expected outcome, the actual test evidence and the report link in Codex. If a check cannot be verified, the result should say what is missing. <a href="../rebate.html">See an example report</a>.</p>
+      <details><summary>Recheck after a fix</summary><p>In the same conversation, say <code>$poochon Verify the fix.</code></p><div class="setup-prompt">
+  <label for="retest-prompt">Paste this in the same conversation after your fix</label>
+  <textarea id="retest-prompt" rows="5" readonly spellcheck="false">$poochon Recheck the same issue after my fix using the original requirements. Show what passed, what still fails, and what you could not verify.</textarea>
+  <button type="button" data-copy-target="retest-prompt" data-copy-status="retest-prompt-status" hidden>Copy recheck prompt</button>
+  <span id="retest-prompt-status" class="copy-feedback" role="status"></span>
+</div></details>
+    </section>
+    <section class="panel" id="verify">
+      <h2>Verify your downloaded files</h2>
       <p>Client revision <code style="overflow-wrap:anywhere">ce16235d5d96338ff51ef865ec82300171f15fc1</code></p>
       <dl>
         <dt>Complete kit SHA-256</dt>
