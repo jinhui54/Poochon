@@ -82,6 +82,61 @@ class RejectedDesign(ValueError):
     pass
 
 
+NO_MODEL_STAGES = {'BUDGET_GUARD_TRIGGERED':409, 'ABUSE_DETECTED':429, 'SERVICE_BUSY':503,
+                   'REMOTE_QI_NOT_STARTED':409}
+LEDGER_STAGES = {'RESERVED':'REMOTE_QI_RESERVED', 'UNKNOWN':'REMOTE_QI_UNKNOWN',
+                 'FAILED':'REMOTE_QI_FAILED'}
+
+
+def remote_problem(response, *, recovery=False):
+    """Retain only bounded service diagnostics and leave other responses unresolved."""
+    http=response.status
+    detail=dict(http=http,stage='UNKNOWN_RESPONSE')
+    if http not in (409,429,503) or response.headers.get_content_type()!='application/json':
+        return detail
+    try:
+        raw=response.read(4097)
+        require(len(raw)<=4096)
+        failure=json.loads(raw,object_pairs_hook=unique)
+        require(isinstance(failure,dict) and failure.get('error')=='NOT_VERIFIED')
+        stage=failure.get('stage')
+        require(isinstance(stage,str))
+    except (ValueError,TypeError):
+        return detail
+    if http==409 and stage in LEDGER_STAGES:
+        return dict(detail,stage=stage,ledgerStatus=stage)
+    if stage=='RECOVERY_FAILED':
+        return dict(detail,stage=stage)
+    if recovery:
+        return detail
+    if NO_MODEL_STAGES.get(stage)==http:
+        return dict(detail,stage=stage)
+    if stage not in ('INPUT_COUNT','INFERENCE','RESPONSE','OUTPUT','PROPOSAL_REJECTED',
+                     'REMOTE_QI_FAILED','REMOTE_QI_TIMEOUT'):
+        return detail
+    detail['stage']=stage
+    code=failure.get('providerHttpStatus')
+    if type(code) is int and 400<=code<=599:
+        detail['providerHttpStatus']=code
+    rated=failure.get('rated')
+    if not isinstance(rated,dict):
+        return detail
+    model,request=rated.get('actualModel'),rated.get('providerRequestId')
+    if not (isinstance(model,str) and re.fullmatch(r'gpt-6\.2-sol(?:-\d{4}-\d\d-\d\d)?',model)
+            and isinstance(request,str) and re.fullmatch('[a-zA-Z0-9_-]{4,96}',request)
+            and not request.startswith('sk-')):
+        return detail
+    detail.update(actualModel=model,providerRequestId=request)
+    usage=rated.get('usage')
+    if isinstance(usage,dict) and all(type(usage.get(k)) is int and 0<=usage[k]<=6600
+                                     for k in ('input_tokens','output_tokens')):
+        detail.update(inputTokens=usage['input_tokens'],outputTokens=usage['output_tokens'])
+    for k in ('latencyMs','standardRateUSD'):
+        if type(rated.get(k)) in (int,float) and 0<=rated[k]<=300000:
+            detail[k]=rated[k]
+    return detail
+
+
 def remote(token, packet=None):
     require(packet is None or packet.get('v')==3)
     require(re.fullmatch(r'[A-Za-z0-9_-]{100,6144}={0,2}',token) and not token.startswith('sk-'))
@@ -94,26 +149,7 @@ def remote(token, packet=None):
             c.request('POST','/v1/design',body=wire(packet),headers=headers)
         r=c.getresponse()
         if r.status!=200 and packet is not None:
-            detail=dict(http=r.status,stage='UNKNOWN')
-            if r.status in (409,429,503) and r.headers.get_content_type()=='application/json':
-                failure=json.loads(r.read(4096),object_pairs_hook=unique)
-                if failure.get('error')=='NOT_VERIFIED' and failure.get('stage') in (
-                        'INPUT_COUNT','INFERENCE','RESPONSE','OUTPUT','PROPOSAL_REJECTED','REMOTE_QI_FAILED','BUDGET_GUARD_TRIGGERED','REMOTE_QI_TIMEOUT','RECOVERY_FAILED','ABUSE_DETECTED'):
-                    detail['stage']=failure['stage']
-                    code=failure.get('providerHttpStatus')
-                    if type(code) is int and 400<=code<=599:
-                        detail['providerHttpStatus']=code
-                    rated=failure.get('rated',{})
-                    if re.fullmatch(r'gpt-6\.2-sol(?:-\d{4}-\d\d-\d\d)?',rated.get('actualModel','')) and re.fullmatch(
-                            '[a-zA-Z0-9_-]{4,96}',rated.get('providerRequestId','')) and not rated['providerRequestId'].startswith('sk-'):
-                        detail.update(actualModel=rated['actualModel'],providerRequestId=rated['providerRequestId'])
-                        usage=rated.get('usage',{})
-                        if all(type(usage.get(k)) is int and 0<=usage[k]<=6600 for k in ('input_tokens','output_tokens')):
-                            detail.update(inputTokens=usage['input_tokens'],outputTokens=usage['output_tokens'])
-                        for k in ('latencyMs','standardRateUSD'):
-                            if type(rated.get(k)) in (int,float) and 0<=rated[k]<=300000:
-                                detail[k]=rated[k]
-            raise RejectedDesign(detail)
+            raise RejectedDesign(remote_problem(r))
         require(r.status==200 and r.headers.get_content_type()=='application/json')
         reply = decode(r.read(65537),65536,versions=(1,2,3))
         if packet is not None:
@@ -548,6 +584,9 @@ def project_entry(args):
         result=dict(status='LOCAL_HANDOFF',mission=mission,candidate=revision,initial=doc['candidate'],
                     request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
                     dispatch='NOT_SENT',remote='NOT_CALLED',workingCopy='NOT_VERIFIED',verdict='NOT_VERIFIED')
+        has_dispatch=(folder/'dispatch.json').exists()
+        if has_dispatch:
+            result.update(dispatch='CLAIMED',remote='UNKNOWN')
         def finish(readback):
             if args.current_report:
                 require(current()==revision)
@@ -555,17 +594,22 @@ def project_entry(args):
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
-                or (folder/'dispatch.json').exists() or (folder/'local-assignment').exists()):
+                or has_dispatch or (folder/'local-assignment').exists()):
             if args.local_review:
-                require(not gaps and not (folder/'dispatch.json').exists() and not pinfile.exists()
-                        and not (folder/'design.json').exists() and args.assign!=session
+                require(not gaps and args.assign!=session
                         and re.fullmatch('[a-zA-Z0-9_-]{6,128}',args.assign))
                 record=folder/'local-assignment'
                 if not record.exists():
-                    save(record,wire(dict(v=1,reviewer=args.assign,target=revision,request=evidence(packet))))
+                    require(local_review_available(folder))
+                    assignment=dict(v=1,reviewer=args.assign,target=revision,request=result['requestSha256'])
+                    if has_dispatch:
+                        require(current(doc['candidate'])==revision)
+                        attempt=project_remote_attempt(folder,read_dispatch(folder,result),result)
+                        assignment['remoteAttempt']=digest(attempt)
+                    save(record,wire(assignment))
                 require(decode(read(record),4096)['reviewer']==args.assign)
             if not (folder/'local-assignment').exists():
-                require((folder/'dispatch.json').exists() or args.design)
+                require(has_dispatch or args.design)
             try:
                 reviewed=project_checks(folder,doc,revision,result.copy(),args,actor,current)
             except (OSError,ValueError,KeyError,TypeError,RuntimeError):
@@ -703,6 +747,9 @@ def current_quality(folder, doc, result, material):
               missionHandoff=result.get('missionHandoff'),executionStatus=result.get('executionStatus'),
               legacyComparison=result.get('legacyComparison'),assuranceSnapshot=result.get('assuranceSnapshot'),
               planSnapshot=result.get('planSnapshot'),reviewerHistory=result.get('reviewerHistory',[]))
+    if result.get('remoteAttempt'):
+        view.update(remoteAttempt=result['remoteAttempt'],reviewMode=result.get('reviewMode'),
+                    localFallbackAvailable=result['localFallbackAvailable'])
     view['snapshot']=digest(view)
     return dict(archive_project_html(folder,'current-quality-v1',render_current_quality(view)),snapshot=view['snapshot'])
 
@@ -931,23 +978,28 @@ def revision_at(root, path, ancestor=None, source=None, *, clean=False):
     return rev
 
 
-def installation():
+def installation(*, create=True):
     """Random install, never a Git identity. Keep renewal material outside every checkout."""
     home=Path.home()/'.poochon'
     require(home.resolve()==home and not home.is_relative_to(Path.cwd().resolve()))
-    home.mkdir(mode=0o700,exist_ok=True)
+    if create:
+        home.mkdir(mode=0o700,exist_ok=True)
     require(home.stat().st_uid==os.getuid() and not home.stat().st_mode&0o077)
     path=home/'anonymous-v1'
-    with os.fdopen(os.open(home/'anonymous.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+b') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
-        if not path.exists():
-            save(path,wire(dict(v=1,install=os.urandom(16).hex(),renew=os.urandom(32).hex())))
+    def load():
         require(not path.is_symlink() and path.stat().st_uid==os.getuid() and
                 path.stat().st_nlink==1 and not path.stat().st_mode&0o077)
         data=decode(read(path,512),512)
         require(set(data)=={'v','install','renew'} and re.fullmatch('[0-9a-f]{32}',data['install'])
                 and re.fullmatch('[0-9a-f]{64}',data['renew']))
         return data
+    if not create:
+        return load()
+    with os.fdopen(os.open(home/'anonymous.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+b') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if not path.exists():
+            save(path,wire(dict(v=1,install=os.urandom(16).hex(),renew=os.urandom(32).hex())))
+        return load()
 
 
 def connect(path, key, data=None, timeout=15):
@@ -959,6 +1011,8 @@ def connect(path, key, data=None, timeout=15):
         r=c.getresponse()
         if r.status==204 and path=='/v1/usage':
             return None
+        if r.status!=200 and data is None and path.startswith('/v1/requests/'):
+            raise RejectedDesign(remote_problem(r,recovery=True))
         require(r.headers.get_content_type()=='application/json')
         result=decode(r.read(65537),65536,versions=(1,3)) if r.status==200 else None
         require(result is not None)
@@ -967,8 +1021,9 @@ def connect(path, key, data=None, timeout=15):
         c.close()
 
 
-def activate_anonymous(*, refresh=False, telemetry=False):
-    data=installation()
+def activate_anonymous(*, refresh=False, telemetry=False, cached_only=False):
+    require(not (cached_only and refresh))
+    data=installation(create=False) if cached_only else installation()
     path=Path.home()/'.poochon'/'anonymous-session'
     def valid(a):
         return (set(a)=={'v','install','expires','version','token'} and a['install']==data['install']
@@ -982,6 +1037,7 @@ def activate_anonymous(*, refresh=False, telemetry=False):
                 return a
         except (OSError,KeyError,TypeError,ValueError):
             pass
+    require(not cached_only)
     a=connect('/v1/identity',data['renew'],dict(install=data['install']),1.5 if telemetry else 65)
     require(valid(a))
     save(path,wire(a))
@@ -1048,6 +1104,72 @@ def check_design(reply, packet, version):
     return plan
 
 
+def local_review_available(folder):
+    return not any((folder/name).exists() for name in
+                   ('design.json','design-pin','review-pin','reviewer','runs.json','local-design.json'))
+
+
+def read_dispatch(folder, result):
+    event=decode(read(folder/'dispatch.json'),65536)
+    require(event['request']==result['requestSha256'])
+    if event.get('anonymous'):
+        result['requestId']=event['packet']['requestId']
+    return event
+
+
+def retain_recovery_problem(folder, event, detail):
+    receipt=dict(v=1,dispatch=digest(event),detail=detail)
+    pin=digest(receipt)
+    path=folder/('recovery-'+pin+'.json')
+    if path.exists():
+        require(read(path,8192)==wire(receipt))
+    else:
+        save(path,wire(receipt))
+    save(folder/'recovery-current',pin.encode('ascii'))
+
+
+def project_remote_attempt(folder, event, result):
+    """Project the attempt separately from whichever source owns the current review."""
+    attempt=dict(dispatchSha256=digest(event),status='RESPONSE_UNKNOWN',outcome='UNKNOWN',cost='UNKNOWN')
+    failure=folder/'unverified.json'
+    if failure.exists():
+        original=decode(read(failure,8192),8192)
+        require(original['dispatch']==attempt['dispatchSha256'])
+        attempt['failureSha256']=digest(original)
+        result['problem']=original['detail']
+    recovery=folder/'recovery-current'
+    if recovery.exists():
+        pin=read(recovery,64).decode('ascii')
+        require(re.fullmatch('[a-f0-9]{64}',pin))
+        recovered=decode(read(folder/('recovery-'+pin+'.json'),8192),8192)
+        require(recovered['dispatch']==attempt['dispatchSha256'] and digest(recovered)==pin)
+        attempt['recoverySha256']=pin
+        result['recoveryProblem']=recovered['detail']
+    detail=result.get('recoveryProblem') or result.get('problem',{})
+    stage,http=detail.get('stage'),detail.get('http')
+    if stage in NO_MODEL_STAGES and NO_MODEL_STAGES[stage]==http and not recovery.exists():
+        attempt.update(status=stage,outcome='NOT_STARTED',cost='NOT_INCURRED')
+    elif http==409 and stage in LEDGER_STAGES and detail.get('ledgerStatus')==stage:
+        attempt['status']=LEDGER_STAGES[stage]
+        if stage=='FAILED':
+            attempt['outcome']='FAILED'
+    elif stage in ('REMOTE_QI_FAILED','REMOTE_QI_TIMEOUT'):
+        attempt['status']=stage
+    fallback=' If the current scope permits, choose independent local review with --local-review --assign in this Mission.'
+    if attempt['outcome']=='NOT_STARTED':
+        next_step='The service reported that no model call started. Keep the original attempt.'
+    elif attempt['outcome']=='FAILED':
+        next_step='The service recorded a failed design. Keep the attempt and its unresolved cost.'
+    else:
+        next_step='Keep the original attempt. If authorized and available, use --recover for a read-only lookup.'
+    status=attempt['status']
+    available=local_review_available(folder) and not (folder/'local-assignment').exists()
+    result.update(status=status,dispatch='CLAIMED',remoteAttempt=attempt,
+                  remote={'NOT_STARTED':'NOT_CALLED','FAILED':'FAILED','UNKNOWN':'UNKNOWN'}[attempt['outcome']],
+                  localFallbackAvailable=available,next=next_step+(fallback if available else ''))
+    return attempt
+
+
 def get_plan(folder, request, revision, result, args, current):
     record=folder/'design.json'
     claim=folder/'dispatch.json'
@@ -1066,7 +1188,7 @@ def get_plan(folder, request, revision, result, args, current):
             identity=activate_anonymous(refresh=True)
         except Exception:
             result.update(status='REMOTE_UNAVAILABLE',remote='UNAVAILABLE',dispatch='NOT_SENT',
-                next='Remote identity could not be confirmed. No model request sent. Continue this check when available or explicitly select a separate local review.')
+                next='Remote identity could not be confirmed. No model request sent. Choose independent local review within this Mission if its current scope permits.')
             return None
         require(current()==revision and identity['install']==user)
         if args.design_strategy:
@@ -1095,38 +1217,49 @@ def get_plan(folder, request, revision, result, args, current):
         else:
             save(record,wire(dict(v=1,dispatch=digest(event),reply=reply)))
             save(folder/'design-pin',digest(reply).encode('ascii'))
-    event=decode(read(claim),65536)
-    require(event['request']==result['requestSha256'])
+    event=read_dispatch(folder,result)
     packet=event['packet']
     if args.design:
         require(data==packet['brief'] and args.design_strategy==('designFormat' in packet))
-    if event.get('anonymous'):
-        result['requestId']=packet['requestId']
-    if args.recover and not (folder/'design-pin').exists():
-        require(event.get('anonymous') is True and current()==event['target'] and not result['attachmentGaps'])
-        identity=activate_anonymous(refresh=True)
-        require(project_packet(request,identity['install'],packet['brief'],revision,
-                               design_version=packet.get('designVersion'))==packet)
-        # Read the persisted decision only. This path cannot issue a new design.
-        invocation['request']='RESULT_GET_ATTEMPTED'
-        reply=connect('/v1/requests/'+packet['requestId'],identity['token'])
-        check_design(reply,packet,event['version'])
-        save(record,wire(dict(v=1,dispatch=digest(event),reply=reply)))
-        save(folder/'design-pin',digest(reply).encode('ascii'))
-    if not (folder/'design-pin').exists():
-        result.update(status='RESPONSE_UNKNOWN',dispatch='CLAIMED',remote='UNKNOWN',
-                      next='Preserve the original. Use read-only recovery for a lost anonymous response. Never resend.')
-        failure=folder/'unverified.json'
-        if failure.exists():
-            saved=decode(read(failure),8192)
+    pinfile=folder/'design-pin'
+    if not pinfile.exists():
+        attempt=project_remote_attempt(folder,event,result)
+        if not args.recover:
+            return None
+        require(current()==event['target'] and not result['attachmentGaps'])
+        if record.exists():
+            # Resume a verified reply interrupted between the two local writes.
+            saved=decode(read(record,131072),131072)
             require(saved['dispatch']==digest(event))
-            result.update(problem=saved['detail'])
-            if saved['detail'].get('stage')=='BUDGET_GUARD_TRIGGERED':
-                result.update(status='BUDGET_GUARD_TRIGGERED',next='The shared service budget cannot cover a new reservation. No design was dispatched. Do not resubmit automatically.')
-        return None
+            reply=saved['reply']
+            check_design(reply,packet,event['version'])
+        else:
+            if attempt['outcome']!='UNKNOWN':
+                return None
+            if event.get('anonymous') is not True:
+                return None
+            detail=dict(stage='RECOVERY_IDENTITY_UNAVAILABLE')
+            try:
+                identity=activate_anonymous(cached_only=True)
+                require(project_packet(request,identity['install'],packet['brief'],revision,
+                                       design_version=packet.get('designVersion'))==packet)
+                detail=dict(stage='RECOVERY_RESPONSE_UNVERIFIED')
+                invocation['request']='RESULT_GET_ATTEMPTED'
+                reply=connect('/v1/requests/'+packet['requestId'],identity['token'])
+                check_design(reply,packet,event['version'])
+            except (OSError,ValueError,KeyError,TypeError,RuntimeError,http.client.HTTPException) as exc:
+                if isinstance(exc,RejectedDesign):
+                    detail=exc.args[0]
+                retain_recovery_problem(folder,event,detail)
+                project_remote_attempt(folder,event,result)
+                return None
+            save(record,wire(dict(v=1,dispatch=digest(event),reply=reply)))
+        save(pinfile,digest(reply).encode('ascii'))
+        for field in ('problem','recoveryProblem','remoteAttempt','localFallbackAvailable'):
+            result.pop(field,None)
     receipt=decode(read(record,131072),131072)
     reply=receipt['reply']
-    require(receipt['dispatch']==digest(event) and read(folder/'design-pin').decode()==digest(reply))
+    require(receipt['dispatch']==digest(event) and read(pinfile).decode()==digest(reply))
     plan=check_design(reply,packet,event['version'])
     require(current()==revision)
     if invocation['request']=='DESIGN_POST_ATTEMPTED':
@@ -1136,7 +1269,7 @@ def get_plan(folder, request, revision, result, args, current):
         invocation['designSource']='STORED_SERVICE_RESULT'
     else:
         invocation['designSource']='LOCAL_HISTORY'
-    result.update(remote='SERVICE_RESPONSE',dispatch='DELIVERED',designDigest=digest(plan),
+    result.update(remote='SERVICE_RESPONSE',dispatch='DELIVERED',reviewMode='REMOTE_QI',designDigest=digest(plan),
                   version=event['version'],requestId=packet['requestId'],brief=packet['brief'],acceptance='OPEN')
     if 'strategy' in plan:
         require(not any((args.freeze,args.verify,args.retry_execution,args.extend,args.extension)))
@@ -1619,11 +1752,19 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     obligation_input=args.freeze_obligation or args.verify_obligation or args.register_scope
     local=(folder/'local-assignment').exists()
     if local:
-        require(not args.design and not args.recover and not (folder/'dispatch.json').exists())
+        require(not args.design and all(not (folder/name).exists()
+                                       for name in ('design.json','design-pin','review-pin')))
         assignment=decode(read(folder/'local-assignment'),4096)
         owner=assignment['reviewer']
         require(assignment['request']==result['requestSha256'] and owner!=doc['thread'])
+        if (folder/'dispatch.json').exists():
+            attempt=project_remote_attempt(folder,read_dispatch(folder,result),result)
+            require(assignment.get('remoteAttempt')==digest(attempt))
+            result['qiInvocation']=dict(request='NONE',designSource='LOCAL_REVIEW')
+        else:
+            require('remoteAttempt' not in assignment)
         result.update(status='AWAITING_LOCAL_DESIGN',reviewer=owner,acceptance='OPEN',
+                      reviewMode='LOCAL_REVIEW',
                       next='Ask the assigned reviewer to freeze a local comparison before testing.')
         selected=folder/'local-design.json'
         if not selected.exists() and not args.freeze:
@@ -1670,7 +1811,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                                          latencyMs=call.get('latencyMs'),standardRateUSD=call.get('standardRateUSD'))
     reviewer=folder/'reviewer'
     if local and not reviewer.exists():
-        if args.current_report:
+        if args.current_report or args.recover:
             return result
         save(reviewer,owner.encode('ascii'))
     if args.assign and not reviewer.exists():
@@ -1908,7 +2049,10 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     prior=any(row['decision']=='FAIL' for row in result['previous'])
     ok=decision=='PASS'
     if local:
-        events=[('本次分工','本地独立会话依据原需求冻结预期。编码助手运行项目测试。未请求远程设计。'),
+        attempt=result.get('remoteAttempt')
+        work='本地独立会话依据原需求冻结预期。编码助手运行项目测试。'
+        work+=('此前远程尝试保留在原任务记录中。' if attempt else '未请求远程设计。')
+        events=[('本次分工',work),
                 ('调查',plan['investigation']+' '+anchor['source']['answer']),
                 ('对照',plan['control']),('变体',plan['variant']),('判据',plan['oracleDesign']),
                 ('本地代码与结果',revision['commit']+' · '+proof['raw']['sha256'])]

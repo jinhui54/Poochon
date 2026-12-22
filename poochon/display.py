@@ -334,6 +334,14 @@ _QUALITY_STATES = {
     "REVIEWER_CONTINUATION_BLOCKED": ("独立复核接续受阻", "pending"),
     "REMOTE_UNAVAILABLE": ("远程设计不可用", "pending"),
     "RESPONSE_UNKNOWN": ("服务回执未确认", "pending"),
+    "BUDGET_GUARD_TRIGGERED": ("远程服务预算保护已触发", "pending"),
+    "ABUSE_DETECTED": ("远程服务请求频率受限", "pending"),
+    "SERVICE_BUSY": ("远程服务繁忙", "pending"),
+    "REMOTE_QI_NOT_STARTED": ("远程设计未开始", "pending"),
+    "REMOTE_QI_RESERVED": ("远程请求已预留，结果待确认", "pending"),
+    "REMOTE_QI_UNKNOWN": ("远程服务未确认结果", "pending"),
+    "REMOTE_QI_FAILED": ("远程设计失败", "pending"),
+    "REMOTE_QI_TIMEOUT": ("远程设计超时", "pending"),
     "RETEST_REQUIRED": ("当前候选待复验", "pending"),
     "EXECUTION_FAILED": ("执行中断", "fail"),
     "REVIEWER_SUPERSEDED": ("已接续独立复核", "pending"),
@@ -552,6 +560,13 @@ def _quality_next(view, context):
         return "核对缺失或变化的原始输入，在输入恢复或范围经复核后继续。"
     if phase == "EVIDENCE_UNAVAILABLE":
         return "核对无法验证的证据原件。保留现有历史，并复核受影响的检查。"
+    attempt = view.get("remoteAttempt")
+    if attempt and view.get("reviewMode") != "LOCAL_REVIEW":
+        fallback = ("现有任务范围允许时，可在同一任务选择本地独立评审。"
+                    if view.get("localFallbackAvailable") else "")
+        if attempt["outcome"] == "UNKNOWN":
+            return "保留原尝试。有授权且入口可用时，先只读查询服务回执。" + fallback
+        return "保留原远程尝试。" + fallback
     handoff = view.get("missionHandoff") or {}
     if handoff.get("nextAction"):
         action = handoff["nextAction"]
@@ -594,7 +609,6 @@ def _quality_next(view, context):
         "REVIEW_OUTDATED": "刷新已过期的证据或复核，保留原记录。",
         "RETEST_REQUIRED": "按原设计复验当前候选版本。",
         "RESPONSE_UNKNOWN": "用只读恢复查找原设计回执，保留原请求。",
-        "BUDGET_GUARD_TRIGGERED": "原服务未派发设计。保留请求，等待当前路径恢复。",
         "REMOTE_UNAVAILABLE": "等待原设计入口恢复，或请独立评审确认现有授权内的本地路径。",
         "REVIEWER_CONTINUATION_BLOCKED": "由原宿主确认可接续的独立评审，保留先前评审记录。",
         "REVIEWER_CONTINUED": "沿用同一任务，由接续的独立评审冻结尚未完成的检查。",
@@ -1225,6 +1239,18 @@ def render_current_quality(view):
         execution_status = "COMPLETED" if view.get("execution") else "UNKNOWN"
     version = (f'<p class="case-meta">候选 <span class="mono">{text(candidate.get("commit"))}</span></p>'
                if candidate.get("commit") else "")
+    attempt = view.get("remoteAttempt")
+    remote_details = ""
+    if attempt:
+        local = view.get("reviewMode") == "LOCAL_REVIEW"
+        outcome = {"NOT_STARTED": "服务确认未发起模型调用", "FAILED": "服务已记录远程设计失败",
+                   "UNKNOWN": "远程设计结果未知"}[attempt["outcome"]]
+        cost = "未产生模型费用（服务回执）" if attempt["cost"] == "NOT_INCURRED" else "未知"
+        remote_details = '<section><h2>原远程设计尝试</h2>' + facts(
+            ("当前评审方式", "本地独立评审" if local else "等待设计或评审交接"),
+            ("原尝试状态", _quality_state(attempt["status"], code=True)),
+            ("原远程结果", outcome), ("原远程模型费用", cost),
+        ) + '</section>'
     summary = (
         '<section class="summary"><h2>当前质量裁决</h2>'
         f'<p class="verdict">{_quality_state(view.get("verdict"), code=True)}</p>'
@@ -1259,6 +1285,7 @@ def render_current_quality(view):
         legacy_section = '<section><h2>原独立比对</h2>' + comparison + legacy_checks + _quality_coverage(view.get("coverage")) + '</section>'
     results = (
         '<h2 class="print-heading">测试结果</h2>' + summary
+        + remote_details
         + (f'<section><h2>附件缺口</h2>{attached}</section>' if attached else "")
         + _quality_current_obligations(projection)
         + _quality_historical_failures(projection)
