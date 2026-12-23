@@ -639,8 +639,11 @@ def _row_view(row, target, current, now, *, scoped=False):
                 item['executionTimeline'] = timeline
                 if not historical:
                     age = (now - observed_at).total_seconds()
-                    fresh = 0 <= age <= plan['obligation']['evidencePolicy']['maxAgeSeconds']
-                    item['evidenceState'] = 'ADMITTED' if fresh else 'EXPIRED'
+                    # A future observation is outside the same admission window,
+                    # but it has not aged past the evidence limit.
+                    item['evidenceState'] = ('CLOCK_SKEW' if age < 0 else
+                                             'ADMITTED' if age <= plan['obligation']['evidencePolicy']['maxAgeSeconds']
+                                             else 'EXPIRED')
         checked.append(item)
     return dict(plan['obligation'], oracle=plan['oracle'], steps=plan['steps'],
                 challenge=challenge, target=anchor['target'],
@@ -674,7 +677,7 @@ def _project(rows, target, current, now, action=None):
             and states[dep['id']]['status'] in ('FAIL', 'NOT_APPLICABLE'))]
         status, reason = 'NOT_VERIFIED', 'AWAITING_EVIDENCE'
         if failures:
-            valid = any(item['evidenceState'] in ('ADMITTED', 'EXPIRED') for item in failures)
+            valid = any(item['evidenceState'] in ('ADMITTED', 'EXPIRED', 'CLOCK_SKEW') for item in failures)
             status = 'FAIL' if valid else 'NOT_VERIFIED'
             reason = 'CONFLICT' if valid and any(item['decision'] == 'PASS' for item in accepted) else (
                 'ADMITTED_FAILURE' if valid else 'UNRESOLVED_HISTORICAL_FAILURE')
@@ -691,8 +694,10 @@ def _project(rows, target, current, now, action=None):
         elif accepted:
             status, reason = 'PASS', 'ADMITTED_EVIDENCE'
         elif eligible:
-            reason = 'EVIDENCE_INVALIDATED' if any(
-                item['evidenceState'] == 'INVALIDATED' for item in eligible) else 'EVIDENCE_EXPIRED'
+            reason = ('EVIDENCE_INVALIDATED' if any(
+                item['evidenceState'] == 'INVALIDATED' for item in eligible) else
+                'EVIDENCE_CLOCK_SKEW' if any(item['evidenceState'] == 'CLOCK_SKEW' for item in eligible)
+                else 'EVIDENCE_EXPIRED')
         view.update(status=status, reason=reason, blockedBy=[dep['id'] for dep in waiting],
                     receipts=all_receipts, admittedCount=len(accepted),
                     admittedPins=[receipt['pin'] for receipt in accepted])
@@ -877,7 +882,7 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
         eligible = [receipt for receipt in receipts if receipt['revision'] == frozen['revision']]
         admitted = [receipt for receipt in eligible if receipt['evidenceState'] == 'ADMITTED']
         failures = [receipt for receipt in receipts if receipt['decision'] == 'FAIL'] + previous_failures.get(key, [])
-        valid_failure = any(receipt['evidenceState'] in ('ADMITTED', 'EXPIRED') or
+        valid_failure = any(receipt['evidenceState'] in ('ADMITTED', 'EXPIRED', 'CLOCK_SKEW') or
                             receipt['evidenceState'] == 'HISTORICAL' and 'checks' in receipt for receipt in failures)
         prerequisites = frozen.get('prerequisites', item.get('prerequisites', []))
         waiting = [dep['id'] for dep in dependencies[key] if not (
@@ -906,6 +911,7 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
             status, why = 'PASS', 'ADMITTED_EVIDENCE'
         elif eligible:
             why = ('EVIDENCE_INVALIDATED' if any(receipt['evidenceState'] == 'INVALIDATED' for receipt in eligible)
+                   else 'EVIDENCE_CLOCK_SKEW' if any(receipt['evidenceState'] == 'CLOCK_SKEW' for receipt in eligible)
                    else 'EVIDENCE_EXPIRED')
         elif frozen and not receipts:
             status, why = 'NOT_RUN', 'READY_NOT_ATTEMPTED'
@@ -990,7 +996,7 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                            and r["decision"] == "FAIL" and r.get("checks")
                            and _instant(r["observedAt"]) > _instant(repair["observedAt"])
                            and compatible(origins[r["pin"]])]
-                validity = ("STALE" if not 0 <= age <= policy["maxAgeSeconds"] else
+                validity = ("CLOCK_SKEW" if age < 0 else "STALE" if age > policy["maxAgeSeconds"] else
                             "SUPERSEDED" if repair["candidate"] != target else "VALID")
                 applies = bound and repair["candidate"] == target and validity == "VALID" and not pending and (
                     repair["pin"] in case["admittedPins"])
@@ -1126,7 +1132,7 @@ def project(state, target, request, design, reviewer, current, *, operator,
             raise ValueError('OBLIGATION_PRODUCTION_UNADMITTED')
         existing = next((proof for proof in selected['proofs'] if proof['receipt'] == session.digest(value)), None)
         if existing:
-            require(any(receipt['pin'] == existing['pin'] and receipt['evidenceState'] in ('ADMITTED', 'EXPIRED')
+            require(any(receipt['pin'] == existing['pin'] and receipt['evidenceState'] in ('ADMITTED', 'EXPIRED', 'CLOCK_SKEW')
                         for receipt in entry['receipts']))
             admission = existing
         else:
