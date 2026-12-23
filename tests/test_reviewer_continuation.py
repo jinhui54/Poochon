@@ -651,6 +651,12 @@ class NativeReviewFrameTest(unittest.TestCase):
         })
         self.assertIsNone(guide["template"]["obligation"]["revision"])
         self.assertEqual(guide["template"]["oracle"], {})
+        self.assertIn("plain text string", guide["fieldRules"]["obligation.scope"])
+        self.assertIn("maxAgeSeconds", guide["fieldRules"]["obligation.evidencePolicy"])
+        self.assertEqual(guide["policy"]["SINGLE_EXECUTION"],
+                         guide["examples"]["methodAndEvidenceKind"]["evidence"])
+        self.assertIsNone(guide["template"]["obligation"]["scope"])
+        self.assertIsNone(guide["template"]["obligation"]["evidencePolicy"]["maxAgeSeconds"])
 
     def test_associated_rollouts_are_not_the_current_actor(self):
         from unittest.mock import patch

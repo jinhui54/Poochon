@@ -891,6 +891,28 @@ def _current_receipts(receipts, latest):
     return [receipt for receipt in receipts if receipt['revision'] == latest['revision']]
 
 
+def _scope_case_changes(ledger, bound):
+    """Classify current case definitions from the validated Mission scope chain."""
+    cases = ledger[-1]['scope']['obligations']
+    if not bound:
+        return {item['case']['id']: 'UNKNOWN' for item in cases}
+    prior_scopes = ledger[:-1]
+    adjacent = {item['case']['id']: item.get('definition')
+                for item in prior_scopes[-1]['scope']['obligations']} if prior_scopes else {}
+    seen = {item['case']['id'].casefold() for record in prior_scopes for item in record['scope']['obligations']}
+    changes = {}
+    for item in cases:
+        identity = item['case']['id']
+        definition = item.get('definition')
+        if identity.casefold() not in seen:
+            changes[identity] = 'FIRST_IN_MISSION'
+        elif definition and definition == adjacent.get(identity):
+            changes[identity] = 'RETAINED'
+        else:
+            changes[identity] = 'UNKNOWN'
+    return changes
+
+
 def _scoped_project(rows, ledger, target, design, current, now, action=None, *, legacy_failed=False):
     if not ledger:
         return _project(rows, target, current, now, action)
@@ -1001,7 +1023,8 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                declaredRequired=required, openScope=not bound, admittedCount=sum(bool(row['admittedCount'])
                                                                                 for row in states.values()),
                scope=dict(_scope_view(record), candidateBound=bound),
-               scopeHistory=[_scope_view(entry, history=True) for entry in ledger[:-1]])
+               scopeHistory=[_scope_view(entry, history=True) for entry in ledger[:-1]],
+               scopeCaseChanges=_scope_case_changes(ledger, bound))
     if scope.get("findings"):
         receipts = {receipt["pin"]: receipt for row in [*states.values(), *history]
                     for receipt in row["receipts"]}

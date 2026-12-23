@@ -67,6 +67,32 @@ class CurrentQualityRendererTest(unittest.TestCase):
                                 href="file:///tmp/approved-evidence.html")],
         )
 
+    def test_mission_case_changes_link_to_cases_and_keep_project_library_separate(self):
+        view = self.model()
+        projection = view['businessObligations']
+        projection['scopeCaseChanges'] = {'C-02': 'FIRST_IN_MISSION'}
+        for request, heading, first, unknown, versions, library, command in (
+                ('Check the workflow.', 'Mission case changes', 'First in this Mission 1', 'Change unknown 2',
+                 'Case definition version unknown · Obligation revision 2', 'View project test library',
+                 '$poochon Show my test library'),
+                ('核验本次交付。', '本次验收案例变动', '首次纳入本次验收 1', '变动待确认 2',
+                 '案例定义版本未知 · 义务修订 2', '查看项目案例库', '$poochon 显示我的测试案例库')):
+            with self.subTest(request=request):
+                view['request'] = request
+                page = render_current_quality(view)
+                summary = page.split(f'<h2>{heading}</h2>', 1)[1].split('</section>', 1)[0]
+                for label in (first, unknown, versions, library, command):
+                    self.assertIn(label, summary)
+                self.assertIn('href="#report-case-0">C-02', summary)
+                self.assertIn('id="report-case-0"', page)
+                self.assertNotIn('0 · ', summary)
+        projection['scope']['candidateBound'] = False
+        view['request'] = 'Check the workflow.'
+        page = render_current_quality(view)
+        self.assertIn('Scope for the current candidate is unconfirmed.', page)
+        self.assertIn('Change unknown 3', page)
+        self.assertNotIn('First in this Mission 1', page)
+
     def test_completed_scope_progress_does_not_repeat_the_pre_scope_design_stage(self):
         for verdict in ("PASS", "FAIL"):
             view = self.model()

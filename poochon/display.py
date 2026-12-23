@@ -2889,7 +2889,7 @@ def render_current_quality(view):
         + _contribution(view, projection, zh)
         + _quality_result_links(view.get("artifactLinks"), current_links, current_legacy, zh)
         + _current_business_cases(projection, zh)
-        + _mission_library(projection, zh, view)
+        + _mission_case_changes(projection, zh, view)
         + _instructions(projection, zh, view)
         + _current_comparison(view, zh)
         + '<details><summary>' + ("已确认缺陷、历史失败和复验" if zh else "Findings, previous failures and retests") + '</summary>'
@@ -3096,26 +3096,52 @@ _QUALITY_TABS = """<h1>{title}</h1>
 <input type="radio" name="view" id="process"><label for="process">{process}</label>"""
 
 
-def _mission_library(projection, zh, view=None):
-    """This static report can show only its own scope, without opting a project in."""
-    if not projection.get('scope'):
+def _mission_case_changes(projection, zh, view):
+    scope = projection.get('scope')
+    if not scope:
         return ''
+    bound = scope.get('candidateBound') is True
+    changes = (projection.get('scopeCaseChanges') or {}) if bound else {}
+    statuses = {
+        'FIRST_IN_MISSION': ("首次纳入本次验收", "First in this Mission"),
+        'RETAINED': ("案例定义沿用", "Definition retained"),
+        'UNKNOWN': ("变动待确认", "Change unknown"),
+    }
+    counts = dict.fromkeys(statuses, 0)
     labels = []
     for number, case in enumerate(sorted(projection['obligations'], key=_attention)):
-        definition = case.get('definition', {})
-        version = definition.get('version')
-        label = f"v{version}" if version else ("版本未知" if zh else "Version unknown")
-        label += (" · 已冻结" if zh else " · Frozen") if case.get('planFreeze') else (
-            " · 待复核" if zh else " · Review required")
-        labels.append(f'<li><a href="#report-case-{number}">{text(case["case"]["id"])} · '
-                      f'{text(_case_name(case))}</a> · {label}</li>')
-    heading = "查看项目案例库" if zh else "View project test library"
-    note = ("这里只显示本报告的案例。查看同项目已获准的案例和历史，可向宿主提出“$poochon 显示我的测试案例库”。"
-            if zh else "This snapshot shows only this Mission. To search all approved definitions and versions, "
-            "ask your host “$poochon Show my test library.”")
-    if _host_name(view or {}) == "Claude Code":
-        note = note.replace("$poochon", "/poochon:poochon")
-    return f'<details><summary>{heading}</summary><p>{note}</p><ul>{"".join(labels)}</ul></details>'
+        identity = case['case']['id']
+        status = changes.get(identity, 'UNKNOWN')
+        if status not in statuses:
+            status = 'UNKNOWN'
+        counts[status] += 1
+        metadata = [statuses[status][0 if zh else 1]]
+        version = (case.get('definition') or {}).get('version')
+        metadata.append((f"案例定义 v{version}" if zh else f"Case definition v{version}") if version else
+                        ("案例定义版本未知" if zh else "Case definition version unknown"))
+        revision = case.get('revision')
+        if revision:
+            metadata.append(f"义务修订 {revision}" if zh else f"Obligation revision {revision}")
+        metadata.append(("计划已冻结" if zh else "Plan frozen") if case.get('planFreeze') else
+                        ("待复核" if zh else "Review required"))
+        labels.append(f'<li><a href="#report-case-{number}">{text(identity)} · '
+                      f'{text(_case_name(case))}</a> · {text(" · ".join(metadata))}</li>')
+    summary = ' · '.join(f'{statuses[key][0 if zh else 1]} {count}' for key, count in counts.items() if count)
+    if not bound:
+        basis = "当前候选的验收范围待确认。" if zh else "Scope for the current candidate is unconfirmed."
+    elif scope.get('revision') == 1:
+        basis = "这是本次验收首个已登记范围。" if zh else "This is the first registered scope for this Mission."
+    else:
+        basis = "对照本次验收上一版已登记范围。" if zh else "Compared with the previous registered scope for this Mission."
+    heading = "本次验收案例变动" if zh else "Mission case changes"
+    details = "查看本次验收案例" if zh else "View Mission cases"
+    library = "查看项目案例库" if zh else "View project test library"
+    command = "/poochon:poochon" if _host_name(view) == "Claude Code" else "$poochon"
+    note = (f"项目案例计数需在获准的案例库中查看。向宿主提出“{command} 显示我的测试案例库”即可查看已获准的定义和历史。"
+            if zh else f"For approved project counts, definitions and versions, ask your host “{command} Show my test library.”")
+    return (f'<section><h2>{heading}</h2><p>{basis}</p><p>{summary}</p>'
+            f'<details><summary>{details}</summary><ul>{"".join(labels)}</ul></details>'
+            f'<details><summary>{library}</summary><p>{note}</p></details></section>')
 
 
 def library_terms(case):

@@ -798,6 +798,14 @@ def project_guide(stage, result, candidate_worktree=None):
                                  'Reuse applicable definitions and test references only. Omit the legacy reuse field.',
                                  'Preserve prior definitions, requirements, risks, failures and scope on a successor.'])
     if stage=='freeze':
+        info['fieldRules'] = dict(info['fieldRules'], **{
+            'obligation.scope': 'Use one plain text string of 4–1500 characters describing the business behavior and boundary examined by this case.',
+            'obligation.method': 'Use the method already registered for this obligation. The policy table maps each method to its required evidence kind.',
+            'obligation.evidencePolicy': 'Supply environment, evidence and maxAgeSeconds. Match the registered environment and the evidence kind for the chosen method. Choose an integer from 1 to 86400 seconds for this case.'
+        })
+        info['examples']['obligation.scope'] = 'Saved preferences in the isolated project after restarting the application.'
+        info['examples']['methodAndEvidenceKind'] = {
+            'method': 'SINGLE_EXECUTION', 'evidence': METHODS['SINGLE_EXECUTION']}
         info.update(template=dict(v=1,**binding,script=None,source=dict(file=None,sha256=None,answer=None),
                     steps=[],oracle={},obligation=dict(id=None,revision=None,sourceRefs=[],objective=None,risk=None,
                     scope=None,applicability=dict(status=None,reason=None),prerequisites=[],dependencies=[],required=None,
@@ -2850,7 +2858,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         result['missionHandoff']=assurance_handoff(result,view,comparison)
         result['executionStatus']=result['missionHandoff']['state']
         result['assuranceSnapshot']=digest(dict(mission=result['mission'],request=result['requestSha256'],
-            candidate=revision,obligations={key: value for key,value in view.items() if key!='action'},
+            candidate=revision,obligations={key: value for key,value in view.items() if key not in ('action','scopeCaseChanges')},
             comparison=comparison,verdict=result['missionVerdict']))
         if view['obligations'] and (obligation_input or args.current_report):
             try:

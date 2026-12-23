@@ -96,6 +96,7 @@ class ProfessionalScopeTest(unittest.TestCase):
         self.assertEqual(1, len(view['history']))
         self.assertNotIn('definition', view['history'][0])
         self.assertNotIn('professional', view['scopeHistory'][0])
+        self.assertEqual({'C01': 'UNKNOWN'}, view['scopeCaseChanges'])
         frozen = copy.deepcopy(self.state)
         corrupt = copy.deepcopy(successor)
         corrupt['professional']['requirements']['items'][0]['title'] = 'Different source claim'
@@ -104,6 +105,25 @@ class ProfessionalScopeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.project(register_scope=corrupt, review_witness='c' * 64)
         self.assertEqual(frozen, self.state)
+
+    def test_candidate_bound_case_changes_preserve_prior_evidence(self):
+        pickup = self.defined()
+        first = self.project(register_scope=self.scope([pickup], professional=self.professional()),
+                             review_witness='a' * 64)[0]
+        self.assertEqual({'C01': 'FIRST_IN_MISSION'}, first['scopeCaseChanges'])
+        _, passed = self.verify_pass(self.plan('pickup'))
+        self.candidate = dict(commit='8' * 40, tree='9' * 40)
+        unbound = self.project()[0]
+        self.assertEqual({'C01': 'UNKNOWN'}, unbound['scopeCaseChanges'])
+        parcel = self.defined('parcel')
+        parcel['case']['id'] = 'C02'
+        successor = self.scope([pickup, parcel], revision=2, previous=first['scope']['pin'],
+                               professional=self.professional())
+        bound = self.project(register_scope=successor, review_witness='b' * 64)[0]
+        self.assertEqual({'C01': 'RETAINED', 'C02': 'FIRST_IN_MISSION'}, bound['scopeCaseChanges'])
+        self.assertEqual(0, bound['admittedCount'])
+        self.assertEqual(passed['obligations'][0]['admittedPins'][0], bound['history'][0]['receipts'][0]['pin'])
+        self.assertEqual(first['scope']['pin'], bound['scopeHistory'][0]['pin'])
 
     def test_many_to_many_links_count_inventory_once_and_failure_is_adverse(self):
         pickup = self.defined()
