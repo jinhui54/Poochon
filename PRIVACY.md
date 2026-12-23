@@ -32,7 +32,7 @@ The Poochon website is separate. Its statistics are off unless you turn them on 
 
 ## 6. Remote QI
 
-Some Poochon editions offer Remote QI, a service that designs tests from a short generalized description. This edition turns it off and refuses commands that ask for it, so no description is sent to Poochon or to any model provider that Poochon uses.
+Some Poochon editions offer Remote QI, a service that designs tests from a short generalized description. This edition turns it off, so no description is sent to Poochon or to any model provider that Poochon uses.
 
 If a later version offers Remote QI in this plugin, this policy will first be updated to say what is sent, who processes it and how long it is kept, and it will need your approval before use.
 

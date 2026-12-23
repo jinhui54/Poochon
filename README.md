@@ -55,7 +55,7 @@ Reports, test cases and evidence are stored in `~/.poochon`, outside the plugin.
 - **Skill:** guides the check and runs the bundled client, which uses only the Python standard library. It does not download or install anything.
 - **Reviewer agent:** `poochon-reviewer` works separately from the session that wrote the code. It can read your project, run commands and write its own review files. It is told not to edit product files. Claude Code's permission prompts still apply.
 - **Review record hooks:** run on Bash commands and when a subagent starts. For Poochon review commands only, they save the session ID, subagent ID, tool call ID, working directory, exact command and time on your Mac.
-- **Local-only hooks:** turn off Poochon's network features when a session starts, and refuse a Poochon command that asks for one.
+- **Local-only hooks:** turn off Poochon's network features when a session starts. As a second safeguard, they refuse Poochon commands that ask for one. They are not a sandbox.
 - **Your project's tests:** run on your machine with tools your project already has. They can use the network if your project does.
 
 ## What it sends
