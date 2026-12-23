@@ -5,6 +5,7 @@ Copies the shared runtime unchanged, adds the files from listing/ and runs the
 official validator. It never pushes, publishes or edits the source.
 """
 import argparse
+import hashlib
 import io
 import json
 import re
@@ -22,6 +23,7 @@ p.add_argument("--commit", required=True, help="full 40 character commit")
 p.add_argument("--version", required=True, help="for example 1.0.0")
 p.add_argument("--out", required=True, type=Path, help="new folder")
 p.add_argument("--effective-date", help="privacy policy date, for example 2027-01-15")
+p.add_argument("--prerelease", action="store_true", help="state the known issues in the README")
 p.add_argument("--draft", action="store_true", help="allow [[PLACEHOLDERS]]")
 a = p.parse_args()
 if not re.fullmatch("[0-9a-f]{40}", a.commit):
@@ -46,6 +48,10 @@ for source in sorted(x for x in overlay.rglob("*") if x.is_file()):
 if a.effective_date:
     policy = a.out / "PRIVACY.md"
     policy.write_text(policy.read_text("utf-8").replace("[[EFFECTIVE_DATE]]", a.effective_date), "utf-8")
+if a.prerelease:
+    readme = a.out / "README.md"
+    readme.write_text(readme.read_text("utf-8").replace(
+        "## Requirements", (HERE / "prerelease.md").read_text("utf-8") + "\n## Requirements", 1), "utf-8")
 manifest = a.out / ".claude-plugin/plugin.json"
 doc = json.loads(manifest.read_text("utf-8"))
 doc["version"] = a.version
@@ -61,5 +67,7 @@ large = [str(x.relative_to(a.out)) for x in files if x.suffix != ".png" and x.st
 if large:
     print("Over 256 KiB, will be held for a reviewer:", ", ".join(large))
 check = subprocess.run(["claude", "plugin", "validate", str(a.out), "--profile", "directory", "--strict"])
-print(f"{len(files)} files from {a.commit}")
+sums = "".join(f"{hashlib.sha256(x.read_bytes()).hexdigest()}  {x.relative_to(a.out).as_posix()}\n" for x in sorted(files))
+a.out.with_name(a.out.name + ".SHA256SUMS").write_text(sums, "utf-8")
+print(f"{len(files)} files from {a.commit}, package sha256 {hashlib.sha256(sums.encode()).hexdigest()}")
 sys.exit(1 if check.returncode or (open_fields and not a.draft) else 0)

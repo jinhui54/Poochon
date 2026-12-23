@@ -13,6 +13,7 @@ distribution/claude/listing/README.md
 distribution/claude/listing/hosts/claude/hooks/local-only.json
 distribution/claude/listing/hosts/claude/hooks/local_only.py
 distribution/claude/marketplace.json
+distribution/claude/prerelease.md
 distribution/preview-3.3/START-HERE.html
 distribution/verify_release.py
 index.html
