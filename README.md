@@ -16,7 +16,7 @@ In an anonymized isolated review, a green CI run coexisted with a missing owner 
 
 ## Start in Codex
 
-1. [Install P04.8 with Codex](https://poochon.lynxworks.ai/preview-3.3-p04.8/#install) or [download the official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.8/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
+1. [Install P04.9 with Codex](https://poochon.lynxworks.ai/preview-3.3-p04.9/#install) or [download the official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.9/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
 2. Open a trusted local Git project in Codex on macOS with Python 3.10+. Ask Codex to install or upgrade Poochon from the official release, verify the package before running it and check which Skill was loaded. Confirm normal permission prompts.
 3. Say `$poochon Verify my work.` and look for a result with evidence and a report link. For a repair say `$poochon Verify the fix.` in the same conversation.
 
@@ -65,3 +65,9 @@ Ask Codex to “Show my test library” in the same project. The original sessio
 Other sessions under the same computer account in this local Git project can read and export the approved set using its collection name. Collection names organize tests. They do not restrict access. Keep separate customers in separate trusted projects and use separate accounts where confidentiality requires it. A different local clone has its own library.
 
 A later session can check a saved test reference against the current file. It still needs to check the requirements, run relevant tests and verify the outcome independently. Original sessions, private logs and permissions stay separate. Ask the original session to withdraw the shared definitions at any time. Copies already exported are outside that control.
+
+### Choose the regression checks for this change
+
+Ask `$poochon Which checks do we need to repeat for this change?` The local client can flag a changed Git tree even when the test file is identical. Codex uses the actual change and known dependencies to explain which checks matter. A reviewer checks that choice. Unknown dependencies still need investigation. Reusing a test never grants a new pass.
+
+For a review with a registered scope, open **Quality Process** to see the recorded reasons for including or excluding cases. The evidence window is specific to the check. Recheck the environment, inputs and underlying rules before relying on a result.

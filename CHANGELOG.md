@@ -1,5 +1,12 @@
 # Changelog
 
+## R2.3 Preview 3.3 · P04.9
+
+- See whether the committed project changed even when a saved test file did not. Review business dependencies with the coding host before choosing tests.
+- Read the rationale for a registered review scope and which evidence remains current. Keep the original decision and evidence when the candidate changes.
+- Distinguish a clock mismatch from expired evidence. Check timestamps before repeating a test.
+- Upgrade a recognized P04.8 installation between checks while preserving local history.
+
 ## R2.3 Preview 3.3 · P04.8
 
 - Find reviewed test definitions again in the same authorized local project. The original session can preview, approve and withdraw all frozen case summaries for a check as one set.
