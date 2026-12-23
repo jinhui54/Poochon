@@ -38,12 +38,19 @@ class LocalOnly(unittest.TestCase):
                 self.assertEqual(answer.returncode, 2)
                 self.assertIn(b"--local-review", answer.stderr)
         self.assertEqual(bash('python3 "/a b/room.py" doctor --online').returncode, 2)
+        for command in ("python3 /a/room.py project \\\n --design --allow-remote --mission m",
+                        "R=/a/room.py\npython3 $R project --allow-remote",
+                        ROOM + "project --brief 'a;b' --allow-remote",
+                        ROOM + "project --brief 'a;b' '--allow-remote'"):
+            with self.subTest(command):
+                self.assertEqual(bash(command).returncode, 2)
 
     def test_local_work_and_other_commands_are_untouched(self):
         for command in (ROOM + "doctor", ROOM + "usage off", ROOM + "project --begin --attachment /a",
                         ROOM + "project --local-review --assign t --mission m",
                         ROOM + "library --collection c --share m --approve x",
-                        ROOM + "doctor && git log --oneline", "grep -n allow-remote poochon/room.py"):
+                        ROOM + "doctor && git log --oneline", ROOM + "doctor && git commit --all",
+                        "curl --allow-remote",  "grep -n allow-remote poochon/room.py"):
             with self.subTest(command):
                 self.assertEqual(bash(command).returncode, 0)
 
