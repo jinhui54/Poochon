@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Codex self-test and independent task-manager QA | Poochon</title>
+  <meta name="description" content="A scoped comparison of Codex self-tests and independent Poochon Preview 3.2 review on the same local task-manager prototype.">
+  <link rel="canonical" href="https://poochon.lynxworks.ai/task-qa.html">
+  <link rel="stylesheet" href="./cases.css">
+  <script defer src="./start.js"></script>
+  <style>
+    .report-header { max-width: 73ch; }
+    .report-header h1 { max-width: 22ch; }
+    .report-caption { color: var(--muted); font-size: .91rem; }
+    .report-tabs { display: flex; gap: 6px; margin: 25px 0 20px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+    .report-tabs[hidden] { display: none; }
+    .report-tabs button { padding: 9px 14px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; font-weight: 750; color: var(--ink); cursor: pointer; }
+    .report-tabs button[aria-selected="true"] { color: #fff; background: var(--ink); }
+    .report-tabs button:focus-visible, [role="tabpanel"]:focus-visible { outline: 3px solid #ad571d; outline-offset: 3px; }
+    .report-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0 0 20px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--line); }
+    .report-summary div { padding: 14px; background: #fffefa; }
+    .report-summary dt { color: var(--muted); font-size: .83rem; font-weight: 700; }
+    .report-summary dd { margin: 4px 0 0; font-size: .98rem; font-weight: 750; }
+    .report-table table { min-width: 0; table-layout: fixed; }
+    .report-table th, .report-table td { padding: 10px 12px; overflow-wrap: anywhere; }
+    .report-table thead th:first-child { width: 35%; }
+    .report-table tbody th { background: #f7f5ee; color: var(--ink); }
+    .report-table tbody td { font-size: .88rem; }
+    .report-table small { display: block; margin-top: 3px; color: var(--muted); font-weight: 400; line-height: 1.4; }
+    .report-status { display: inline-block; max-width: 100%; padding: 2px 5px; border-radius: 4px; font-size: .76rem; font-weight: 800; }
+    .report-pass { color: #174d39; background: #e0eee4; }
+    .report-fail { color: #812b24; background: #fae9e3; }
+    .report-gap { color: #724013; background: #f6e9d8; }
+    .report-findings h3, .report-process h3 { margin: 0 0 9px; font-size: 1.05rem; }
+    .report-execution { margin: 0; }
+    .report-execution dt { font-weight: 750; }
+    .report-execution dd { margin: 2px 0 14px; }
+    .report-execution dd:last-child { margin-bottom: 0; }
+    .report-table { margin-bottom: 13px; }
+    .report-limits { margin-top: 22px; }
+    #quality-process[hidden] { display: none; }
+    @media (max-width: 620px) {
+      .report-summary { grid-template-columns: 1fr; }
+      .report-table th, .report-table td { padding: 8px 5px; }
+      .report-table tbody td, .report-table tbody th { font-size: .77rem; line-height: 1.4; }
+      .report-table .report-status { font-size: .66rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <nav aria-label="Site">
+        <a class="brand" href="./index.html">Poochon</a>
+        <a href="./index.html#cases">Examples</a>
+        <a href="./index.html#install">Get started</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="report-header">
+      <h1>Codex self-test and independent task-manager QA</h1>
+      <p class="lead">Two testing passes on one local task-manager prototype. Both started from the same requirement and ran against the same frozen candidate.</p>
+      <p class="report-caption">Daylist prototype. Local browser and API tests with synthetic demo accounts.</p>
+    </div>
+
+    <div class="preview-tabs report-tabs" role="tablist" aria-label="QA comparison report" hidden>
+      <button type="button" id="results-tab" role="tab" aria-controls="test-results" aria-selected="true">Test Results</button>
+      <button type="button" id="process-tab" role="tab" aria-controls="quality-process" aria-selected="false" tabindex="-1">Quality Process</button>
+    </div>
+
+    <section id="test-results" role="tabpanel" aria-labelledby="results-tab" tabindex="0">
+      <h2>What the comparison found</h2>
+      <dl class="report-summary">
+        <div><dt>Codex self-test</dt><dd>8 Python tests and 1 Chromium workflow passed</dd></div>
+        <div><dt>Independent Poochon verdict</dt><dd>8 of 8 observations passed · Mission PARTIAL</dd></div>
+        <div><dt>New confirmed product defects</dt><dd>0 in the observed scope</dd></div>
+      </dl>
+      <section class="panel accent report-findings" aria-labelledby="finding-title">
+        <h3 id="finding-title">Added coverage for browser readback after an app restart</h3>
+        <p>Codex verified process restart through the API and page reload through Chromium. The local QA host and the independent reviewer each verified that the renamed, completed task still appeared in Chromium after a full app restart. Both also confirmed that a deleted task stayed gone after reloading the page.</p>
+      </section>
+
+      <h2>Expected and observed behavior</h2>
+      <p id="comparison-caption" class="report-caption">Each row represents one requirement check. A row can combine multiple assertions. A verdict in the right column applies to the specific evidence described there.</p>
+      <div class="table-wrap report-table">
+        <table aria-describedby="comparison-caption">
+          <thead>
+            <tr><th scope="col">Requirement and expected result</th><th scope="col">Codex self-test</th><th scope="col">Poochon workflow</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Owner task lifecycle<small>Create and rename a task and switch it between active and complete.</small></th><td><strong class="report-status report-pass">Observed pass</strong><small>Python tests and the browser confirmed creation, rename, completion and reactivation.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>The owner comparison confirmed rename and completion. Supplemental checks created a task, reactivated it and completed it again.</small></td></tr>
+            <tr><th scope="row">Reload retains title and state<small>The same task title and completion state survive a page reload.</small></th><td><strong class="report-status report-pass">Observed pass</strong><small>After a browser reload the renamed task remained visible and complete.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>Chromium reloaded and displayed the renamed task as complete.</small></td></tr>
+            <tr><th scope="row">App restart retains title and state<small>The same task title and completion state survive restarting the app with the same local data.</small></th><td><strong class="report-status report-pass">Observed pass</strong><small>A new process read the same title and state through the API. The browser workflow ran in a single app process.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>Chromium read the same renamed and completed task after stopping the app and starting a new process on the same local database.</small></td></tr>
+            <tr><th scope="row">Deletion persists<small>The owner can delete a task and it stays gone after the app restarts.</small></th><td><strong class="report-status report-pass">Observed pass</strong><small>The browser saw the task disappear. The API suite confirmed absence after app restart.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>Chromium confirmed the task stayed gone after reload. A separate API read confirmed absence after another app restart.</small></td></tr>
+            <tr><th scope="row">Separate users see only their own tasks<small>Each signed-in demo user sees their own tasks and no tasks owned by the other.</small></th><td><strong class="report-status report-pass">Observed pass</strong><small>Both accounts saw only their own tasks in the API suite. The browser switched accounts across two tabs.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>The owner and peer list observations matched. Chromium separately switched between both demo users in one browser and hid the other user’s tasks.</small></td></tr>
+            <tr><th scope="row">Another user cannot change a task<small>A second demo user cannot rename, toggle or delete the first user&#x27;s task. A fresh owner read shows the original task unchanged.</small></th><td><strong class="report-status report-pass">Observed pass</strong><small>The API suite denied cross-account rename, completion change and delete in both directions and confirmed both owners&#x27; tasks were unchanged.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>The peer’s rename, completion change and delete were denied. Fresh owner reads confirmed that the task title and state stayed unchanged.</small></td></tr>
+            <tr><th scope="row">Signed-out access is denied<small>A signed-out user cannot view or change tasks.</small></th><td><strong class="report-status report-pass">Observed pass</strong><small>The API suite denied signed-out access; the browser cleared task access across both open tabs.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>The browser hid the prior task after sign-out. Separate signed-out list and mutation checks were denied and the owner’s data remained intact.</small></td></tr>
+            <tr><th scope="row">Run locally with existing dependencies<small>A Mac user can start and use the prototype without installing dependencies or reaching an external service.</small></th><td><strong class="report-status report-pass">Observed pass</strong><small>The app ran with local Python, SQLite and the installed browser. The builder reported loopback browser traffic and checked launcher syntax.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>The local app was started with Python and SQLite in the isolated environment. The existing browser completed the workflow with external requests blocked.</small></td></tr>
+            <tr><th scope="row">Browser readback after app restart<small>The user still sees the renamed, completed task in the browser after the app process restarts.</small></th><td><strong class="report-status">Not tested</strong><small>Not tested in the browser. The API covered restart and the browser covered page reload separately.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>Both Chromium runs showed the renamed task with its completion state after the app restarted.</small></td></tr>
+            <tr><th scope="row">Browser deletion followed by reload<small>A task deleted in the browser is still absent after reloading the page.</small></th><td><strong class="report-status">Not tested</strong><small>Not tested after browser reload. The browser confirmed immediate deletion and the API covered deletion across restart.</small></td><td><strong class="report-status report-pass">Observed pass</strong><small>Both Chromium runs confirmed the task stayed absent after the page reloaded.</small></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="report-caption">The Python test count, browser workflow and formal observations are different measures. Supplemental browser and API evidence sits outside the formal eight observations.</p>
+      <section class="panel warn report-findings report-limits" aria-labelledby="scope-title">
+        <h3 id="scope-title">What this run establishes</h3>
+        <p>The results apply to one prototype on a Mac with synthetic accounts. Safari, Finder double-click, hosted use and Remote QI remain untested here.</p>
+        <p><a href="./qa-report.html">See the separate edit-access QA case</a>.</p>
+      </section>
+    </section>
+
+    <section id="quality-process" role="tabpanel" aria-labelledby="process-tab" tabindex="0">
+      <h2>How each pass ran</h2>
+      <section class="panel report-process" aria-labelledby="process-title">
+        <h3 id="process-title">Execution and responsibilities</h3>
+        <dl class="report-execution">
+          <dt>Codex builder</dt><dd>Built the synthetic prototype from the original request, chose the tests and left them in the candidate. Eight Python tests and one Chromium workflow passed. The standard Chrome executable failed to start in this environment, then the installed Chromium headless shell completed the workflow.</dd>
+          <dt>Public Preview 3.2 client</dt><dd>The public kit was installed into a clean profile. The installed client opened the Mission and read back the formal result after admission.</dd>
+          <dt>Local Poochon Host</dt><dd>The host ran the primary two-role API comparison and the supplemental Chromium workflow against the frozen candidate using local synthetic data.</dd>
+          <dt>Independent Reviewer</dt><dd>The Reviewer froze the expectations from the requirement before seeing the implementation or builder results. The Reviewer separately reran the API comparison for formal verification, then reran all five supplemental Chromium checks. The Chromium checks remain outside the formal comparison.</dd>
+          <dt>Remote QI</dt><dd>Poochon accepted a local review design. No remote design request was sent and no Remote QI call ran.</dd>
+        </dl>
+      </section>
+      <section class="panel report-process" aria-labelledby="pair-title">
+        <h3 id="pair-title">What the formal Poochon verdict covers</h3>
+        <p>The formal comparison covers four expected outcomes for each of two roles. It checks listing, renaming, completion changes and deletion against each actor’s authority. The Reviewer ran a separate readback against fresh test data. All eight observations matched the frozen expectations. The Mission verdict remained PARTIAL.</p>
+        <p>Supplemental checks covered restart and deletion durability, signed-out access, account switching and local startup. Initial harness setup failed before the role observations could run. The recovered execution retained that evidence and used the same candidate and frozen expectations.</p>
+      </section>
+      <section class="panel report-process" aria-labelledby="public-evidence-title">
+        <h3 id="public-evidence-title">Public evidence</h3>
+        <p>The public JSON includes the candidate and requirement fingerprints, row-level evidence, and the exact scope of the formal verdict. Original logs and host records are private.</p>
+        <p><a href="./task-qa-evidence.json" download>Download scoped observations and provenance (JSON)</a></p>
+      </section>
+    </section>
+  </main>
+  <footer><div class="wrap"><a href="./index.html">Poochon overview</a><a href="./index.html#install">Install in Codex</a></div></footer>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      function openReportSection() {
+        const id = location.hash === "#quality-process" ? "process-tab" : "results-tab";
+        document.getElementById(id).click();
+      }
+
+      openReportSection();
+      addEventListener("hashchange", openReportSection);
+    });
+  </script>
+</body>
+</html>

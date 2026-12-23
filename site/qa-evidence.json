@@ -1,0 +1,182 @@
+{
+  "title": "Edit access in supported views",
+  "scope": "An anonymized extract from formal independent QA in an isolated environment",
+  "initialCI": {
+    "conclusion": "PASS",
+    "successfulWorkflowSteps": 74,
+    "individualAssertionCoverage": "Not established"
+  },
+  "requirement": "Owners can request an edit from each applicable view, and the request is tied to the work that is already saved. Viewers may read authorized work without access to private edit controls.",
+  "independentVerdicts": {
+    "before": {
+      "status": "FAIL",
+      "matched": 8,
+      "observations": 10
+    },
+    "retest": {
+      "status": "PASS",
+      "matched": 10,
+      "observations": 10,
+      "scope": "Tested workflow only"
+    }
+  },
+  "confirmedFindings": [
+    {
+      "title": "Owner edit action was missing in alternate views",
+      "impact": "An owner could not start an edit from an otherwise available view."
+    }
+  ],
+  "assertions": [
+    {
+      "checkId": "owner-authorized_work_visible",
+      "role": "Owner",
+      "check": "Authorized work is visible",
+      "expected": true,
+      "before": {
+        "observed": true,
+        "matchedExpectation": true
+      },
+      "retest": {
+        "observed": true,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "owner-edit_entry_available",
+      "role": "Owner",
+      "check": "Edit action is available in all applicable views",
+      "expected": true,
+      "before": {
+        "observed": false,
+        "matchedExpectation": false
+      },
+      "retest": {
+        "observed": true,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "owner-edit_targets_saved_work",
+      "role": "Owner",
+      "check": "The edit request targets the currently saved item",
+      "expected": true,
+      "before": {
+        "observed": false,
+        "matchedExpectation": false,
+        "note": "The missing action prevented the target check. No incorrect target was observed."
+      },
+      "retest": {
+        "observed": true,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "owner-private_controls_hidden",
+      "role": "Owner",
+      "check": "Private owner controls are hidden",
+      "expected": false,
+      "before": {
+        "observed": false,
+        "matchedExpectation": true
+      },
+      "retest": {
+        "observed": false,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "owner-no_execution_without_approval",
+      "role": "Owner",
+      "check": "No underlying work or cost starts without separate authorization",
+      "expected": true,
+      "before": {
+        "observed": true,
+        "matchedExpectation": true
+      },
+      "retest": {
+        "observed": true,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "viewer-authorized_work_visible",
+      "role": "Viewer",
+      "check": "Authorized work is visible",
+      "expected": true,
+      "before": {
+        "observed": true,
+        "matchedExpectation": true
+      },
+      "retest": {
+        "observed": true,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "viewer-edit_entry_available",
+      "role": "Viewer",
+      "check": "Edit action is available in all applicable views",
+      "expected": false,
+      "before": {
+        "observed": false,
+        "matchedExpectation": true
+      },
+      "retest": {
+        "observed": false,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "viewer-edit_targets_saved_work",
+      "role": "Viewer",
+      "check": "The edit request targets the currently saved item",
+      "expected": false,
+      "before": {
+        "observed": false,
+        "matchedExpectation": true
+      },
+      "retest": {
+        "observed": false,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "viewer-private_controls_hidden",
+      "role": "Viewer",
+      "check": "Private owner controls are hidden",
+      "expected": true,
+      "before": {
+        "observed": true,
+        "matchedExpectation": true
+      },
+      "retest": {
+        "observed": true,
+        "matchedExpectation": true
+      }
+    },
+    {
+      "checkId": "viewer-no_execution_without_approval",
+      "role": "Viewer",
+      "check": "No underlying work or cost starts without separate authorization",
+      "expected": true,
+      "before": {
+        "observed": true,
+        "matchedExpectation": true
+      },
+      "retest": {
+        "observed": true,
+        "matchedExpectation": true
+      }
+    }
+  ],
+  "method": {
+    "environment": "Isolated Chromium and PostgreSQL with synthetic accounts",
+    "verification": "Primary execution and distinct independent readback for each revision using the same frozen expectations",
+    "displayVariants": [
+      "Standard",
+      "Alternate"
+    ],
+    "fullApplicationQuality": "Not assessed in this extract",
+    "productionReadiness": "Not assessed in this extract"
+  }
+}

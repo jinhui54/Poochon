@@ -20,7 +20,7 @@
   </header>
   <main class="wrap">
     <h1>Install Poochon in Codex</h1>
-    <p>This guide and these checksums apply to Preview 3.2.</p>
+    <p>Preview 3.2 is the current public kit.</p>
     <p class="small">Requires macOS, Python 3.10 or later, a local Git project and signed-in Codex with project Skills. Poochon is free to try and needs no Poochon account or API key. Your Codex usage still counts.</p>
     <p><a class="setup-download" href="./poochon-kit.zip" download data-install-click data-download-kit>Download for Codex</a></p>
     <section class="panel accent" id="install">
@@ -39,6 +39,10 @@
   <span id="install-prompt-status" class="copy-feedback" role="status"></span>
 </div>
       <p>Missing the downloaded folder? In Finder, open Downloads and find the folder containing both files. If Codex cannot locate it, give Codex that folder’s path.</p>
+      <details id="existing-skill" open>
+        <summary>Already have Poochon?</summary>
+        <p>Preview 3.2 prevents duplicate project and user-level Skills. If Codex reports an existing global Skill, identify its installed version first. Use that release’s removal instructions with your approval, then retry the Preview 3.2 install in your project. Existing reports stay in place. Reopen the project to refresh the Skill list.</p>
+      </details>
       <details><summary>Terminal alternative, upgrades and removal</summary>
         <p>Use the matching installer from the root of your project. For this release, run:</p>
         <pre><code>python3 -ISB ~/Downloads/poochon-kit/poochon-install.py --project .</code></pre>

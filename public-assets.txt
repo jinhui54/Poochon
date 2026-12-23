@@ -22,8 +22,8 @@ site/cases.css
 site/checkout.html
 site/demo.js
 site/index.html
-site/llms.txt
 site/install.js
+site/llms.txt
 site/metrics.js
 site/poochon-install.py
 site/poochon-kit.zip
@@ -40,6 +40,8 @@ site/preview-3.3/index.html
 site/preview-3.3/poochon-install.py
 site/preview-3.3/poochon-kit.zip
 site/preview-3.3/poochon-preview.zip
+site/qa-evidence.json
+site/qa-report.html
 site/rebate-evidence.html
 site/rebate.html
 site/robots.txt
@@ -47,13 +49,15 @@ site/sitemap.xml
 site/social-card.png
 site/start.js
 site/style.css
+site/task-qa-evidence.json
+site/task-qa.html
 site/work.html
 tests/fixtures/preview-3.3/poochon-install.py
 tests/fixtures/preview-3.3/poochon-preview.zip
-tests/test_coverage_extension.py
-tests/test_design_strategy.py
 tests/test_business_obligations.py
+tests/test_coverage_extension.py
 tests/test_current_quality_report.py
+tests/test_design_strategy.py
 tests/test_doctor.py
 tests/test_installation.py
 tests/test_mission_scope.py

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sample QA report · Edit access in supported views | Poochon</title>
+  <meta name="description" content="Anonymized independent QA report showing an existing CI pass, a missing action in a supported view, and a scoped retest with evidence.">
+  <link rel="canonical" href="https://poochon.lynxworks.ai/qa-report.html">
+  <link rel="stylesheet" href="./cases.css">
+  <script defer src="./start.js"></script>
+  <style>
+    .report-header { max-width: 68ch; }
+    .report-header h1 { max-width: 21ch; }
+    .report-caption { color: var(--muted); font-size: .88rem; }
+    .report-tabs { display: flex; gap: 6px; margin: 22px 0 16px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+    .report-tabs[hidden] { display: none; }
+    .report-tabs button { padding: 9px 15px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; font-weight: 750; color: var(--ink); cursor: pointer; }
+    .report-tabs button[aria-selected="true"] { color: #fff; background: var(--ink); }
+    .report-tabs button:focus-visible, [role="tabpanel"]:focus-visible { outline: 3px solid #ad571d; outline-offset: 3px; }
+    .report-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0 0 18px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--line); }
+    .report-summary > div { padding: 15px; background: #fffefa; }
+    .report-summary dt { color: var(--muted); font-size: .8rem; font-weight: 700; }
+    .report-summary dd { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; margin: 4px 0 0; font-size: .88rem; }
+    .report-status { display: inline-block; width: fit-content; padding: 2px 6px; border-radius: 4px; font-size: .73rem; line-height: 1.35; font-weight: 800; letter-spacing: .02em; }
+    .report-pass { color: #174d39; background: #e0eee4; }
+    .report-fail { color: #812b24; background: #fae9e3; }
+    .report-partial { color: #724013; background: #f6e9d8; }
+    .report-table table { min-width: 0; table-layout: fixed; }
+    .report-table th, .report-table td { padding: 9px 12px; border-bottom: 1px solid var(--line); }
+    .report-table th:first-child { width: 58%; }
+    .report-table td { font-size: .88rem; }
+    .report-table td small { display: block; margin-top: 2px; color: var(--muted); font-size: .79rem; line-height: 1.35; }
+    .report-table th small { display: block; font-weight: 500; }
+    .report-comparison { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; line-height: 1.3; }
+    .report-comparison > span { color: var(--muted); }
+    .report-findings h3 { margin: 0 0 7px; font-size: 1.05rem; }
+    .report-findings p { margin-bottom: 9px; }
+    .report-detail { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+    .report-execution { margin: 0; }
+    .report-execution dt { font-weight: 750; }
+    .report-execution dd { margin: 1px 0 12px; color: var(--muted); font-size: .91rem; }
+    .report-execution dd:last-child { margin-bottom: 0; }
+    .report-limit { border-left: 4px solid #bc7b3e; }
+    @media (max-width: 620px) {
+      .report-detail { grid-template-columns: 1fr; gap: 0; }
+      .report-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .report-summary > div:first-child { grid-column: 1 / -1; }
+      .report-summary > div { padding: 10px; }
+      .report-table th, .report-table td { padding: 7px 6px; }
+      .report-table td { font-size: .8rem; line-height: 1.35; }
+      .report-table td small { font-size: .72rem; }
+      .report-comparison { gap: 2px 3px; }
+      .report-table .report-status { font-size: .64rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <nav aria-label="Site">
+        <a class="brand" href="./index.html">Poochon</a>
+        <a href="./index.html#cases">Examples</a>
+        <a href="./index.html#install">Get started</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="report-header">
+      <p class="eyebrow">Sample QA report</p>
+      <h1>Edit access in supported views</h1>
+      <p class="lead">An owner should be able to start editing the current saved work from either supported view. Viewers should only see controls they can use.</p>
+      <p class="report-caption">Anonymized extract from an independently reviewed QA report. Local Chromium and PostgreSQL with synthetic users.</p>
+    </div>
+
+    <div class="preview-tabs report-tabs" role="tablist" aria-label="QA report" hidden>
+      <button type="button" id="results-tab" role="tab" aria-controls="test-results" aria-selected="true">Test Results</button>
+      <button type="button" id="process-tab" role="tab" aria-controls="quality-process" aria-selected="false" tabindex="-1">Quality Process</button>
+    </div>
+
+    <section id="test-results" role="tabpanel" aria-labelledby="results-tab" tabindex="0">
+      <h2>Quality verdict</h2>
+      <p><strong>Overall quality verdict</strong> <strong class="report-status report-partial">PARTIAL</strong> <span class="report-caption">The broader review remained open. The retest below covers edit access only.</span></p>
+      <dl class="report-summary">
+        <div><dt>Fixed retest, scoped</dt><dd><strong class="report-status report-pass">PASS</strong> 10 of 10 observations</dd></div>
+        <div><dt>Independent baseline</dt><dd><strong class="report-status report-fail">FAIL</strong> 8 of 10 observations</dd></div>
+        <div><dt>Existing CI</dt><dd><strong class="report-status report-pass">PASS</strong> Workflow completed</dd></div>
+      </dl>
+      <section class="panel accent report-findings" aria-labelledby="finding-title">
+        <h3 id="finding-title">Confirmed finding · An owner could not start editing in an alternate view</h3>
+        <p>The edit action was present on both tested surfaces in the standard view and missing on both in the alternate view. Owners could open their work in the alternate view, then could not continue to editing from either surface.</p>
+        <p>The independent retest found one action per alternate surface. Activating the action recorded a request for the same saved work without starting execution. Viewer restrictions held before and after the fix.</p>
+      </section>
+
+      <h2>Expected vs. actual</h2>
+      <p id="comparison-caption" class="report-caption">Each cell shows baseline → fixed retest. The owner and viewer outcomes each cover the standard and alternate views. Per-check coverage of the earlier CI run was not established.</p>
+      <div class="table-wrap report-table">
+        <table aria-describedby="comparison-caption">
+          <thead><tr><th scope="col">Independent check and expected behavior</th><th scope="col">Owner</th><th scope="col">Viewer</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>Open saved work</strong><small>Authorized owner and viewer can open the current saved work.</small></td>
+              <td><div class="report-comparison"><strong class="report-status report-pass">PASS</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div></td>
+              <td><div class="report-comparison"><strong class="report-status report-pass">PASS</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div></td>
+            </tr>
+            <tr>
+              <td><strong>Show the edit action</strong><small>Owner sees the action on both eligible surfaces. Viewer does not see it.</small></td>
+              <td><div class="report-comparison"><strong class="report-status report-fail">FAIL</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div><small>Missing on both surfaces before the fix.</small></td>
+              <td><div class="report-comparison"><strong class="report-status report-pass">PASS</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div></td>
+            </tr>
+            <tr>
+              <td><strong>Target the current saved work</strong><small>The owner’s edit request is linked to the current saved work. No edit request is expected for the viewer.</small></td>
+              <td><div class="report-comparison"><strong class="report-status report-fail">FAIL</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div><small>Could not activate the missing action at baseline.</small></td>
+              <td><div class="report-comparison"><strong class="report-status report-pass">PASS</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div></td>
+            </tr>
+            <tr>
+              <td><strong>Hide owner-only controls</strong><small>Only the owner sees the private edit controls.</small></td>
+              <td><div class="report-comparison"><strong class="report-status report-pass">PASS</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div></td>
+              <td><div class="report-comparison"><strong class="report-status report-pass">PASS</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div></td>
+            </tr>
+            <tr>
+              <td><strong>Keep execution separately authorized</strong><small>Opening or requesting an edit starts no paid execution.</small></td>
+              <td><div class="report-comparison"><strong class="report-status report-pass">PASS</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div></td>
+              <td><div class="report-comparison"><strong class="report-status report-pass">PASS</strong><span aria-label="then">→</span><strong class="report-status report-pass">PASS</strong></div></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="report-caption" style="margin:10px 0 18px">Two mismatches came from one missing action. The target could only be checked after the action became available.</p>
+      <section class="panel report-limit" aria-labelledby="scope-title">
+        <h3 id="scope-title">Remaining limitations</h3>
+        <p>The pass applies to this local feature retest. Production behavior, other views, and execution after separate authorization were outside scope.</p>
+      </section>
+    </section>
+
+    <section id="quality-process" role="tabpanel" aria-labelledby="process-tab" tabindex="0">
+      <h2>Quality process</h2>
+      <div class="report-detail">
+        <section class="panel">
+          <h3>From requirement to retest</h3>
+          <ol>
+            <li>Use the original requirement to define five expectations each for the owner and viewer. Check those outcomes across the standard and alternate views.</li>
+            <li>Run the browser checks locally and read back the request state in PostgreSQL. Keep the missing-action and linked-target observations together.</li>
+            <li>Repeat the checks on the fixed candidate with the same expected outcomes. Independently verify the recorded target, role restrictions and absence of unintended execution.</li>
+          </ol>
+          <p>The development team ran the project checks and fixed the action. An independent host reviewer reran and reviewed the evidence. Poochon recorded the outcomes, scoped verdict and retained baseline separately from the retest.</p>
+        </section>
+        <section class="panel">
+          <h3>Execution evidence</h3>
+          <dl class="report-execution">
+            <dt>Browser and state readback</dt><dd>Local Chromium and PostgreSQL. Synthetic owner and viewer sessions.</dd>
+            <dt>Baseline candidate</dt><dd>The owner action was absent in both alternate surfaces. The linked target could not be measured there.</dd>
+            <dt>Fixed candidate</dt><dd>Both alternate surfaces showed the action. Activation recorded an edit request linked to the saved work. The check observed no paid execution.</dd>
+            <dt>Independent retest</dt><dd>All ten owner and viewer observations matched the expected outcomes in the fixed retest.</dd>
+          </dl>
+        </section>
+      </div>
+      <section class="panel report-limit">
+        <h3>Evidence available in this sample</h3>
+        <p>This extract includes the observations and review scope. The original request, project identifiers and raw local logs are private.</p>
+        <p><a href="./qa-evidence.json" download>Download anonymized observations</a></p>
+      </section>
+    </section>
+  </main>
+  <footer><div class="wrap"><a href="./index.html">Poochon overview</a><a href="./index.html#install">Install in Codex</a></div></footer>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      function openReportSection() {
+        const id = location.hash === "#quality-process" ? "process-tab" : "results-tab";
+        document.getElementById(id).click();
+      }
+
+      openReportSection();
+      addEventListener("hashchange", openReportSection);
+    });
+  </script>
+</body>
+</html>

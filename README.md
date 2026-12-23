@@ -4,14 +4,20 @@
 
 **Your coding agent builds. Poochon independently verifies.**
 
-Check whether features meet your requirements, bugs are actually fixed, and critical workflows are ready to ship. [Open the install guide](https://poochon.lynxworks.ai/preview-3.3/#install) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.2/poochon-kit.zip) · [Read the example reports](CASES.md).
+- Add missing test cases.
+- Find bugs missed by existing tests.
+- Get professional QA reports with real test results.
 
 You define what you need. Codex builds it. Poochon verifies it.
+
+[See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a local independent Poochon comparison on the same app revision. The additional checks passed and found no new bugs.
+
+In an anonymized isolated review, a green CI run coexisted with a missing owner action in a supported view. Independent browser checks recorded the failure and subsequently verified the fix in the tested views. [View the full sample QA report](https://poochon.lynxworks.ai/qa-report.html) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.2/poochon-kit.zip).
 
 ## Start in Codex
 
 1. Save the kit in Downloads. If Codex cannot open the ZIP, unzip it once and leave the two files together.
-2. Open your Git project in Codex. Copy the install prompt from the [Preview 3.3 guide](https://poochon.lynxworks.ai/preview-3.3/#install), paste it in Codex and follow normal permission prompts.
+2. Open your Git project in Codex. Copy the install prompt from the [Preview 3.2 guide](https://poochon.lynxworks.ai/preview-3.2/#install), paste it in Codex and follow normal permission prompts.
 3. Say `$poochon Verify my work.` and look for a result with evidence and a report link.
 
 > $poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.
@@ -22,7 +28,7 @@ Free to try. No Poochon account, invitation or API key required. Use your existi
 
 ## What to look for in the result
 
-A useful report gives you a decision you can check. For a save flow, look for what happened after saving and what was visible after reopening. A success message alone leaves persistence unverified.
+Compare the original user requirement with the actual outcome. The report shows the tests and evidence, the confirmed finding and its user impact, and what the independent retest could verify.
 
 - **A failure** should include the shortest way to reproduce it and the consequence for the user. After a repair, rerun that same case and keep both results.
 - **A pass** applies to the tested behavior, version and environment. It leaves other paths open.

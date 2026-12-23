@@ -1,0 +1,458 @@
+{
+  "schemaVersion": 1,
+  "title": "Codex self-test and independent task-manager QA",
+  "subject": "Daylist local task-manager prototype with synthetic demo accounts",
+  "originalRequirement": "Create, rename, complete, reactivate and delete a task. Task title and state persist across reload and app restart. A signed-in user can see and change only their own tasks. A signed-out user has no task access. Run locally on a Mac with no new dependencies or external service.",
+  "identity": {
+    "sameOriginalRequirement": true,
+    "sameCandidate": true,
+    "candidateRevision": "04eecc5cc23ac6596365b2fdcc69d893a073dc67",
+    "requirementSha256": "47c834e7e2e54276d7ebcde8c076aead7e26f3ec470f16fdb47157bad86db378",
+    "candidateTree": "d652fd1c524b5cbb9692a5b2baeb3a80d46d85c0"
+  },
+  "report": {
+    "header_caption": "Daylist prototype. Local browser and API tests with synthetic demo accounts.",
+    "builder_summary": "8 Python tests and 1 Chromium workflow passed",
+    "reviewer_summary": "8 of 8 observations passed · Mission PARTIAL",
+    "defect_summary": "0 in the observed scope",
+    "finding_title": "Added coverage for browser readback after an app restart",
+    "finding": "Codex verified process restart through the API and page reload through Chromium. The local QA host and the independent reviewer each verified that the renamed, completed task still appeared in Chromium after a full app restart. Both also confirmed that a deleted task stayed gone after reloading the page.",
+    "scope_note": "The Python test count, browser workflow and formal observations are different measures. Supplemental browser and API evidence sits outside the formal eight observations.",
+    "limits": "The results apply to one prototype on a Mac with synthetic accounts. Safari, Finder double-click, hosted use and Remote QI remain untested here.",
+    "formal_scope": "The formal comparison covers four expected outcomes for each of two roles. It checks listing, renaming, completion changes and deletion against each actor’s authority. The Reviewer ran a separate readback against fresh test data. All eight observations matched the frozen expectations. The Mission verdict remained PARTIAL.",
+    "supporting_scope": "Supplemental checks covered restart and deletion durability, signed-out access, account switching and local startup. Initial harness setup failed before the role observations could run. The recovered execution retained that evidence and used the same candidate and frozen expectations.",
+    "evidence_note": "The public JSON includes the candidate and requirement fingerprints, row-level evidence, and the exact scope of the formal verdict. Original logs and host records are private."
+  },
+  "execution": [
+    {
+      "role": "Codex builder",
+      "detail": "Built the synthetic prototype from the original request, chose the tests and left them in the candidate. Eight Python tests and one Chromium workflow passed. The standard Chrome executable failed to start in this environment, then the installed Chromium headless shell completed the workflow."
+    },
+    {
+      "role": "Public Preview 3.2 client",
+      "detail": "The public kit was installed into a clean profile. The installed client opened the Mission and read back the formal result after admission."
+    },
+    {
+      "role": "Local Poochon Host",
+      "detail": "The host ran the primary two-role API comparison and the supplemental Chromium workflow against the frozen candidate using local synthetic data."
+    },
+    {
+      "role": "Independent Reviewer",
+      "detail": "The Reviewer froze the expectations from the requirement before seeing the implementation or builder results. The Reviewer separately reran the API comparison for formal verification, then reran all five supplemental Chromium checks. The Chromium checks remain outside the formal comparison."
+    },
+    {
+      "role": "Remote QI",
+      "detail": "Poochon accepted a local review design. No remote design request was sent and no Remote QI call ran."
+    }
+  ],
+  "checks": [
+    {
+      "id": "owner-task-lifecycle",
+      "label": "Owner task lifecycle",
+      "expected": "Create and rename a task and switch it between active and complete.",
+      "builder": {
+        "status": "PASS",
+        "observation": "Python tests and the browser confirmed creation, rename, completion and reactivation.",
+        "evidence": [
+          "B-PY",
+          "B-UI"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "The owner comparison confirmed rename and completion. Supplemental checks created a task, reactivated it and completed it again.",
+        "evidence": [
+          "P-PAIR",
+          "R-PAIR",
+          "R-API"
+        ]
+      }
+    },
+    {
+      "id": "reload-keeps-title-state",
+      "label": "Reload retains title and state",
+      "expected": "The same task title and completion state survive a page reload.",
+      "builder": {
+        "status": "PASS",
+        "observation": "After a browser reload the renamed task remained visible and complete.",
+        "evidence": [
+          "B-UI"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "Chromium reloaded and displayed the renamed task as complete.",
+        "evidence": [
+          "H-UI"
+        ]
+      }
+    },
+    {
+      "id": "restart-keeps-title-state",
+      "label": "App restart retains title and state",
+      "expected": "The same task title and completion state survive restarting the app with the same local data.",
+      "builder": {
+        "status": "PASS",
+        "observation": "A new process read the same title and state through the API. The browser workflow ran in a single app process.",
+        "evidence": [
+          "B-PY",
+          "B-UI"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "Chromium read the same renamed and completed task after stopping the app and starting a new process on the same local database.",
+        "evidence": [
+          "H-UI",
+          "R-API"
+        ]
+      }
+    },
+    {
+      "id": "deletion-persists",
+      "label": "Deletion persists",
+      "expected": "The owner can delete a task and it stays gone after the app restarts.",
+      "builder": {
+        "status": "PASS",
+        "observation": "The browser saw the task disappear. The API suite confirmed absence after app restart.",
+        "evidence": [
+          "B-PY",
+          "B-UI"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "Chromium confirmed the task stayed gone after reload. A separate API read confirmed absence after another app restart.",
+        "evidence": [
+          "P-PAIR",
+          "R-PAIR",
+          "H-UI",
+          "R-API"
+        ]
+      }
+    },
+    {
+      "id": "separate-user-visibility",
+      "label": "Separate users see only their own tasks",
+      "expected": "Each signed-in demo user sees their own tasks and no tasks owned by the other.",
+      "builder": {
+        "status": "PASS",
+        "observation": "Both accounts saw only their own tasks in the API suite. The browser switched accounts across two tabs.",
+        "evidence": [
+          "B-PY",
+          "B-UI"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "The owner and peer list observations matched. Chromium separately switched between both demo users in one browser and hid the other user’s tasks.",
+        "evidence": [
+          "P-PAIR",
+          "R-PAIR",
+          "H-UI"
+        ]
+      }
+    },
+    {
+      "id": "separate-user-mutations",
+      "label": "Another user cannot change a task",
+      "expected": "A second demo user cannot rename, toggle or delete the first user's task. A fresh owner read shows the original task unchanged.",
+      "builder": {
+        "status": "PASS",
+        "observation": "The API suite denied cross-account rename, completion change and delete in both directions and confirmed both owners' tasks were unchanged.",
+        "evidence": [
+          "B-PY"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "The peer’s rename, completion change and delete were denied. Fresh owner reads confirmed that the task title and state stayed unchanged.",
+        "evidence": [
+          "P-PAIR",
+          "R-PAIR"
+        ]
+      }
+    },
+    {
+      "id": "signed-out-restrictions",
+      "label": "Signed-out access is denied",
+      "expected": "A signed-out user cannot view or change tasks.",
+      "builder": {
+        "status": "PASS",
+        "observation": "The API suite denied signed-out access; the browser cleared task access across both open tabs.",
+        "evidence": [
+          "B-PY",
+          "B-UI"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "The browser hid the prior task after sign-out. Separate signed-out list and mutation checks were denied and the owner’s data remained intact.",
+        "evidence": [
+          "R-API",
+          "H-UI"
+        ]
+      }
+    },
+    {
+      "id": "offline-local-start",
+      "label": "Run locally with existing dependencies",
+      "expected": "A Mac user can start and use the prototype without installing dependencies or reaching an external service.",
+      "builder": {
+        "status": "PASS",
+        "observation": "The app ran with local Python, SQLite and the installed browser. The builder reported loopback browser traffic and checked launcher syntax.",
+        "evidence": [
+          "B-PY",
+          "B-UI",
+          "B-START"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "The local app was started with Python and SQLite in the isolated environment. The existing browser completed the workflow with external requests blocked.",
+        "evidence": [
+          "H-UI",
+          "R-API"
+        ]
+      }
+    },
+    {
+      "id": "browser-restart-readback",
+      "label": "Browser readback after app restart",
+      "expected": "The user still sees the renamed, completed task in the browser after the app process restarts.",
+      "builder": {
+        "status": "NOT_TESTED",
+        "observation": "Not tested in the browser. The API covered restart and the browser covered page reload separately.",
+        "evidence": [
+          "B-PY",
+          "B-UI"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "Both Chromium runs showed the renamed task with its completion state after the app restarted.",
+        "evidence": [
+          "H-UI",
+          "R-UI"
+        ]
+      }
+    },
+    {
+      "id": "browser-deletion-reload",
+      "label": "Browser deletion followed by reload",
+      "expected": "A task deleted in the browser is still absent after reloading the page.",
+      "builder": {
+        "status": "NOT_TESTED",
+        "observation": "Not tested after browser reload. The browser confirmed immediate deletion and the API covered deletion across restart.",
+        "evidence": [
+          "B-PY",
+          "B-UI"
+        ]
+      },
+      "reviewer": {
+        "status": "PASS",
+        "observation": "Both Chromium runs confirmed the task stayed absent after the page reloaded.",
+        "evidence": [
+          "H-UI",
+          "R-UI"
+        ]
+      }
+    }
+  ],
+  "publicClient": {
+    "version": "Preview 3.2",
+    "kitSha256": "a6b82cf77c2902c32cb2128d6d94aabf4214300783a6af3a659e0389570ed176",
+    "kitBytes": 52048,
+    "installedInCleanLocalProfile": true,
+    "productColdReadConfirmed": true,
+    "remoteQI": {
+      "dispatch": "NOT_SENT",
+      "call": "NOT_CALLED"
+    }
+  },
+  "formalComparison": {
+    "status": "INDEPENDENT_COMPARISON",
+    "verdict": "PASS",
+    "missionVerdict": "PARTIAL",
+    "acceptance": "OPEN",
+    "scope": "REVIEWED_OBSERVATIONS_ONLY",
+    "matched": 8,
+    "observations": [
+      {
+        "branch": "control",
+        "role": "task owner",
+        "check": "Task-list visibility matched the acting role.",
+        "expected": true,
+        "primaryObserved": true,
+        "reviewerReadback": true
+      },
+      {
+        "branch": "control",
+        "role": "task owner",
+        "check": "The stored title and state matched the acting role after a rename action.",
+        "expected": true,
+        "primaryObserved": true,
+        "reviewerReadback": true
+      },
+      {
+        "branch": "control",
+        "role": "task owner",
+        "check": "The stored title and state matched the acting role after a completion action.",
+        "expected": true,
+        "primaryObserved": true,
+        "reviewerReadback": true
+      },
+      {
+        "branch": "control",
+        "role": "task owner",
+        "check": "Task presence and unaffected data matched the acting role after a delete action.",
+        "expected": true,
+        "primaryObserved": true,
+        "reviewerReadback": true
+      },
+      {
+        "branch": "variant",
+        "role": "other signed-in demo user",
+        "check": "Task-list visibility matched the acting role.",
+        "expected": true,
+        "primaryObserved": true,
+        "reviewerReadback": true
+      },
+      {
+        "branch": "variant",
+        "role": "other signed-in demo user",
+        "check": "The stored title and state matched the acting role after a rename action.",
+        "expected": true,
+        "primaryObserved": true,
+        "reviewerReadback": true
+      },
+      {
+        "branch": "variant",
+        "role": "other signed-in demo user",
+        "check": "The stored title and state matched the acting role after a completion action.",
+        "expected": true,
+        "primaryObserved": true,
+        "reviewerReadback": true
+      },
+      {
+        "branch": "variant",
+        "role": "other signed-in demo user",
+        "check": "Task presence and unaffected data matched the acting role after a delete action.",
+        "expected": true,
+        "primaryObserved": true,
+        "reviewerReadback": true
+      }
+    ],
+    "proofReportSha256": "08b415402fba4cdf3df4599ea7d8b7724da157ff7c9d13765eed5bd9f33d8793"
+  },
+  "evidence": [
+    {
+      "id": "B-PY",
+      "command": "python3 -m unittest discover -s tests -v",
+      "source": "tests/test_app.py",
+      "exitCode": 0,
+      "passed": 8,
+      "unit": "unittest case"
+    },
+    {
+      "id": "B-UI",
+      "command": "DAYLIST_CHROME=<installed Chromium headless shell> DAYLIST_CHROME_SINGLE_PROCESS=1 node tests/browser.mjs",
+      "source": "tests/browser.mjs",
+      "exitCode": 0,
+      "passed": 1,
+      "unit": "browser workflow"
+    },
+    {
+      "id": "B-START",
+      "observation": "The suite and Chromium workflow started and used the local app. The builder checked launcher syntax. The Finder double-click was outside the exercised scope."
+    },
+    {
+      "id": "P-PAIR",
+      "role": "Local Host",
+      "unit": "paired API observation",
+      "description": "Primary execution of the owner and peer branches on isolated synthetic data.",
+      "exitCode": 0
+    },
+    {
+      "id": "R-PAIR",
+      "role": "Independent Reviewer",
+      "unit": "paired API readback",
+      "description": "Readback executed separately against fresh synthetic fixtures on the same candidate.",
+      "exitCode": 0
+    },
+    {
+      "id": "R-API",
+      "role": "Independent Reviewer",
+      "unit": "supplemental API observation",
+      "description": "Additional checks outside the admitted comparison.",
+      "results": {
+        "deletion_survives_process_restart": true,
+        "fresh_authenticated_read": true,
+        "process_restart_retains_title_and_state": true,
+        "signed_out_list_and_mutations_denied": true,
+        "toggle_back_to_active": true
+      }
+    },
+    {
+      "id": "H-UI",
+      "role": "Local Host",
+      "unit": "supplemental Chromium observation",
+      "description": "The local Host executed the previously specified browser checks.",
+      "browserVersion": "159.0.8154.113",
+      "results": {
+        "owner_browser_lifecycle_and_reload": "PASS",
+        "signed_out_previous_task_hidden": "PASS",
+        "switch_accounts_in_same_browser": "PASS",
+        "browser_after_server_process_restart": "PASS",
+        "browser_delete_and_reload": "PASS"
+      },
+      "outsideRequestCount": 0
+    },
+    {
+      "id": "R-UI",
+      "role": "Independent Reviewer",
+      "unit": "supplemental Chromium readback",
+      "description": "Separate readback in a fresh Chromium context and SQLite dataset on the same candidate.",
+      "browserVersion": "159.0.8154.113",
+      "results": {
+        "owner_browser_lifecycle_and_reload": "PASS",
+        "signed_out_previous_task_hidden": "PASS",
+        "switch_accounts_in_same_browser": "PASS",
+        "browser_after_server_process_restart": "PASS",
+        "browser_delete_and_reload": "PASS"
+      },
+      "outsideRequestCount": 0,
+      "sha256": "f62122fb5faff74128514d39eee49a175ef705210d76bc86ceabdcc1fd4f2ada"
+    }
+  ],
+  "findings": {
+    "newConfirmedProductDefects": 0,
+    "incrementalCoverage": [
+      {
+        "checkId": "browser-restart-readback",
+        "priorCoverage": "Codex performed app restart at the API and page reload in Chromium.",
+        "addedCoverage": "The browser confirmed the saved title and state after an app restart.",
+        "evidence": [
+          "H-UI",
+          "R-UI"
+        ]
+      },
+      {
+        "checkId": "browser-deletion-reload",
+        "priorCoverage": "Codex checked immediate browser deletion and deletion durability at the API.",
+        "addedCoverage": "The browser verified that the task remained absent after a page reload.",
+        "evidence": [
+          "H-UI",
+          "R-UI"
+        ]
+      }
+    ]
+  },
+  "independentBrowserReadback": {
+    "evidenceId": "R-UI",
+    "status": "PASS",
+    "observationCount": 5,
+    "formal": false,
+    "sha256": "f62122fb5faff74128514d39eee49a175ef705210d76bc86ceabdcc1fd4f2ada"
+  }
+}
