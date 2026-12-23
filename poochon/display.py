@@ -645,6 +645,8 @@ def _quality_history(rows, *, attempts=False):
         ):
             if row.get(key):
                 detail.append((title, _current_text(row[key])))
+        for extra in row.get("additionalChecks", []):
+            detail.append(("Historical additional check", _current_text(extra["decision"] + " · " + extra["pin"])))
         failure = row.get("failure")
         if isinstance(failure, dict):
             for key, title in (
@@ -732,6 +734,21 @@ def coverage_failure(coverage, zh=False):
     return reason, action
 
 
+def historical_guidance(view, zh=False):
+    problem = coverage_failure(view.get("coverage"), zh)
+    if problem:
+        action = problem[1]
+    elif view.get("missionVerdict", view.get("verdict")) == "FAIL":
+        action = ("保留原检查的失败。先核验失败证据，修复后按原预期独立复验。" if zh else
+                  "Review the original failure. Independently retest any repair against the same expectations.")
+    else:
+        action = ("保留历史记录，先独立复核过期证据。" if zh else
+                  "Keep the history. Have the independent reviewer check the expired evidence first.")
+    if view.get("pendingExtensions"):
+        action += " " + pending_guidance(view, zh)
+    return action
+
+
 def evidence_recovery(view):
     """Missing originals take priority over any conditional follow-up."""
     phase = view.get("status")
@@ -764,6 +781,8 @@ def _quality_next(view, context):
         if separator and token in _QUALITY_OBLIGATION_LABELS:
             return f'{_current_obligation_label(token)} · {detail}'
         return action
+    if phase == "REVIEW_OUTDATED":
+        return historical_guidance(view, _reader_language(view))
     if view.get("pendingExtensions") and phase == "INDEPENDENT_COMPARISON" and verdict != "FAIL":
         return pending_guidance(view, _reader_language(view))
     problem = coverage_failure(view.get("coverage"), _reader_language(view))
@@ -803,7 +822,6 @@ def _quality_next(view, context):
         "LOCAL_HANDOFF": "Assign an independent reviewer to freeze the test scope against the original request.",
         "AWAITING_LOCAL_DESIGN": "Have the assigned independent reviewer freeze the test scope against the original request.",
         "AWAITING_EVIDENCE": evidence_first(_reader_language(view)),
-        "REVIEW_OUTDATED": "Update the expired evidence or review and retain the original record.",
         "RETEST_REQUIRED": "Retest the current candidate against the original design.",
         "RESPONSE_UNKNOWN": "Use read-only recovery to find the original design receipt and retain the request.",
         "REMOTE_UNAVAILABLE": "Wait for the design service or have the independent reviewer confirm an authorized local route.",

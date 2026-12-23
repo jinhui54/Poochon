@@ -4,7 +4,7 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 ## Let Codex install it or use your download
 
-Use this guide only for [P04.10](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.10). Download the [official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/poochon-kit.zip) and use the [matching checksums](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/SHA256SUMS). The kit SHA-256 is `a84430c345a7be501d9ab8522a5daece33102607c42f2b5918ac4c0c33648ca8`. For offline instructions, open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.10` after installation. The installer checks the inner archive before using it.
+Use this guide only for [P04.10](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.10). Download the [official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/poochon-kit.zip) and use the [matching checksums](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/SHA256SUMS). The kit SHA-256 is `7df8edaa27d1fababfb653faa5e18114497a1df2c2ef2d76c8e57be76540e122`. For offline instructions, open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.10` after installation. The installer checks the inner archive before using it.
 
 Open your project in your signed-in Codex. Copy the install prompt below and paste it into that conversation. Codex locates and checks the downloaded files, then asks for any required permission.
 

@@ -609,7 +609,7 @@ def project_entry(args):
                 # progress projection, independently of the accepted verdict.
                 progress=handoff or extension_progress(readback,{})
                 readback.update(executionStatus=progress['state'],next=progress['nextAction'])
-            elif handoff and readback['status'] in ('INDEPENDENT_COMPARISON','AWAITING_EVIDENCE'):
+            elif handoff and readback['status'] in ('INDEPENDENT_COMPARISON','AWAITING_EVIDENCE','REVIEW_OUTDATED'):
                 readback['next']=handoff['nextAction']
             if args.current_report:
                 require(current()==revision)
@@ -783,7 +783,7 @@ def current_quality(folder, doc, result, material):
         history=Path(legacy)
         require(history.parent==folder and re.fullmatch(r'[a-f0-9]{64}\.html', history.name))
     view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],projectRef=doc.get('project'),
-              status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations or coverage else 'NOT_VERIFIED',
+              status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations or coverage or result['status']=='REVIEW_OUTDATED' else 'NOT_VERIFIED',
               scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
               reviewer=result.get('reviewer'),cutoff=recorded_until,
               checks=result.get('checks',[]) if current else [],coverage=coverage,
@@ -1097,11 +1097,17 @@ def assurance_handoff(result, view, comparison):
              for entry in profile.get(name,{}).get('items',[]) if entry['status']=='NOT_VERIFIED']
     incomplete=bool(profile) and (bool(missing) or not all(profile[k]['confirmedComplete'] for k in ('requirements','coreRisks')))
     complete=complete and not incomplete
-    state='COMPLETED' if complete else 'PARTIALLY_EXECUTED' if admitted else 'BLOCKED' if blocked else 'NOT_STARTED'
+    # Losing currency cannot erase an execution on this revision.
+    recorded=admitted or bool(result.get('reportHistorical')) or any(
+        row.get('reason')=='EVIDENCE_EXPIRED' for row in view['obligations'])
+    state='COMPLETED' if complete else 'PARTIALLY_EXECUTED' if recorded else 'BLOCKED' if blocked else 'NOT_STARTED'
     if result.get('status')=='RESPONSE_UNKNOWN':
         action='Recover the existing design response by request ID before any new dispatch.'
     elif any(t['recovery']=='REVIEW_PRESERVED_FAILURE' for t in required):
         action='Review the retained failure and conflicting evidence before assigning a repair.'
+    elif (result.get('reportHistorical') and result['missionVerdict']!='PASS'
+          and not any(t['recovery']=='REPAIR_AND_RETEST' for t in required)):
+        action=result['next']
     elif result['missionVerdict']=='FAIL':
         from display import coverage_failure
         problem=coverage_failure(result.get('coverage'))
@@ -2283,8 +2289,22 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         history.append(last)
         save(state,wire(state_doc))
         same=True
-    result['previous']=[dict(commit=r['target']['commit'],decision=r.get('decision','NOT_VERIFIED'))
-                        for r in history if r is not last or not same]
+    # Keep the original comparison unchanged for archived HTML. Show
+    # pinned additions separately, never as checks on the new revision.
+    additions={}
+    for extra in extensions:
+        if (extra.get('proof') and extra.get('decision') in ('PASS','FAIL')
+                and extra.get('pin')==digest([extra['anchor'],extra['proof'],extra['decision']])):
+            additions.setdefault(extra['anchor']['base'],[]).append(
+                dict(decision=extra['decision'],pin=extra['pin']))
+    result['previous']=[]
+    for row in history:
+        if row is last and same:
+            continue
+        previous=dict(commit=row['target']['commit'],decision=row.get('decision','NOT_VERIFIED'))
+        if row.get('pin') in additions:
+            previous['additionalChecks']=additions[row['pin']]
+        result['previous'].append(previous)
     failed_inputs=set()
     if tracked_attempts or args.retry_execution:
         result['attempts'],failed_inputs=attempt_history(history)
@@ -2350,7 +2370,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     if not legacy:
         require(last['missionVerdict']==mission_verdict)
     age=(datetime.now(timezone.utc)-datetime.fromisoformat(proof['checkedAt'])).total_seconds()
-    if not 0<=age<=86400 and not (extending or extensions):
+    if legacy and not 0<=age<=86400 and not (extending or extensions):
         result.update(status='REVIEW_OUTDATED',next='Review the evidence again. No current verdict.')
         return finish_obligations()
     prior=any(row['decision']=='FAIL' for row in result['previous'])
@@ -2418,26 +2438,31 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             command=run['command'],count=run['count'],verifiedAt=proof['checkedAt'],
             rawSha256=proof['raw']['sha256'],readbackSha256=proof['replay']['sha256'],
             review=proof['review'],restrictions=proof['gaps'])
-    if extending or extensions:
+    if extending or extensions or not 0<=age<=86400:
         comparisons,changed=coverage_state(extensions,last,history,revision,current,result,args,output,failed_inputs,reviewers)
+        # A pending design is not an admitted comparison. Apply the same
+        # freshness and adverse-result rules with zero or many additions.
+        current_coverage=summarize_coverage(last,output,comparisons or (),datetime.now(timezone.utc))
         if comparisons:
             as_of=datetime.fromisoformat(comparisons[-1]['checkedAt'])
             coverage=summarize_coverage(last,output,comparisons,as_of)
             report_path=coverage_report(folder,result,report_fields,output,coverage,write=changed)
-            current_coverage=summarize_coverage(last,output,comparisons,datetime.now(timezone.utc))
             result.update(coverage=current_coverage,report=str(report_path),missionVerdict=current_coverage['missionVerdict'])
             from display import coverage_failure
             problem=coverage_failure(current_coverage)
             if coverage!=current_coverage:
-                result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED',reportHistorical=True,
-                              next='Some comparisons have expired. The report is an archived version; renew the affected coverage.')
+                result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED',reportHistorical=True)
             elif not coverage['baseFresh']:
                 result.update(verdict='NOT_VERIFIED',next='The base comparison is historical. Use only the current independently reviewed coverage.')
             if problem:
                 result['next']=problem[1]
-        elif not 0<=age<=86400:
-            result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED',
-                          next='Review the evidence again. No current verdict.')
+        elif not current_coverage['baseFresh']:
+            result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED',reportHistorical=True,
+                          missionVerdict=current_coverage['missionVerdict'])
+        if result.get('reportHistorical'):
+            from display import historical_guidance
+            result.pop('checks',None)
+            result['next']=historical_guidance(result)
         if changed:
             state_doc['coverageExtensions']=extensions
             payload=wire(state_doc)

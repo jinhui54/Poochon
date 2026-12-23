@@ -391,6 +391,43 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertNotIn("Execution complete", page)
         self.assertEqual(before, self.state.read_bytes())
 
+    def check_expired_base_with_no_accepted_addition(self, desk, expected):
+        clock = self.write("clocked-cli.py", f"PRODUCT_PATH = {str(base.CLI.parent)!r}\n" + CLOCKED_CLI)
+        self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = "0"
+        with patch.object(base, "CLI", clock):
+            original, _ = self.complete_base(desk=desk)
+            original_bytes = Path(original["report"]).read_bytes()
+            for pending in (False, True):
+                if pending:
+                    self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = "0"
+                    design = self.extension_case("parcel_undamaged", "parcel", PARCEL_GAP)
+                    extension = self.freeze_extension(design, "parcel")
+                    self.measure(design, extension["challenge"], "parcel", extension=True)
+                state = self.state.read_bytes()
+                self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = str(25 * 60 * 60)
+                cold = self.cold_read()
+                reported = self.cli(DEVELOPER, "--current-report", "--mission", self.mission)
+                page = Path(reported["currentReport"]["path"]).read_text()
+                for item in (cold, reported):
+                    self.assertEqual(("REVIEW_OUTDATED", "NOT_VERIFIED", expected),
+                                     (item["status"], item["verdict"], item.get("missionVerdict")))
+                    self.assertEqual(bool(item.get("pendingExtensions")), pending)
+                    self.assertIn(item["next"], page)
+                    self.assertTrue(item["reportHistorical"])
+                    self.assertFalse(item.get("checks"))
+                self.assertIn("The original independent check failed." if expected == "FAIL" else "Not verified", page)
+                if pending:
+                    self.assertEqual(cold["executionStatus"], "PARTIALLY_EXECUTED")
+                    self.assertIn("Host execution is unknown", cold["next"])
+                self.assertEqual(original_bytes, Path(original["report"]).read_bytes())
+                self.assertEqual(state, self.state.read_bytes())
+
+    def test_expiry_never_credits_a_pending_first_addition(self):
+        self.check_expired_base_with_no_accepted_addition("main", "NOT_VERIFIED")
+
+    def test_expiry_retains_the_same_revision_failure_without_an_admitted_addition(self):
+        self.check_expired_base_with_no_accepted_addition("backup", "FAIL")
+
     def test_aged_base_does_not_hide_a_retained_extension_failure(self):
         clock = self.write("clocked-cli.py", f"PRODUCT_PATH = {str(base.CLI.parent)!r}\n" + CLOCKED_CLI)
         self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = "0"
@@ -530,6 +567,10 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertIn("Records through " + previous["coverage"]["extensions"][-1]["checkedAt"], page)
         self.assertNotEqual("PASS", moved.get("missionVerdict"))
         self.assertNotIn("coverage", moved)
+        self.assertEqual([{"decision": previous_run["decision"], "pin": previous_run["pin"]}],
+                         moved["previous"][-1]["additionalChecks"])
+        self.assertIn("Historical additional check", page)
+        self.assertIn(previous_run["pin"], page)
         successor, _ = self.complete_base(label="second-base", existing_design=original["designDigest"])
         self.assertNotEqual(successor["candidate"], original["candidate"])
         self.assertEqual(successor["candidate"], self.target)
