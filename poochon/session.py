@@ -495,14 +495,8 @@ def project_entry(args):
         require(args.mission and not args.request)
         args.reopen=True
     if args.export_report:
-        export_directory=args.export_report.absolute()
         try:
-            require(export_directory.resolve(strict=True)==export_directory and export_directory.is_dir())
-            info=export_directory.stat()
-            require(info.st_uid==os.getuid() and not info.st_mode&0o077)
-            require(not export_directory.is_relative_to(Path.home()/'.poochon'))
-            require(not any((parent/'.git').exists() or (parent/'.git').is_symlink()
-                            for parent in (export_directory,*export_directory.parents)))
+            export_directory=private_export_directory(args.export_report)
         except (OSError,ValueError,RuntimeError) as error:
             raise ValueError('REPORT_EXPORT_DIRECTORY') from error
         labels=tuple(report_label(label) for label in (args.report_project,args.report_task))
@@ -618,9 +612,13 @@ def project_entry(args):
             handoff=readback.get('missionHandoff')
             if (projection.get('scope') and handoff and not readback.get('attachmentGaps')
                     and readback['status'] in ('AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED')):
-                readback.update(comparisonStatus=readback['status'],comparisonVerdict=readback['verdict'],
-                                status='SCOPE_'+handoff['state'],verdict=readback['missionVerdict'],
-                                next=handoff['nextAction'])
+                # A stand-alone scope needs no second control/variant design.
+                # Keep actual design responses and unresolved comparisons visible.
+                absent = (readback['status'] == 'AWAITING_LOCAL_DESIGN'
+                          and (readback.get('legacyComparison') or {}).get('reason') == 'NO_ORIGINAL_COMPARISON')
+                readback.update(comparisonStatus='NONE' if absent else readback['status'],
+                                comparisonVerdict=readback['verdict'], status='SCOPE_'+handoff['state'],
+                                verdict=readback['missionVerdict'], next=handoff['nextAction'])
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
@@ -808,6 +806,17 @@ def report_label(value):
             or label.lower().startswith(('sk-','ghp-','github-pat-'))):
         raise ValueError('REPORT_EXPORT_LABEL')
     return label
+
+
+def private_export_directory(path):
+    directory = path.absolute()
+    require(directory.resolve(strict=True) == directory and directory.is_dir())
+    info = directory.stat()
+    require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
+    require(not directory.is_relative_to(Path.home()/'.poochon'))
+    require(not any((parent/'.git').exists() or (parent/'.git').is_symlink()
+                    for parent in (directory, *directory.parents)))
+    return directory
 
 
 def export_current_report(folder, doc, report, directory, labels):
@@ -1069,7 +1078,7 @@ def assurance_handoff(result, view, comparison):
             recovery='READ_EXISTING_OPERATION_BEFORE_ANY_EXECUTION')
     return handoff
 
-def revision_at(root, path, ancestor=None, source=None, *, clean=False):
+def revision_at(root, path, ancestor=None, source=None, *, clean=False, project_key=False):
     """Select an explicit registered checkout of the very same repository."""
     env=dict(PATH='/usr/bin:/bin',GIT_NO_LAZY_FETCH='1',GIT_ALLOW_PROTOCOL='',
              GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')
@@ -1096,6 +1105,10 @@ def revision_at(root, path, ancestor=None, source=None, *, clean=False):
         blob=read(file,16*1024*1024)
         require(sha256(blob).hexdigest()==source['sha256'] and
                 git(path,'show',rev['commit']+':'+str(file.relative_to(path)))==blob)
+    if project_key:
+        info = common.stat()
+        require(info.st_uid == os.getuid())
+        return digest([os.getuid(), str(common), info.st_dev, info.st_ino, getattr(info, 'st_birthtime', None)])
     return rev
 
 
@@ -2322,3 +2335,202 @@ def coverage_report(folder, result, report_fields, base_output, coverage, *, wri
         save(output,rendered)
     require(read(output,1048576)==rendered)
     return output
+
+
+_LIBRARY_LIMIT = 4 * 1024 * 1024
+
+
+def _library_private(path):
+    require(path.resolve(strict=True) == path)
+    info = path.stat()
+    require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
+
+
+def _library_source(folder, mission, actor, project):
+    """Called only by the original owner under the original Mission lock."""
+    from obligations import library_projection
+
+    raw = read(folder/'request.json', 1048576)
+    request = sha256(raw).hexdigest()
+    doc = decode(raw, 1048576)
+    require(doc['mission'] == mission and doc['thread'] == actor and doc['project'] == project
+            and mission == 'mission-'+digest([project, actor, sha256(doc['original'].encode()).hexdigest()])[:24]
+            and doc['contractDigest'] == digest([doc['original'], doc['files']]))
+    state = decode(read(folder/'runs.json', 1048576), 1048576)
+    reviewer = read(folder/'reviewer').decode('ascii')
+    if (folder/'local-assignment').exists():
+        assignment = decode(read(folder/'local-assignment'), 4096)
+        require(assignment['request'] == request and assignment['reviewer'] == reviewer)
+        design = digest(assignment)
+        reply = decode(read(folder/'local-design.json'), 65536) if (folder/'local-design.json').exists() else None
+        require(reply is None or reply['assignment'] == design)
+    else:
+        receipt = decode(read(folder/'design.json', 131072), 131072)
+        dispatch = decode(read(folder/'dispatch.json', 131072), 131072)
+        reply = receipt['reply']
+        design = digest(reply)
+        require(dispatch['request'] == request and receipt['dispatch'] == digest(dispatch)
+                and read(folder/'design-pin').decode() == design)
+    _, reviewers, _ = reviewer_history(reviewer, state, doc, reply, request)
+    require(actor not in reviewers)
+    return library_projection(state, request, design, reviewers)
+
+
+def _library_export(directory, binding, rows):
+    directory = private_export_directory(directory)
+    summary = dict(v=1, kind='DEFINITION_REFERENCE_ONLY', binding=binding, cases=rows)
+    raw = wire(dict(summary, sha256=digest(summary)))
+    require(len(raw) <= _LIBRARY_LIMIT)
+    pin = sha256(raw).hexdigest()
+    output = directory / f'Poochon_cases_{pin[:16]}.json'
+    with tempfile.NamedTemporaryFile(dir=directory) as copy:
+        copy.write(raw)
+        copy.flush()
+        os.fsync(copy.fileno())
+        try:
+            os.link(copy.name, output)
+        except FileExistsError:
+            _library_private(output)
+            require(read(output, _LIBRARY_LIMIT) == raw)
+    return dict(path=str(output), sha256=pin, scope='DEFINITIONS_ONLY', originalsIncluded=False)
+
+
+def _library_restore_preview(path, binding, rows):
+    """Compare a portable snapshot without importing content, consent, or any result."""
+    path = path.absolute()
+    private_export_directory(path.parent)
+    _library_private(path)
+    snapshot = decode(read(path, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+    checksum = snapshot.pop('sha256')
+    require(checksum == digest(snapshot) and snapshot['kind'] == 'DEFINITION_REFERENCE_ONLY'
+            and set(snapshot) == {'v', 'kind', 'binding', 'cases'} and snapshot['binding'] == binding
+            and type(snapshot['cases']) is list)
+    existing = {(c['id'].casefold(), v['version']): v for c in rows for v in c['versions']}
+    changes = []
+    for case in snapshot['cases']:
+        require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_.:-]{0,63}', case['id'])
+                and type(case['versions']) is list and case['versions'])
+        for version in case['versions']:
+            number = version['version']
+            require(type(number) is int and number > 0 and version['id'] == case['id'])
+            current = existing.get((case['id'].casefold(), number))
+            status = 'REVIEW_REQUIRED' if current is None else 'IDENTICAL' if current == version else 'CONFLICT'
+            changes.append(dict(id=case['id'], version=number, status=status))
+    return changes
+
+
+def project_library(args):
+    """Project only opt-in summaries. All reviewer operations stay in project_entry."""
+    from obligations import library_cases, PROFESSIONAL_TYPES
+    from display import render_library
+
+    os.umask(0o077)
+    actor = os.getenv('CODEX_THREAD_ID') or os.getenv('CODEX_SESSION_ID')
+    root = Path.cwd().resolve()
+    require(actor and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
+            and (root/'.git').exists() and not (root/'.git').is_symlink())
+    require(re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,39}', args.collection))
+    mission = args.share or args.preview or args.revoke
+    require(not mission or re.fullmatch('mission-[0-9a-f]{24}', mission))
+    require((args.approve is not None) == (args.share is not None))
+    require(len(args.search) <= 240 and (not args.test_type or args.test_type.upper() in PROFESSIONAL_TYPES))
+    require(not (mission or args.restore_preview) or not (args.search or args.priority or args.test_type or args.updated))
+    try:
+        project = revision_at(root, root, project_key=True)
+    except subprocess.SubprocessError as error:
+        raise ValueError('LIBRARY_PROJECT') from error
+    binding = digest([project, args.collection])
+    home = Path.home()/'.poochon'
+    directory = home/'libraries'/binding
+    require(directory.resolve() == directory and not directory.is_relative_to(root))
+    for parent in (home, directory.parent, directory):
+        parent.mkdir(mode=0o700, exist_ok=True)
+        _library_private(parent)
+    result = dict(remote='NOT_CALLED', verdict='NOT_VERIFIED', collection=args.collection,
+                  scope='LOCAL_DEFINITION_REFERENCES_ONLY', project=project, matched=0, cases=[])
+    lock = os.open(directory/'lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lock, 'r+b') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        index = directory/'approved.json'
+        html = directory/'library.html'
+        require(not index.is_symlink() and not html.is_symlink())
+        catalog = dict(v=1, binding=binding, shares={}, revocations={})
+        if index.exists():
+            _library_private(index)
+            catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+            pin = catalog.pop('sha256')
+            require(pin == digest(catalog) and catalog['binding'] == binding
+                    and set(catalog) == {'v', 'binding', 'shares', 'revocations'})
+        shares = catalog['shares']
+
+        def persist():
+            raw = wire(dict(catalog, sha256=digest(catalog)))
+            require(len(raw) <= _LIBRARY_LIMIT)
+            html.unlink(missing_ok=True)
+            save(index, raw)
+
+        def check_lineage(candidate):
+            try:
+                require(revision_at(root, root, candidate, project_key=True) == project)
+            except subprocess.SubprocessError as error:
+                raise ValueError('LIBRARY_PROJECT') from error
+
+        if mission:
+            owner = digest(str(root))
+            source = digest([binding, owner, actor, mission])
+            if args.revoke:
+                require(source in shares)
+                prior = shares.pop(source)
+                catalog['revocations'][source] = dict(approvedAt=prior['approvedAt'],
+                                                        revokedAt=datetime.now(timezone.utc).isoformat())
+                persist()
+                return dict(result, status='REVOKED', source=source)
+            folder = home/'requests'/owner/digest(actor)/mission
+            for parent in (folder.parents[2], folder.parents[1], folder.parent, folder):
+                _library_private(parent)
+            with os.fdopen(os.open(folder/'lock', os.O_RDONLY | os.O_NOFOLLOW), 'rb') as original:
+                fcntl.flock(original, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                projection = _library_source(folder, mission, actor, owner)
+                check_lineage(projection['candidate'])
+                approval = digest([catalog, source, projection])
+                if args.preview:
+                    return dict(result, status='REVIEW_BEFORE_SHARING', source=source, approvalSha256=approval,
+                                matched=len(projection['cases']), **projection)
+                require(args.approve == approval)
+                if source in shares:
+                    prior = shares[source]
+                    require(prior['revision'] <= projection['revision'] and
+                            (prior['revision'] != projection['revision'] or prior['scopePin'] == projection['scopePin']))
+                shares[source] = dict(projection, approvedAt=datetime.now(timezone.utc).isoformat())
+                persist()
+                return dict(result, status='SHARED', source=source, matched=len(projection['cases']))
+
+        for candidate in {share['candidate'] for share in shares.values()}:
+            check_lineage(candidate)
+        cases = library_cases(shares)
+        if args.restore_preview:
+            changes = _library_restore_preview(args.restore_preview, binding, cases)
+            return dict(result, status='RESTORE_PREVIEW_ONLY', changes=changes, imported=False)
+        selected = []
+        for case in cases:
+            current = case['versions'][-1:] if case['selectedVersion'] else case['versions']
+            if not any((not args.priority or row['priority'] == args.priority or
+                        args.priority == 'critical' and row['priority'] in ('P00', 'P0'))
+                       and (not args.test_type or row['primaryTestType'] == args.test_type.upper())
+                       for row in current):
+                continue
+            if args.updated and case['lifecycle'] != 'UPDATED':
+                continue
+            if args.search.strip().casefold() in wire(case).decode().casefold():
+                selected.append(case)
+        result.update(status='AVAILABLE' if shares else 'EMPTY', cases=selected, matched=len(selected),
+                      visibleTotal=len(cases), approvedSources=len(shares))
+        if args.export:
+            require(selected)
+            result['export'] = _library_export(args.export, binding, selected)
+        if shares:
+            raw = render_library(result).encode()
+            require(len(raw) <= 4 * _LIBRARY_LIMIT)
+            save(html, raw)
+            result['html'] = dict(path=str(html), sha256=sha256(raw).hexdigest())
+        return result

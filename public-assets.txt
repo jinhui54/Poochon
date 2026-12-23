@@ -67,6 +67,7 @@ tests/test_installation.py
 tests/test_lifecycle_report.py
 tests/test_mission_scope.py
 tests/test_professional_scope.py
+tests/test_project_library.py
 tests/test_recoverable_acceptance.py
 tests/test_release_check.py
 tests/test_remote_fallback.py

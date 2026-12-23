@@ -1,0 +1,223 @@
+"""Offline opt-in library checks. Host witness calls use the existing synthetic fixture."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import unittest
+
+import test_professional_scope as professional
+import test_reviewer_continuation as host
+import obligations
+
+
+class ProjectLibraryTest(unittest.TestCase):
+    setUp = host.ReviewerContinuationTest.setUp
+    git = host.ReviewerContinuationTest.git
+    write = host.ReviewerContinuationTest.write
+    payload = host.ReviewerContinuationTest.payload
+    cli = host.ReviewerContinuationTest.cli
+    review = host.ReviewerContinuationTest.review
+
+    def library(self, *args, actor=host.OWNER, cwd=None, collection='desk', blocked=False):
+        proc = subprocess.run(
+            [sys.executable, '-EsB', str(host.base.CLI), 'library', '--collection', collection,
+             *map(str, args)], env={**self.env, 'CODEX_THREAD_ID': actor}, cwd=cwd or self.repo,
+            capture_output=True, text=True, timeout=20)
+        self.assertEqual(proc.returncode, 2 if blocked else 0, proc.stdout+proc.stderr)
+        if blocked:
+            self.assertFalse(proc.stdout)
+            self.assertNotIn('Traceback', proc.stderr)
+            return
+        result = json.loads(proc.stdout)
+        self.assertEqual(('NOT_CALLED', 'NOT_VERIFIED'), (result['remote'], result['verdict']))
+        return result
+
+    def register(self, actor=host.OWNER, *, version=1, expected='Only sealed parcels can be collected.',
+                 title='Check pickup <script>alert(0)</script>', frozen=True):
+        if actor != host.OWNER:
+            opened = self.cli(actor, '--begin', input_text=f'Only inspect this fixture for {actor}.')
+            self.mission = opened['mission']
+            self.request = Path(opened['request'])
+            self.cli(actor, '--local-review', '--assign', host.ORIGINAL, '--mission', self.mission)
+        current = self.cli(actor, '--current-report', '--mission', self.mission)
+        item = dict(
+            id='pickup', case=dict(id='C01', type='API'), objective='Release the prepared object.',
+            risk='Wrongly authorize a pickup.', sourceRefs=['request:pickup', '/private/hidden/contract'],
+            scopeStatus='REQUIRED', reason='Check the formal pickup rule.', environment='ISOLATED',
+            method='SINGLE_EXECUTION', prerequisites=[], dependencies=[], steps=['Check the parcel seal.'],
+            oracle=dict(values=dict(released=True)), evidenceRequirements=['Use a fresh readback.'],
+            definition=dict(businessTitle=title, expected=expected, version=version, purpose='Protect handoff.',
+                            data='Do not copy original fixture data.', priority='P00', primaryTestType='UNIT',
+                            method=dict(name='SINGLE_EXECUTION', reason='Require a second read.',
+                                        sourceRefs=['internal:method']),
+                            requirementIds=['release_rule'], coreRiskIds=['unsafe_release'],
+                            executableRef='tests/pickup.py'))
+        value = dict(v=1, target=self.target, request=current['requestSha256'], design=current['obligationDesign'],
+                     revision=1, previous=None, obligations=[item], reason='The new pickup contract.',
+                     professional=professional.ProfessionalScopeTest.professional(self))
+        if frozen:
+            value['frozenPlans'] = dict(pickup=dict(failWhen=['Unsealed parcel released.'],
+                                                    blockWhen=['No access to independent readback.']))
+        self.review(host.ORIGINAL, '--register-scope', self.payload('scope.json', value),
+                    witnessed=True, host_actor=host.ORIGINAL)
+
+    def publish(self, actor=host.OWNER, **kwargs):
+        self.register(actor, **kwargs)
+        preview = self.library('--preview', self.mission, actor=actor)
+        result = self.library('--share', self.mission, '--approve', preview['approvalSha256'], actor=actor)
+        self.assertEqual('SHARED', result['status'])
+        return preview
+
+    def test_scoped_only_mission_has_no_second_comparison_to_start(self):
+        # The setup owner's Mission already has a pending comparison. Check
+        # that it stays pending while a scope-only check has no such action.
+        self.register()
+        prior = self.cli(host.OWNER, '--continue', '--mission', self.mission)
+        self.assertEqual('AWAITING_EVIDENCE', prior['status'])
+        self.register(host.OTHER)
+        report = self.cli(host.OTHER, '--current-report', '--mission', self.mission)
+        self.assertEqual('NONE', report['comparisonStatus'])
+        self.assertEqual('NO_ORIGINAL_COMPARISON', report['legacyComparison']['reason'])
+        self.assertEqual(report['missionVerdict'], report['verdict'])
+        self.assertEqual('SCOPE_' + report['executionStatus'], report['status'])
+        cold = self.cli(host.OTHER, '--continue', '--mission', self.mission)
+        for key in ('status', 'next', 'executionStatus', 'missionVerdict', 'comparisonStatus'):
+            self.assertEqual(report[key], cold[key])
+
+    def test_opt_in_retrieval_separate_worktree_owner_only_revocation(self):
+        self.register()
+        original = self.state.read_bytes()
+        report = self.cli(host.OWNER, '--current-report', '--mission', self.mission)
+        self.assertIn('View project test library', Path(report['currentReport']['path']).read_text())
+        self.assertFalse((self.home/'.poochon/libraries').exists())
+        self.library('--preview', self.mission, actor=host.OTHER, blocked=True)
+        preview = self.library('--preview', self.mission)
+        self.library('--share', self.mission, '--approve', '0'*64, blocked=True)
+        self.assertEqual('EMPTY', self.library(actor=host.OTHER)['status'])
+        self.library('--share', self.mission, '--approve', preview['approvalSha256'])
+        self.library('--share', self.mission, '--approve', preview['approvalSha256'], blocked=True)
+        sibling = self.root/'worktree'
+        self.git('worktree', 'add', '--quiet', '--detach', str(sibling), 'HEAD')
+        self.assertEqual('EMPTY', self.library(cwd=sibling, actor=host.OTHER, collection='another')['status'])
+        self.assertEqual(0, self.library('--priority', 'P1')['matched'])
+        self.assertEqual(0, self.library('--type', 'API')['matched'])
+        self.assertEqual(0, self.library('--updated')['matched'])
+        self.library('--revoke', self.mission, actor=host.OTHER, blocked=True)
+        self.library('--revoke', self.mission, cwd=sibling, blocked=True)
+        self.cli(host.OTHER, '--continue', '--mission', self.mission, expected=2)
+        # A different host must not open any original Mission or evidence, even to refresh.
+        requests = self.home/'.poochon/requests'
+        requests.rename(requests.with_name('not-readable'))
+        shared = self.library('--priority', 'critical', '--type', 'unit', '--search', 'Seal',
+                              cwd=sibling, actor=host.OTHER)
+        self.assertEqual(1, shared['matched'])
+        case, = shared['cases']
+        self.assertEqual(('C01', 1, 'NOT_VERIFIED'), (case['id'], case['selectedVersion'], case['evidence']))
+        self.assertEqual('tests/pickup.py', case['versions'][0]['sources'][0]['executableRef'])
+        artifact = Path(shared['html']['path'])
+        html = artifact.read_text()
+        self.assertEqual(host.base.sha256(artifact), shared['html']['sha256'])
+        self.assertNotIn('<script>alert', html)
+        self.assertIn('&lt;script&gt;', html)
+        self.assertIn("script-src 'sha256-", html)
+        for forbidden in (host.OWNER, host.ORIGINAL, self.mission, 'Do not copy', '/private/hidden',
+                          'internal:method', 'Check the capacity boundary.', 'runs.json', 'oracle'):
+            self.assertNotIn(forbidden, json.dumps(shared['cases'])+html)
+        self.assertEqual('REVOKED', self.library('--revoke', self.mission)['status'])
+        self.assertFalse(artifact.exists())
+        self.assertEqual('EMPTY', self.library(cwd=sibling, actor=host.OTHER)['status'])
+        requests.with_name('not-readable').rename(requests)
+        self.assertEqual(original, self.state.read_bytes())
+        self.library('--share', self.mission, '--approve', preview['approvalSha256'], blocked=True)
+
+    def test_full_version_history_no_inherited_result_and_no_winner_for_conflicts(self):
+        self.publish()
+        self.publish(host.OTHER)
+        reused, = self.library()['cases']
+        self.assertEqual(('REUSED', 1, 2), (reused['lifecycle'], len(reused['versions']),
+                                             len(reused['versions'][0]['sources'])))
+        self.publish(host.REPLACEMENT, version=2, expected='A signed receipt is also mandatory.')
+        updated, = self.library('--updated')['cases']
+        self.assertEqual([1, 2], [v['version'] for v in updated['versions']])
+        self.assertEqual('Only sealed parcels can be collected.', updated['versions'][0]['expected'])
+        self.publish('another-owner', version=2, expected='Signed receipt is unnecessary.')
+        conflict, = self.library()['cases']
+        self.assertEqual(('NEEDS_REVIEW', None, 3), (conflict['lifecycle'], conflict['selectedVersion'],
+                                                     len(conflict['versions'])))
+        self.assertEqual(0, self.library('--updated')['matched'])
+
+    def test_parallel_preview_cannot_replace_edits_or_promote_unchanged_definitions(self):
+        self.register()
+        first = self.mission
+        stale = self.library('--preview', first)['approvalSha256']
+        self.publish(host.OTHER, version=2)
+        self.library('--share', first, '--approve', stale, blocked=True)
+        latest = self.library('--preview', first)['approvalSha256']
+        self.library('--share', first, '--approve', latest)
+        self.assertEqual('NEEDS_REVIEW', self.library()['cases'][0]['lifecycle'])
+        self.assertEqual(0, self.library('--updated')['matched'])
+
+    def test_registration_collision_replacement_tamper_and_private_export_preview(self):
+        self.publish()
+        copy = self.root/'other'/'project'
+        shutil.copytree(self.repo, copy)
+        self.assertEqual('EMPTY', self.library(cwd=copy)['status'])
+        self.library('--export', self.repo, blocked=True)
+        self.library('--export', self.home/'.poochon', blocked=True)
+        exports = self.root/'exports'
+        exports.mkdir(mode=0o700)
+        exported = self.library('--export', exports)['export']
+        file = Path(exported['path'])
+        self.assertEqual(exported['sha256'], host.base.sha256(file))
+        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        check = self.library('--restore-preview', file)
+        self.assertFalse(check['imported'])
+        self.assertEqual('IDENTICAL', check['changes'][0]['status'])
+        self.library('--restore-preview', file, cwd=copy, blocked=True)
+        file.write_text(file.read_text().replace('Protect handoff.', 'Change meaning.'))
+        self.library('--restore-preview', file, blocked=True)
+        self.library('--export', exports, blocked=True)
+        index, = (self.home/'.poochon/libraries').glob('*/approved.json')
+        index.write_text(index.read_text().replace('Protect handoff.', 'Change meaning.'))
+        self.library(blocked=True)
+
+    def test_unwitnessed_or_unfrozen_data_and_unsafe_fields_never_shared(self):
+        self.register(frozen=False)
+        self.library('--preview', self.mission, blocked=True)
+        self.register(host.OTHER, expected='Read /private/other-user/secret and share it.')
+        self.library('--preview', self.mission, actor=host.OTHER, blocked=True)
+        self.library(collection='../outside', blocked=True)
+        self.register(host.REPLACEMENT)
+        state = self.request.with_name('runs.json')
+        state.write_text(state.read_text().replace('Protect handoff.', 'Change meaning.'))
+        self.library('--preview', self.mission, actor=host.REPLACEMENT, blocked=True)
+
+    def test_historical_defect_summary_excludes_originals_and_execution_permission(self):
+        w = professional.ProfessionalScopeTest()
+        w.setUp()
+        self.addCleanup(w.doCleanups)
+        plan = w.plan('pickup')
+        plan['steps'] = ['Verify the saved release.']
+        challenge = w.project(freeze=plan)[0]['action']
+        admitted = w.project(verify=w.evidence(plan, challenge, good=False))[0]['action']
+        item = w.defined()
+        item.update(environment='ISOLATED', method='SINGLE_EXECUTION', prerequisites=[], dependencies=[],
+                    steps=plan['steps'], evidenceRequirements=['Keep the second read.'], oracle=plan['oracle'])
+        reason = dict(id='bad_release', obligation='pickup', receipt=admitted['pin'],
+                      title='Pickup was accepted', cause='The seal check ran after release.')
+        value = w.scope([item], professional=w.professional(), findings=[reason],
+                        frozenPlans={'pickup': dict(failWhen=['Seal left open.'], blockWhen=['Readback unavailable.'])})
+        w.project(register_scope=value, review_witness='a'*64)
+        Path(w.script).unlink()
+        snapshot = obligations.library_projection(w.state, w.request, w.design, {w.reviewer})
+        self.assertIn(reason['cause'], str(snapshot))
+        self.assertNotIn(admitted['pin'], str(snapshot))
+        self.assertNotIn(w.script, str(snapshot))
+        self.assertNotIn('PASS', str(snapshot))
+        self.assertNotIn('FAIL', str(snapshot))
+
+
+if __name__ == '__main__':
+    unittest.main()

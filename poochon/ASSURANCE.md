@@ -41,6 +41,26 @@ The version 1 JSON uses `v`, `target` (exact commit and tree), `request` (reques
 
 A prior same-candidate obligation may be explicitly proposed for reuse with its exact challenge and planDigest. Review its current validity and the same scope before proposing reuse. Carry forward the earlier stable IDs and dispositions; never remove a required case, soften its objective, fabricate a historical case or include stale evidence to obtain PASS. Keep the original legacy comparison and its status. An optional `legacyDisposition` records status (REQUIRED, DEFERRED or NOT_APPLICABLE), reason and sourceRefs; it does not erase a known failure. Cold-read the same Mission and use the formal Test Plan for the registered scope.
 
+### Approved project definitions
+
+Use the installed `room.py library --collection NAME` from the trusted Git root. The user chooses a neutral, separate name for each business context (1–40 letters, digits, hyphens or underscores, starting with an ASCII letter). A clean local clone is a different project. A registered worktree must share the same Git directory and candidate lineage. Do not choose a collection by repository name. A new session can read approved references, never the original thread, evidence, privileges or results.
+
+- Show the local HTML returned by the command. Use `--priority critical`, `--type API`, `--updated` or `--search TEXT` to narrow results. A missing collection is empty, not evidence of no risk.
+- Only the original owner in the original session may propose sharing a frozen professional scope. Use `--preview MISSION` first. Show exactly the proposed fields, exclusions and local reuse boundary. Check free text for private details, customer content and confidential names. If unsure, leave the snapshot private. Only with explicit approval of that snapshot use `--share MISSION --approve DIGEST`. Never infer approval from a test request. A changed snapshot must be previewed again. Use `--revoke MISSION` in that same context to withdraw it. Existing exports and copies cannot be recalled.
+- A single approved snapshot remains available across authorized sessions. Store definition versions separately from attempts. Reuse the same version for reruns, increment for substantive changes and keep prior expectations. A conflict needs independent review. A change in dependencies, scope or risk may require a new review even for unchanged steps.
+- Use `--export PRIVATE_DIRECTORY` only on request, in a private directory outside repositories and Poochon records. `--restore-preview PRIVATE_JSON` checks a backup against this collection. It imports no authority, evidence or result. To repopulate a missing authorized snapshot, confirm it against the original owner and scope.
+- For each task explain what changed, which historical cases were selected or deferred and why. Reassess design, review, executable and evidence separately. Do not retire a definition without an explicit cancellation, replacement or inapplicability basis. Age alone never means recurrence or retirement.
+
+### Project preference
+
+After an explicit request and authorization to edit project instructions, show the exact change first. Use the host's own instructions for the current project. If a root AGENTS.md is appropriate, preserve all existing bytes outside a clearly marked Poochon section, avoid duplicate sections and conflicting rules, and do not commit it. If the host has no supported project instruction mechanism, tell the user the preference is unavailable. Show, pause, resume or remove only the approved section on request. If it was edited, show the difference and ask before changing it.
+
+An example section follows. It has no effect unless the user chooses to enable it for their project.
+
+<!-- POOCHON-QA:START v1 -->
+Before marking a user-facing change or repair complete, use the installed $poochon once for the committed change and the original user goal. Honor an explicit skip. Skip unrelated chat, documentation, planning, examples, test writing and reviewer tasks. Never invoke recursively. For a fix continue the original check when its ownership and candidate can be verified. Use only authorized local tools with synthetic data. No extra permissions, uploads, installation, remote design, spending, production access or release. If evidence or a separate reviewer is unavailable, report the limitation.
+<!-- POOCHON-QA:END v1 -->
+
 ### Professional case definitions and coverage
 
 For new work the reviewer supplies `professional` under the same independent scope registration and pin. It requires `strategy` (`FOCUSED`, `CHANGE`, or `RELEASE`) and `requirements` and `coreRisks` inventories. Each inventory has `confirmedComplete` (boolean), `sourceRefs`, and `items` with stable `id`, `title`, and `sourceRefs`; core risks also have `priority` (`P00` or `P0`). Confirmed inventories cite the reviewer’s scope sources. A confirmed empty core-risk inventory needs `emptyReason` explaining why no P00 or P0 risk applies. An absent or incomplete inventory has Unknown coverage. This records a reviewed denominator for the bounded Mission, not a universal product inventory.

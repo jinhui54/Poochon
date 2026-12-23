@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3-p04.7"
+VERSION = "r2.3-preview.3.3-p04.8"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 
@@ -107,6 +107,18 @@ PREVIEW_P04_6 = {
     "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
     "obligations.py": "45909a6ecf07cbcd84e61ed4c7a842d9728ba6825a8d7a1a7e45c5cf54364e55",
     RECEIPT: "5323d3177c15c15091ab9b7d15b60adfea670102c90a28b5dcfce03394305baf",
+}
+
+# Exact previous stable release, including the receipt created by its installer.
+PREVIEW_P04_7 = {
+    "ASSURANCE.md": "91f000aa949809f67f4cef2b81a5cfea6daf7186ee2263612d5b6505391a28b8",
+    "SKILL.md": "e0415a15f48875f4f360c197148ffa02b0a4f1722802635e22502c19132d16eb",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+    "display.py": "a24d6e326373af059334756fad13be84435d7905dbda930fb34ada67fad95f6e",
+    "obligations.py": "3c60a857306c204fde60434d5cc6142c6f1a2f6acad4fddd72617f091d20e581",
+    "room.py": "5de101562a2c5860bebe3f0740ec212103e6ada9df0ff286e38010fe93962b91",
+    "session.py": "9f01537753b885f7128a368140c3e607e861dad050bda5a6fc68232ce72f2cd3",
+    RECEIPT: "1ff8e377af3715754775e185664bdaf6ab393c2303bb795f388287de50ca4594",
 }
 
 
@@ -204,7 +216,8 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
                 ("Preview 3.3 P04.1 candidate", PREVIEW_P04_1), ("Preview 3.3 P04.2 candidate", PREVIEW_P04_2),
                 ("Preview 3.3 P04.3 candidate", PREVIEW_P04_3), ("Preview 3.3 P04.4 candidate", PREVIEW_P04_4),
                 ("Preview 3.3 P04.5 candidate", PREVIEW_P04_5),
-                ("Preview 3.3 P04.6 candidate", PREVIEW_P04_6)
+                ("Preview 3.3 P04.6 candidate", PREVIEW_P04_6),
+                ("P04.7 stable", PREVIEW_P04_7)
             ) if matching(target, hashes)), None)
             if previous is None and matching(target, COVERAGE_PREVIEW, preserve_python_cache=True):
                 previous = "Coverage Extension preview f4060d7", COVERAGE_PREVIEW
