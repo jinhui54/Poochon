@@ -6,6 +6,7 @@ README.md
 RELEASE.md
 distribution/claude/README.md
 distribution/claude/build.py
+distribution/claude/check_install.py
 distribution/claude/listing/.claude-plugin/icon.png
 distribution/claude/listing/.claude-plugin/plugin.json
 distribution/claude/listing/PRIVACY.md
