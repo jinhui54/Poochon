@@ -1783,6 +1783,8 @@ def attempt_history(history):
             if attempts[-1]['state']=='AWAITING_EVIDENCE':
                 attempts[-1]['state']='REVIEWER_SUPERSEDED'
         entry=dict(challenge=challenge,commit=anchor['target']['commit'],state=row.get('decision','AWAITING_EVIDENCE'))
+        if not witnessed_comparison(row):
+            entry['reviewerIntegrity']='UNVERIFIED'
         if 'failure' in row:
             failure=row['failure']
             require(failure['challenge']==challenge and 'proof' not in row)
@@ -1870,6 +1872,27 @@ REVIEW_GUIDANCE=('Reviewer identity could not be confirmed. Preserve local resul
 
 def valid_witness(value):
     return isinstance(value,str) and bool(re.fullmatch('[0-9a-f]{64}',value))
+
+
+def comparison_history(result,history,extensions,current):
+    # Keep the original comparison unchanged for archived HTML. Show
+    # pinned additions separately, never as checks on the new revision.
+    additions={}
+    for extra in extensions:
+        if (extra.get('proof') and extra.get('decision') in ('PASS','FAIL')
+                and extra.get('pin')==digest([extra['anchor'],extra['proof'],extra['decision']])):
+            additions.setdefault(extra['anchor']['base'],[]).append(
+                dict(decision=extra['decision'],pin=extra['pin']))
+    result['previous']=[]
+    for row in history:
+        if row is current:
+            continue
+        previous=dict(commit=row['target']['commit'],decision=row.get('decision','NOT_VERIFIED'))
+        if row.get('pin') in additions:
+            previous['additionalChecks']=additions[row['pin']]
+        if not witnessed_comparison(row):
+            previous['reviewerIntegrity']='UNVERIFIED'
+        result['previous'].append(previous)
 
 
 def witnessed_comparison(row):
@@ -2280,6 +2303,9 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     related=[x for x in extensions if same and last.get('pin') and x['anchor']['base']==last['pin']]
     if same and not all(witnessed_comparison(x) for x in [last,*related]):
         if not args.freeze:
+            comparison_history(result,history,extensions,last)
+            if tracked_attempts:
+                result['attempts'],_=attempt_history(history)
             records=[]
             for item in [last,*related]:
                 proof=item.get('proof')
@@ -2295,6 +2321,22 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                 report=folder/(records[0]['pin']+'.html')
                 if report.is_file() and not report.is_symlink():
                     result['report']=str(report)
+                    # Historical only. Resolve the immutable combined archive
+                    # by base and every retained supplement, never by mtime.
+                    if len(records)>1:
+                        archives=[]
+                        for path in folder.glob('*.html'):
+                            if not re.fullmatch('[0-9a-f]{64}',path.stem) or path.is_symlink():
+                                continue
+                            try:
+                                body=read(path,1048576)
+                            except (OSError,ValueError):
+                                continue
+                            if (sha256(body).hexdigest()==path.stem and report.name.encode() in body
+                                    and all(r['pin'].encode() in body for r in records[1:])):
+                                archives.append(path)
+                        if len(archives)==1:
+                            result['report']=str(archives[0])
             return finish_obligations()
         # An explicit witnessed freeze may start a fresh local review without
         # changing the original expectations or inheriting any previous result.
@@ -2366,24 +2408,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         history.append(last)
         save(state,wire(state_doc))
         same=True
-    # Keep the original comparison unchanged for archived HTML. Show
-    # pinned additions separately, never as checks on the new revision.
-    additions={}
-    for extra in extensions:
-        if (extra.get('proof') and extra.get('decision') in ('PASS','FAIL')
-                and extra.get('pin')==digest([extra['anchor'],extra['proof'],extra['decision']])):
-            additions.setdefault(extra['anchor']['base'],[]).append(
-                dict(decision=extra['decision'],pin=extra['pin']))
-    result['previous']=[]
-    for row in history:
-        if row is last and same:
-            continue
-        previous=dict(commit=row['target']['commit'],decision=row.get('decision','NOT_VERIFIED'))
-        if row.get('pin') in additions:
-            previous['additionalChecks']=additions[row['pin']]
-        if not witnessed_comparison(row):
-            previous['reviewerIntegrity']='UNVERIFIED'
-        result['previous'].append(previous)
+    comparison_history(result,history,extensions,last if same else None)
     failed_inputs=set()
     if tracked_attempts or args.retry_execution:
         result['attempts'],failed_inputs=attempt_history(history)

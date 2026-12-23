@@ -684,7 +684,7 @@ def _quality_assignment(value):
         ("control", "Control"),
         ("variant", "Variant"),
         ("observation", "What to observe"),
-        ("oracleDesign", "Independent criteria"),
+        ("oracleDesign", "Proposed criteria"),
         ("next", "Plan follow-up"),
         ("reviewer", "Assigned to"),
     ):
@@ -857,7 +857,8 @@ def _quality_contribution(view, context):
     design = view.get("designReceipt") or {}
     if design:
         remote = design.get("source") == "REMOTE_QI"
-        origin = "Remote QI design advice" if remote else "Local comparison design"
+        verified = (view.get("comparisonIntegrity") or {}).get("status")=="VERIFIED"
+        origin = "Remote QI design advice" if remote else ("Local independent design" if verified else "Local comparison design")
         if remote:
             for item in view.get("processFacts") or []:
                 if item.get("id") == "QI04" and item.get("role") == "PRIVATE_QI":
@@ -1435,7 +1436,7 @@ def _reason_and_next(view, projection, context, zh):
             held = [r for r in rows if r["status"] not in ("PASS","FAIL","NOT_APPLICABLE")]
             limit = _short(_case_name(held[0]), 60) if held else ""
             detail = (f"本轮 {len(verified)} 项必验均通过，已核实「{names}」。" if zh else
-                      f"All {len(verified)} required checks passed, including {names}.")
+                      (f"The required check passed for {names}." if len(verified)==1 else f"All {len(verified)} required checks passed, including {names}."))
             if limit:
                 detail += (f"「{limit}」不在已通过范围内。" if zh else f" This does not establish {limit}.")
             else:
@@ -2383,6 +2384,8 @@ def _current_release_recommendation(view, scope):
 def _current_retest(view):
     if not any(item.get("decision") == "FAIL" for item in view.get("previous") or []):
         return ""
+    if view.get("status")=="REVIEWER_UNVERIFIED":
+        return '<section><h2>Historical discrepancy</h2><p>The earlier failure is preserved. The current comparison lacks verified reviewer identity.</p></section>'
     comparison = view.get("scopedVerdict")
     detail = {
         "PASS": "The current independent comparison passed after an earlier comparison failed.",
@@ -2441,7 +2444,7 @@ def render_current_quality(view):
             if attempt["target"] != candidate:
                 pre_dispatch.append(("Candidate for the original attempt", _current_text(attempt["target"]["commit"])))
         remote_details = '<section><h2>Original remote design attempt</h2>' + facts(
-            ("Current review method", "Local review" if local else "Awaiting design or reviewer handoff"),
+            ("Current review method", "Local independent review requested" if local else "Awaiting design or reviewer handoff"),
             ("Original attempt status", _current_state(attempt["status"], code=True)),
             ("Original remote outcome", outcome), ("Original model cost", cost), *pre_dispatch,
         ) + '</section>'

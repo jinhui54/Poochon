@@ -1,19 +1,19 @@
 {
-  "archiveSha256": "a9676bf3a4184d2072f5018717bc2467df7630110e7cc38adbf1227edc7dcec1",
+  "archiveSha256": "807f8434b12ebe1fd3af8a90718cd42ede366527b8f156cc26a5bfc3d4ec4b41",
   "channel": "stable",
-  "installerSha256": "dc877fdb9e977b1adf04471c3341caa3cddb47ef6f86105666e7e796f6b9089e",
+  "installerSha256": "391ad194d19eedac7d4259915d7c980878f9b12031d1fe6876aacddf14a77a3b",
   "kit": "poochon-kit.zip",
   "payload": {
     "ASSURANCE.md": "1b3c31ab1c60bbee41653c9264df90cd0d74137ab844b8cc8087416396192194",
     "SKILL.md": "3529e533695d0939628a703e4bfa0dae8b7000675224fe838add89b304ad09d2",
     "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
-    "display.py": "77c4cf779992541b0adf186b451618ccd905cfe11b92c3909ebd8eb9776647be",
+    "display.py": "9539998298ad5b3beb79a965e5916b31a703b88d577739f219a06954b81961bb",
     "obligations.py": "4b5717515b2ca84539ee733d6b78598cebfddcf3fe2423bb678fe3db97d50961",
     "room.py": "09df9d57dd7ffb2a71d56c2133748c985360f7b93fa6eccc06f57cd38e965730",
-    "session.py": "670ad5643a835838ea29f1575780c8b3c188fcb64a626eda80e5bc98027723d1"
+    "session.py": "5700e02d05b65de017b40ae0e6eea94ecf9855d036e41af19f58df0dac2ccb2a"
   },
   "protocol": 1,
-  "sha256": "eaa96fbbd3bb18153b4d9d4cfe7343221acdf4bfb838217f79159b415f887bbe",
+  "sha256": "d049c2560234cb317b78877751f8e9d99c42298f50583f32b37f6697e8d17b0a",
   "tag": "r2.3-preview.3.3-p04.10",
   "v": 1,
   "version": "r2.3-preview.3.3-p04.10"
