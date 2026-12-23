@@ -25,6 +25,8 @@ When the user has already approved project references, consult the relevant coll
 
 ## Agree on expected behavior before checking code
 
+Read the applicable procedure in ASSURANCE.md. Have a separate native reviewer use the exact live command and input digest for **every** reviewer operation, including the first paired freeze and verification. Assignment alone is not identity verification. For REVIEWER_UNVERIFIED, retain the observations and check the original receipts. Never repeat a production operation to establish independence.
+
 When a check is requested before implementation, ask the independent reviewer to record a short statement of the expected user behavior and the evidence that would show success or failure before implementation begins. Use only the original requirement and authorized context. When work already exists, derive the same expectations independently before looking at the implementation or developer test output. Make clear that the expectations were recorded for the current review. Do not claim they were recorded before work started. This expectation note does not freeze a Git revision, admit evidence or grant a verdict. Use the existing independent review procedure to freeze the final exact candidate, tests and expected observations before execution.
 
 ## Choose the right depth for the request

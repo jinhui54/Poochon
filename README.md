@@ -10,13 +10,13 @@
 
 You define what you need. Codex builds it. Poochon verifies it.
 
-[See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a local independent Poochon comparison on the same app revision. The additional checks passed and found no new bugs.
+[See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a historical Poochon comparison on the same app revision. Preview 3.2 did not verify reviewer identity for that comparison. The additional checks passed and found no new bugs.
 
 In an anonymized isolated review, a green CI run coexisted with a missing owner action in a supported view. Independent browser checks recorded the failure and subsequently verified the fix in the tested views. [View the full sample QA report](https://poochon.lynxworks.ai/qa-report.html) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/).
 
 ## Start in Codex
 
-1. [Install P04.9 with Codex](https://poochon.lynxworks.ai/preview-3.3-p04.9/#install) or [download the official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.9/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
+1. [Install P04.10 with Codex](https://poochon.lynxworks.ai/preview-3.3-p04.10/#install) or [download the official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
 2. Open a trusted local Git project in Codex on macOS with Python 3.10+. Ask Codex to install or upgrade Poochon from the official release, verify the package before running it and check which Skill was loaded. Confirm normal permission prompts.
 3. Say `$poochon Verify my work.` and look for a result with evidence and a report link. For a repair say `$poochon Verify the fix.` in the same conversation.
 

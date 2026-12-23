@@ -274,6 +274,45 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertEqual(len(by_id), len(rows), "Repeated evidence must not count the same obligation twice.")
         return by_id
 
+    def test_scope_and_supplement_share_one_execution_status(self):
+        import test_reviewer_continuation as native
+        original, _ = self.complete_base()
+        prior, _, _ = self.complete_extension("parcel_undamaged", "parcel", PARCEL_GAP)
+        design = self.extension_case("open_hours", "hours", HOURS_GAP, desk="backup")
+        extra = self.freeze_extension(design, "hours")
+        measured = self.measure(design, extra["challenge"], "hours", extension=True)
+        current = self.cli(DEVELOPER, "--current-report", "--mission", self.mission)
+        self.host = self.write("synthetic-host.py", native.SYNTHETIC_HOST
+                              .replace("PRODUCT_PATH", repr(str(base.CLI.parent)))
+                              .replace("REPLACEMENT_ID", repr(native.REPLACEMENT)))
+        refs = ["request:pickup"]
+        item = dict(id="other_desk", case=dict(id="C03", type="API"), objective="Review another pickup desk.",
+                    risk="Wrong desk receives the parcel.", sourceRefs=refs, scopeStatus="DEFERRED",
+                    reason="The current request covers only the first desk.")
+        scope = dict(v=1, target=self.target, request=current["requestSha256"], design=current["obligationDesign"],
+                     revision=1, previous=None, reason="Review only the designated desk.", obligations=[item],
+                     legacyDisposition=dict(status="REQUIRED", reason="Retain the badge rule.", sourceRefs=refs))
+        packet = self.payload("scope.json", scope)
+        native.ReviewerContinuationTest.cli(self, REVIEWER, "--register-scope", packet, "--request",
+            self.request, "--mission", self.mission, "--host-witness", base.sha256(packet), host_actor=REVIEWER)
+        before = self.cold_read()
+        self.assertEqual(prior["coverage"], before["coverage"])
+        self.assertEqual("PARTIALLY_EXECUTED", before["missionHandoff"]["state"])
+        self.assertEqual(before["missionHandoff"]["nextAction"], before["next"])
+        self.assert_pending(extra, design)
+        failed = self.verify_extension(extra, measured)
+        self.assertEqual("FAIL", failed["missionVerdict"])
+        self.assertEqual("PASS", failed["legacyComparison"]["status"])
+        self.assertEqual("COMPLETED", failed["executionStatus"])
+        self.assertEqual(failed["missionHandoff"]["nextAction"], self.cold_read()["next"])
+        self.assertNotIn("pendingExtensions", failed)
+        page = self.assert_projection(failed, action="Review the failed additional check")
+        self.assertNotIn("Additional checks without receipts", page)
+        conflict, _, _ = self.complete_extension("open_hours", "backup-correct", HOURS_GAP)
+        self.assertEqual("FAIL", conflict["missionVerdict"])
+        self.assertEqual("PASS", conflict["legacyComparison"]["status"])
+        self.assert_projection(conflict, action="Resolve the conflicting evidence")
+
     def test_two_supplements_preserve_original_and_remain_cold_readable(self):
         original, _ = self.complete_base()
         original_row = json.loads(self.state.read_bytes())["runs"][0]
@@ -289,13 +328,17 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertIn(PARCEL_GAP, Path(pending["report"]).read_text())
 
         measured = self.measure(design, open_extension["challenge"], "parcel", extension=True)
+        # The host already ran both measurements. The product still lacks a receipt.
+        self.assert_pending(open_extension, design)
         first = self.verify_extension(open_extension, measured)
+        self.assertNotIn("pendingExtensions", first)
         self.assertEqual(self.obligations(first)["parcel_undamaged"], "PASS")
         self.assertNotIn(PARCEL_GAP, first["coverage"]["unresolved"])
         self.assertIn(HOURS_GAP, first["coverage"]["unresolved"])
         self.assertEqual(first["coverage"]["baseReport"], original["report"])
         self.assertEqual(first["coverage"]["baseVerdict"], "PASS")
         self.assertNotEqual(first["report"], original["report"])
+        self.assert_projection(first)
         first_html = Path(first["report"]).read_bytes()
 
         final, second_extension, second_receipt = self.complete_extension("open_hours", "hours", HOURS_GAP)
@@ -321,10 +364,88 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertEqual(self.saved_files(), stable_state)
 
         pending_review = self.extension_case("open_hours", "backup-hours", HOURS_GAP, desk="backup")
-        self.freeze_extension(pending_review, "backup-hours")
+        unconfirmed = self.freeze_extension(pending_review, "backup-hours")
+        self.assert_pending(unconfirmed, pending_review)
         still_current = self.cold_read()
         self.assertEqual(still_current["report"], final["report"])
         self.assertEqual(still_current["coverage"], final["coverage"])
+
+    def assert_pending(self, check, design):
+        before = self.state.read_bytes()
+        cold = self.cold_read()
+        current = self.cli(DEVELOPER, "--current-report", "--mission", self.mission)
+        self.assertEqual(cold["pendingExtensions"], current["pendingExtensions"])
+        item, = cold["pendingExtensions"]
+        self.assertEqual((check["id"], check["challenge"], "UNKNOWN"),
+                         (item["id"], item["challenge"], item["hostExecution"]))
+        self.assertEqual("PARTIALLY_EXECUTED", cold["executionStatus"])
+        self.assertIn("Check existing host runs", cold["next"])
+        page = Path(current["currentReport"]["path"]).read_text()
+        scope = (current.get("businessObligations") or {}).get("scope") or {}
+        cutoff = max(item["frozenAt"], scope.get("registeredAt", ""))
+        self.assertIn("Records through " + cutoff, page)
+        self.assertIn("Check existing host runs", page)
+        self.assertIn(design["obligation"]["label"], page)
+        self.assertIn(check["challenge"], page)
+        self.assertIn("Copy remaining QA instructions", page)
+        self.assertNotIn("Execution complete", page)
+        self.assertEqual(before, self.state.read_bytes())
+
+    def check_expired_base_with_no_accepted_addition(self, desk, expected):
+        clock = self.write("clocked-cli.py", f"PRODUCT_PATH = {str(base.CLI.parent)!r}\n" + CLOCKED_CLI)
+        self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = "0"
+        with patch.object(base, "CLI", clock):
+            original, _ = self.complete_base(desk=desk)
+            original_bytes = Path(original["report"]).read_bytes()
+            for pending in (False, True):
+                if pending:
+                    self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = "0"
+                    design = self.extension_case("parcel_undamaged", "parcel", PARCEL_GAP)
+                    extension = self.freeze_extension(design, "parcel")
+                    self.measure(design, extension["challenge"], "parcel", extension=True)
+                state = self.state.read_bytes()
+                self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = str(25 * 60 * 60)
+                cold = self.cold_read()
+                reported = self.cli(DEVELOPER, "--current-report", "--mission", self.mission)
+                page = Path(reported["currentReport"]["path"]).read_text()
+                for item in (cold, reported):
+                    self.assertEqual(("REVIEW_OUTDATED", "NOT_VERIFIED", expected),
+                                     (item["status"], item["verdict"], item.get("missionVerdict")))
+                    self.assertEqual(bool(item.get("pendingExtensions")), pending)
+                    self.assertIn(item["next"], page)
+                    self.assertTrue(item["reportHistorical"])
+                    self.assertFalse(item.get("checks"))
+                self.assertIn("The original independent check failed." if expected == "FAIL" else "Not verified", page)
+                if pending:
+                    self.assertEqual(cold["executionStatus"], "PARTIALLY_EXECUTED")
+                    self.assertIn("Host execution is unknown", cold["next"])
+                self.assertEqual(original_bytes, Path(original["report"]).read_bytes())
+                self.assertEqual(state, self.state.read_bytes())
+
+    def test_expiry_never_credits_a_pending_first_addition(self):
+        self.check_expired_base_with_no_accepted_addition("main", "NOT_VERIFIED")
+
+    def test_expiry_retains_the_same_revision_failure_without_an_admitted_addition(self):
+        self.check_expired_base_with_no_accepted_addition("backup", "FAIL")
+
+    def test_aged_base_does_not_hide_a_retained_extension_failure(self):
+        clock = self.write("clocked-cli.py", f"PRODUCT_PATH = {str(base.CLI.parent)!r}\n" + CLOCKED_CLI)
+        self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = "0"
+        with patch.object(base, "CLI", clock):
+            self.complete_base()
+            failed, _, _ = self.complete_extension("open_hours", "hours", HOURS_GAP, desk="backup")
+            original = Path(failed["report"]).read_bytes()
+            state = self.state.read_bytes()
+            self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = str(25 * 60 * 60)
+            expired = self.cold_read()
+            self.assertEqual(("NOT_VERIFIED", "FAIL"), (expired["verdict"], expired["missionVerdict"]))
+            self.assertFalse(expired["coverage"]["baseFresh"])
+            self.assertIn("Review the failed additional check", expired["next"])
+            page = self.assert_projection(expired, action="Review the failed additional check")
+            self.assertIn("Additional check failed", page)
+            self.assertIn("Historical", page)
+            self.assertEqual(original, Path(expired["report"]).read_bytes())
+            self.assertEqual(state, self.state.read_bytes())
 
     def test_expired_success_stays_stale_when_another_obligation_gets_fresh_evidence(self):
         clock = self.write("clocked-cli.py", f"PRODUCT_PATH = {str(base.CLI.parent)!r}\n" + CLOCKED_CLI)
@@ -352,6 +473,9 @@ class CoverageExtensionTest(unittest.TestCase):
             self.assertEqual(self.obligations(expired), {"parcel_undamaged": "STALE"})
             self.assertIn(PARCEL_GAP, expired["coverage"]["unresolved"])
             self.assertEqual(self.saved_files(), before_expiry)
+            self.assertEqual("NOT_VERIFIED", expired["missionVerdict"])
+            stale_page = self.assert_projection(expired)
+            self.assertNotIn("The checked behavior matched", stale_page)
 
             fresh, _, _ = self.complete_extension("open_hours", "later-hours", HOURS_GAP)
             self.assertEqual(self.obligations(fresh), {"parcel_undamaged": "STALE", "open_hours": "PASS"})
@@ -361,6 +485,8 @@ class CoverageExtensionTest(unittest.TestCase):
             self.assertNotEqual(fresh["report"], first["report"])
             self.assertIn("证据过期，待复核", Path(fresh["report"]).read_text())
             self.assertEqual(self.cold_read()["coverage"], fresh["coverage"])
+            self.assertEqual("PARTIAL", fresh["missionVerdict"])
+            self.assertIn("Open hours", self.assert_projection(fresh))
             self.assertEqual(historical_report.read_bytes(), historical_bytes)
 
     def test_rejects_unassigned_reviewer_wrong_candidate_stale_source_and_replayed_markers(self):
@@ -436,6 +562,15 @@ class CoverageExtensionTest(unittest.TestCase):
             "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Document the desk policy",
         )
         self.target = {"commit": self.git("rev-parse", "HEAD"), "tree": self.git("rev-parse", "HEAD^{tree}")}
+        moved = self.cli(DEVELOPER, "--current-report", "--mission", self.mission)
+        page = Path(moved["currentReport"]["path"]).read_text()
+        self.assertIn("Records through " + previous["coverage"]["extensions"][-1]["checkedAt"], page)
+        self.assertNotEqual("PASS", moved.get("missionVerdict"))
+        self.assertNotIn("coverage", moved)
+        self.assertEqual([{"decision": previous_run["decision"], "pin": previous_run["pin"]}],
+                         moved["previous"][-1]["additionalChecks"])
+        self.assertIn("Historical additional check", page)
+        self.assertIn(previous_run["pin"], page)
         successor, _ = self.complete_base(label="second-base", existing_design=original["designDigest"])
         self.assertNotEqual(successor["candidate"], original["candidate"])
         self.assertEqual(successor["candidate"], self.target)
@@ -465,6 +600,17 @@ class CoverageExtensionTest(unittest.TestCase):
         for path, html in historical_reports.items():
             self.assertEqual(path.read_bytes(), html)
 
+    def assert_projection(self, expected, *, action=None):
+        result = self.cli(DEVELOPER, "--current-report", "--mission", self.mission)
+        report = Path(result["currentReport"]["path"]).read_text()
+        self.assertEqual(result["coverage"], expected["coverage"])
+        self.assertIn("Records through " + expected["coverage"]["extensions"][-1]["checkedAt"], report)
+        if action:
+            self.assertIn(action, report)
+            self.assertIn(action, self.cold_read()["next"])
+            self.assertNotIn("The original independent check failed.", report)
+        return report
+
     def test_extra_fail_lowers_result_and_disagreement_keeps_one_visible_obligation(self):
         original, _ = self.complete_base()
         self.assertEqual(original["missionVerdict"], "PARTIAL")
@@ -474,6 +620,9 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertEqual(failed["verdict"], "PASS")
         self.assertEqual(failed["missionVerdict"], "FAIL")
         self.assertIn(HOURS_GAP, failed["coverage"]["unresolved"])
+        page = self.assert_projection(failed, action="Review the failed additional check")
+        self.assertIn("Additional check failed", page)
+        self.assertIn("Open hours", page)
 
         conflict, second, _ = self.complete_extension("open_hours", "closed-main", HOURS_GAP, desk="main")
         self.assertNotEqual(first["id"], second["id"])
@@ -486,6 +635,7 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertIn("open_hours", html)
         self.assertIn("结论冲突", html)
         self.assertEqual(self.cold_read()["coverage"], conflict["coverage"])
+        self.assert_projection(conflict, action="Resolve the conflicting evidence")
 
 
 if __name__ == "__main__":

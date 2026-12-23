@@ -100,7 +100,8 @@ class ReviewerContinuationTest(unittest.TestCase):
                 "answer": "The committed predicate owns the synthetic capacity limit.",
             },
         }
-        self.original = self.review(ORIGINAL, "--freeze", self.payload("initial.json", {**self.scope, "plan": base.PLAN}))
+        self.original = self.review(ORIGINAL, "--freeze", self.payload("initial.json", {**self.scope, "plan": base.PLAN}),
+                                    witnessed=True, host_actor=ORIGINAL)
         self.assertEqual(self.original["status"], "AWAITING_EVIDENCE")
         self.continuation = self.payload("continuation.json", {
             "v": 1, "previous": ORIGINAL, "reviewer": REPLACEMENT,
@@ -141,6 +142,33 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertEqual(result["verdict"], "NOT_VERIFIED")
         self.assertEqual(result["reviewer"], reviewer)
         self.assertEqual((result["dispatch"], result["remote"]), ("NOT_SENT", "NOT_CALLED"))
+
+    def test_first_verification_requires_a_live_call_even_after_a_witnessed_freeze(self):
+        before = self.state.read_bytes()
+        receipt = self.completed_measurement(self.original["challenge"], "first-review")
+        for options in ({}, {"witnessed": True}, {"witnessed": True, "host_actor": OWNER}):
+            result = self.review(ORIGINAL, "--verify", receipt, **options)
+            self.assertEqual((result["status"], result["verdict"]), ("REVIEWER_UNVERIFIED", "NOT_VERIFIED"))
+            self.assertNotIn("report", result)
+            self.assertEqual(before, self.state.read_bytes())
+        self.review(OWNER, "--verify", receipt, expected=2, diagnostic="REVIEWER_IS_OWNER")
+        self.review(OTHER, "--verify", receipt, expected=2, diagnostic="REVIEWER_NOT_ASSIGNED")
+        verified = self.review(ORIGINAL, "--verify", receipt, witnessed=True, host_actor=ORIGINAL)
+        self.assertEqual(("PASS", "PARTIAL"), (verified["verdict"], verified["missionVerdict"]))
+        self.assertEqual("VERIFIED", verified["comparisonIntegrity"]["status"])
+        self.assertNotEqual(verified["comparisonIntegrity"]["freeze"], verified["comparisonIntegrity"]["admission"])
+        cold = self.cli(OWNER, "--continue", "--mission", self.mission)
+        self.assertEqual(verified["comparisonIntegrity"], cold["comparisonIntegrity"])
+
+    def test_unconfirmed_first_assignment_cannot_freeze_a_design(self):
+        for flag in ("--freeze", "--retry-execution", "--extend"):
+            packet = self.payload("new-review.json", {**self.scope, "plan": base.PLAN})
+            before = self.state.read_bytes()
+            blocked = self.review(ORIGINAL, flag, packet, witnessed=True)
+            self.assertEqual(blocked["status"], "REVIEWER_UNVERIFIED")
+            self.assertNotIn("challenge", blocked)
+            self.assertEqual(before, self.state.read_bytes())
+        self.cli("", "--continue", "--mission", self.mission, expected=2, diagnostic="HOST_IDENTITY_MISSING")
 
     def test_thread_id_and_payload_digest_cannot_replace_native_receipt(self):
         original = self.state.read_bytes()
@@ -201,7 +229,7 @@ class ReviewerContinuationTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "Atomic Skill exchange is supported on macOS")
     def test_published_preview_upgrade_recovers_the_same_formal_mission(self):
         receipt = self.completed_measurement(self.original['challenge'], 'before-upgrade')
-        comparison = self.review(ORIGINAL, '--verify', receipt)
+        comparison = self.review(ORIGINAL, '--verify', receipt, witnessed=True, host_actor=ORIGINAL)
         self.assertEqual(comparison['verdict'], 'PASS')
         design = json.loads(self.request.with_name('local-design.json').read_bytes())
         scope = dict(v=1, target=self.target, request=comparison['requestSha256'],
@@ -283,7 +311,7 @@ class ReviewerContinuationTest(unittest.TestCase):
 
     def test_completed_candidate_proof_and_report_survive_idempotent_rotation(self):
         receipt = self.completed_measurement(self.original["challenge"], "before-rotation")
-        completed = self.review(ORIGINAL, "--verify", receipt)
+        completed = self.review(ORIGINAL, "--verify", receipt, witnessed=True, host_actor=ORIGINAL)
         self.assertEqual((completed["status"], completed["verdict"]), ("INDEPENDENT_COMPARISON", "PASS"))
         request_before = self.request.read_bytes()
         run_before = json.loads(self.state.read_bytes())["runs"][0]

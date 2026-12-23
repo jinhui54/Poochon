@@ -141,6 +141,18 @@ class RecoverableAcceptanceTest(unittest.TestCase):
         return self.write(name, json.dumps(value))
 
     def cli(self, actor, *args, input_text=None, expected=0):
+        # Explicit host fixture for workflow tests. The native-gate tests use
+        # the unmodified CLI without this fixture as well.
+        if "--request" in args:
+            import test_reviewer_continuation as native
+            value = next(args[i+1] for i, key in enumerate(args)
+                         if key in ("--freeze", "--retry-execution", "--verify", "--extend"))
+            harness = native.SYNTHETIC_HOST.replace("PRODUCT_PATH", repr(str(Path(__file__).resolve().parents[1] / "poochon")))
+            if "FIXTURE_CLOCK_OFFSET_SECONDS" in self.env:
+                harness = CLI.read_text().split("raise SystemExit")[0] + harness
+            self.host = self.write("fixture-review.py", harness.replace("REPLACEMENT_ID", repr(native.REPLACEMENT)))
+            return native.ReviewerContinuationTest.cli(
+                self, actor, *args, "--host-witness", sha256(Path(value)), expected=expected, host_actor=actor)
         process = subprocess.run(
             [sys.executable, "-EsB", str(CLI), "project", *map(str, args)],
             cwd=self.repo, env={**self.env, "CODEX_THREAD_ID": actor}, input=input_text,
@@ -216,6 +228,26 @@ class RecoverableAcceptanceTest(unittest.TestCase):
                 },
             },
         })
+
+    def test_cold_read_before_receipt_checks_existing_attempt_first(self):
+        # The host actually started the pinned script. No formal receipt has
+        # been submitted yet. The ledger cannot tell this from a fresh freeze.
+        before = self.state.read_bytes()
+        attempt = self.recovery()
+        for command in ("--continue", "--current-report"):
+            result = self.cli(AUTHOR, command, "--mission", self.mission)
+            self.assertEqual((result["challenge"], result["status"], result["verdict"]),
+                             (self.challenge, "AWAITING_EVIDENCE", "NOT_VERIFIED"))
+            self.assertEqual(self.state.read_bytes(), before)
+            self.assertNotIn("Run the pinned test", result["next"])
+            self.assertIn("Check existing host runs", result["next"])
+            if command == "--current-report":
+                page = Path(result["currentReport"]["path"]).read_text()
+                self.assertIn("Check existing host runs", page)
+                frozen = json.loads(before)["runs"][-1]["anchor"]["frozenAt"]
+                self.assertIn("Records through " + frozen, page)
+                self.assertNotIn("Run the frozen tests", page)
+        self.assertTrue(Path(attempt["recovery"]["stderr"]).exists())
 
     def test_reviewer_can_retry_broken_execution_without_changing_oracle(self):
         recovery = self.recovery()
