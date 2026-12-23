@@ -1,0 +1,1 @@
+This folder holds the client and Skill that Poochon shares across its editions. In Claude Code, start with `/poochon:poochon` or ask "Use Poochon to check this change." Checks run on your computer with a separate reviewer. Remote test design, usage sharing and project preferences are off in this edition. See the [plugin README](../README.md) to install, update or remove it.

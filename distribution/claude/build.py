@@ -16,7 +16,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-RUNTIME = ["LICENSE", "hosts/claude/agents", "hosts/claude/hooks", "poochon"]
+RUNTIME = ["LICENSE", "hosts/claude", "poochon",
+           ":(exclude)poochon/README.md"]  # describes the Codex install; listing/ has the Claude Code text
 HERE = Path(__file__).resolve().parent
 
 p = argparse.ArgumentParser(description=__doc__)

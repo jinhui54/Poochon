@@ -38,14 +38,16 @@ If Git asks for an SSH key, put `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` before the c
 - **Check the version:** `claude plugin list`
 - **Remove:** `claude plugin uninstall poochon@poochon`
 
+If a review stays unverified, see [what each message means](hosts/claude/README.md#if-a-review-stays-unverified). Do not run the check again just to clear the message. The install and update steps on that page are for a local copy of the plugin.
+
 Reports, test cases and evidence are stored in `~/.poochon`, outside the plugin. Updating or removing the plugin leaves them in place. Delete that folder yourself if you no longer want them. If you also use Poochon in Codex, both share it.
 
 ## What it runs
 
 - **Skill:** guides the check and runs the bundled client, which uses only the Python standard library. It does not download or install anything.
 - **Reviewer agent:** `poochon-reviewer` works separately from the session that wrote the code. It can read your project, run commands and write its own review files. It is told not to edit product files. Claude Code's permission prompts still apply.
-- **Review record hooks:** run on Bash commands and when a subagent starts. For Poochon review commands only, they save the session ID, subagent ID and type, tool call ID, time and a fingerprint of the command on your Mac, not the command itself.
-- **Local-only hooks:** turn off Poochon's network features when a session starts. As a second safeguard, they refuse Poochon commands that ask for one. They are not a sandbox.
+- **Review record hooks:** run when the Poochon reviewer starts, and before and after Bash commands that mention `room.py`. Each reviewer start saves the session ID, reviewer ID and type, and time. Each review command also saves its tool call ID, a fingerprint, and when it started and finished. The command text and its output are not saved. The records stay on your Mac in `~/.poochon/hosts/claude-code`.
+- **Local-only hooks:** run when a session starts and before each Bash command. They turn off Poochon's network features and refuse Poochon commands that ask for one. They store nothing. They are not a sandbox.
 - **Your project's tests:** run on your machine with tools your project already has. They can use the network if your project does.
 
 When you install the plugin, Claude Code warns that hooks can approve or change shell commands. These hooks do neither. They record review commands and refuse Poochon's network options.
@@ -61,6 +63,7 @@ Claude Code itself uses Anthropic's cloud models. Your conversation, and the cod
 - A pass covers the tested behavior, commit and environment. It does not prove the project is free of bugs.
 - Reviewer records trust your computer account. They cannot detect someone who edits them by hand.
 - A missing reviewer or missing evidence is reported as unverified, not as a pass.
+- A new Claude Code session can list earlier checks in the same project. To continue one, return to the conversation where it started.
 
 ## Support
 

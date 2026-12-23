@@ -5,8 +5,8 @@ Packaging for the Poochon plugin. The runtime in `poochon/` and the host adapter
 | File | Purpose |
 |---|---|
 | `build.py` | Builds the plugin from one exact commit and runs `claude plugin validate --profile directory --strict` |
-| `check_install.py` | Installs a build over an older one from a git source in a throwaway home, then checks files, history, Doctor and removal. Needs no sign-in and calls no model |
-| `listing/` | Manifest, icon, README, privacy policy and the local-only hooks added to every build |
+| `check_install.py` | Installs a build over an older one from a git source in a throwaway home, then checks files, history, Doctor, removal and going back to the older build. Needs no sign-in and calls no model |
+| `listing/` | Manifest, icon, README, privacy policy and the local-only hooks added to every build. It never replaces a source file, so `hosts/claude/README.md` and its recovery guidance come from the commit unchanged. The one exception is `poochon/README.md`, which describes the Codex install and is not a Runtime file |
 | `prerelease.md` | Known issues, added to the README with `--prerelease`, which also adds the candidate record that Doctor checks, for a build that goes to review before release |
 | `marketplace.json` | Catalog for the project's own marketplace. It has no effect until it is copied to `.claude-plugin/marketplace.json` on `main` |
 

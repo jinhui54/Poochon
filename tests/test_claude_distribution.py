@@ -54,6 +54,16 @@ class LocalOnly(unittest.TestCase):
             with self.subTest(command):
                 self.assertEqual(bash(command).returncode, 0)
 
+    def test_listing_keeps_the_source_guidance_and_discloses_reviewer_starts(self):
+        # The host README holds the recovery guidance. A build must take it from the source commit.
+        self.assertFalse((ROOT / "listing/hosts/claude/README.md").exists())
+        self.assertIn('"hosts/claude"', (ROOT / "build.py").read_text())
+        for name in ("README.md", "PRIVACY.md"):
+            text = (ROOT / "listing" / name).read_text()
+            self.assertIn("~/.poochon/hosts/claude-code", text)
+            self.assertRegex(text, "(?i)when the poochon reviewer starts")
+        self.assertNotIn("$poochon", (ROOT / "listing/poochon/README.md").read_text())
+
     def test_listing_declares_no_network_host_and_matches_the_marketplace(self):
         plugin = json.loads((ROOT / "listing/.claude-plugin/plugin.json").read_text())
         market = json.loads((ROOT / "marketplace.json").read_text())

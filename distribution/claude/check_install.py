@@ -123,5 +123,12 @@ with tempfile.TemporaryDirectory(prefix="poochon-install-") as folder:
     history = digests(records)
     must("claude", "plugin", "uninstall", "poochon@poochon")
     check("removing the plugin leaves review history unchanged", digests(records) == history)
+
+    release(a.old)
+    must("claude", "plugin", "marketplace", "update", "poochon")
+    must("claude", "plugin", "install", "poochon@poochon")
+    check("going back installs exactly the older build",
+          digests(installed(), skip=(".in_use", ".orphaned_at")) == digests(a.old, skip=(".git",)))
+    check("going back leaves review history unchanged", digests(records) == history)
 print(f"{len(failed)} failed" if failed else "All checks passed")
 sys.exit(1 if failed else 0)

@@ -8,7 +8,12 @@ This policy covers the Poochon by LynxWorks.AI plugin for Claude Code. It is ope
 
 ## 1. What Poochon processes on your computer
 
-Poochon reads your original request, the Git commit being checked, and the test output and evidence for that check. Its hooks look at each Bash command to find Poochon review commands. For those commands only, they save the session ID, subagent ID and type, tool call ID, time and a fingerprint (SHA-256) of the interpreter path, working directory and arguments. They do not save the command text.
+Poochon reads your original request, the Git commit being checked, and the test output and evidence for that check. Its hooks look at Bash commands on your computer to find Poochon commands. They save records in two cases:
+
+- **When the Poochon reviewer starts:** the Claude Code session ID, the reviewer's ID and type, and the time.
+- **When a Poochon review command or reviewer handoff runs:** the session ID, the reviewer's ID and type if a reviewer runs it, the tool call ID, the start and finish times, and a fingerprint (SHA-256) of the interpreter path, working directory and arguments.
+
+These records show which agent ran a review. The hooks do not save the command text, the folder path, the output or other commands. The records are in `~/.poochon/hosts/claude-code`. This edition does not send them.
 
 ## 2. What Claude Code processes in the cloud
 
