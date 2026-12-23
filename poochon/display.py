@@ -564,6 +564,36 @@ def _current_comparison(view):
             f'{case_word}</strong> · {count} recorded {observation_word}</p>{"".join(cards)}{limits}</section>')
 
 
+def _current_result_counts(view, projection):
+    declared = projection.get("declaredRequired")
+    cases = projection.get("obligations", [])
+    required = set(declared or [])
+    passed = sum(row.get("id") in required and row.get("status") == "PASS" for row in cases)
+    blocked = sum(row.get("id") in required and row.get("status") == "BLOCKED" for row in cases)
+    scope = (f"{passed} of {len(required)} passed" + (f" · {blocked} blocked" if blocked else "")
+             if declared is not None else "Full scope unconfirmed")
+    if declared == []:
+        scope = "None declared"
+    counts = [("Required cases", scope)]
+    states = [state for row in cases for _, _, _, state in _quality_assertions(row)]
+    if states:
+        measured = sum(state != "NOT_VERIFIED" for state in states)
+        counts.append(("Obligation assertions", f'{states.count("PASS")} of {measured} measured passed'
+                       if measured else "None measured yet"))
+    comparison = [row["status"] for row in view.get("checks") or []
+                  if _observation_key(row["name"])[0] and row.get("status") in ("PASS", "FAIL")]
+    if comparison:
+        counts.append(("Comparison observations", f'{comparison.count("PASS")} of {len(comparison)} matched'))
+    findings = {row["id"]: row.get("state") for row in projection.get("findings", [])}
+    confirmed = sum(state in ("OPEN", "RESOLVED") for state in findings.values())
+    resolved = sum(state == "RESOLVED" for state in findings.values())
+    counts.append(("Independent defect findings", f"{confirmed} confirmed · {resolved} resolved" if confirmed else "None confirmed in this record"))
+    if any(item.get("decision") == "FAIL" for item in view.get("previous") or []):
+        retest = {"PASS": "Current comparison passed", "FAIL": "Current comparison differs"}
+        counts.append(("Independent retest", retest.get(view.get("scopedVerdict"), "Pending")))
+    return "".join(f'<p><strong>{label}</strong>{value}</p>' for label, value in counts)
+
+
 def _current_assertion_table(rows, title):
     return (f'<table class="assertions"><caption>{title}</caption><thead><tr>'
             '<th scope="col">Observation</th><th scope="col">Expected</th><th scope="col">Actual</th>'
@@ -1616,12 +1646,12 @@ def render_current_quality(view):
         f'<p class="verdict">{_current_state(view.get("verdict"), code=True)}</p>'
         '<div class="summary-facts">'
         f'<p><strong>Execution</strong>{_current_state(execution_status, code=True)}</p>'
-        f'<p><strong>Business acceptance</strong>{_current_state(view.get("acceptance"), code=True)}</p></div>'
+        f'<p><strong>Business acceptance</strong>{_current_state(view.get("acceptance"), code=True)}</p>'
+        + _current_result_counts(view, projection) + '</div>'
         + (f'<article><h3>Business topic</h3><p>{_current_text(topic)}</p></article>' if topic else '')
         + '<div class="next"><h3>Release recommendation</h3>'
         f'<p>{_current_release_recommendation(view, acceptance_scope)}</p></div>'
         f'<article><h3>Next step</h3><p class="lines">{_current_text(_quality_next(view, context))}</p></article>'
-        + _quality_result_links(view.get("artifactLinks"), current_links, current_legacy)
         + "</section>"
     )
     attachment_gaps = view.get("attachmentGaps")
@@ -1653,6 +1683,7 @@ def render_current_quality(view):
         + (f'<section><h2>Attachment gaps</h2>{attached}</section>' if attached else "")
         + _current_business_cases(projection)
         + _current_comparison(view)
+        + _quality_result_links(view.get("artifactLinks"), current_links, current_legacy)
         + _quality_historical_failures(projection)
         + _current_retest(view)
         + _quality_defects_and_engineering(view, context, projection)

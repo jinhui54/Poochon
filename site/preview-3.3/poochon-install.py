@@ -1,5 +1,5 @@
 import hashlib, os, pathlib, stat, subprocess, sys, tempfile, zipfile
-EXPECTED = '90c868452e90ef563a87302c1fc128782fc12894d17aa55545adf8122eec81fe'
+EXPECTED = '34fd09f7b368633edfca53ad1e3fd254cfe594bd0843a857b430c94313ca057c'
 ALLOWED = ('LICENSE', 'install.py', 'poochon/SKILL.md', 'poochon/ASSURANCE.md', 'poochon/check.py', 'poochon/display.py', 'poochon/obligations.py', 'poochon/room.py', 'poochon/session.py')
 if sys.version_info < (3, 10):
     raise SystemExit('Python 3.10+ is required')
