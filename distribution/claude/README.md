@@ -6,7 +6,7 @@ Packaging for the Poochon plugin. The runtime in `poochon/` and the host adapter
 |---|---|
 | `build.py` | Builds the plugin from one exact commit and runs `claude plugin validate --profile directory --strict` |
 | `listing/` | Manifest, icon, README, privacy policy and the local-only hooks added to every build |
-| `prerelease.md` | Known issues, added to the README with `--prerelease` for a build that goes to review before release |
+| `prerelease.md` | Known issues, added to the README with `--prerelease`, which also adds the candidate record that Doctor checks, for a build that goes to review before release |
 | `marketplace.json` | Catalog for the project's own marketplace. It has no effect until it is copied to `.claude-plugin/marketplace.json` on `main` |
 
 ```

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build the Claude Code plugin from one exact commit.
 
-Copies the shared runtime unchanged, adds the files from listing/ and runs the
-official validator. It never pushes, publishes or edits the source.
+Copies the shared runtime unchanged, adds the files from listing/, runs the
+runtime's own bundle check and the official validator. It never pushes, publishes or edits the source.
 """
 import argparse
 import hashlib
@@ -14,6 +14,8 @@ import sys
 import tarfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 RUNTIME = ["LICENSE", "hosts/claude/agents", "hosts/claude/hooks", "poochon"]
 HERE = Path(__file__).resolve().parent
 
@@ -23,7 +25,7 @@ p.add_argument("--commit", required=True, help="full 40 character commit")
 p.add_argument("--version", required=True, help="for example 1.0.0")
 p.add_argument("--out", required=True, type=Path, help="new folder")
 p.add_argument("--effective-date", help="privacy policy date, for example 2027-01-15")
-p.add_argument("--prerelease", action="store_true", help="state the known issues in the README")
+p.add_argument("--prerelease", action="store_true", help="state the known issues in the README and mark the build as an unreleased candidate")
 p.add_argument("--draft", action="store_true", help="allow [[PLACEHOLDERS]]")
 a = p.parse_args()
 if not re.fullmatch("[0-9a-f]{40}", a.commit):
@@ -57,6 +59,19 @@ doc = json.loads(manifest.read_text("utf-8"))
 doc["version"] = a.version
 doc["metadata"] = {"sourceCommit": a.commit}
 manifest.write_text(json.dumps(doc, indent=2) + "\n", "utf-8")
+# Doctor compares this catalog and the candidate record with the installed files.
+catalog = dict(name="poochon", owner=dict(name=doc["author"]["name"]), description="Poochon for Claude Code",
+               plugins=[dict(name="poochon", source="./", description=doc["description"])])
+(a.out / ".claude-plugin/marketplace.json").write_text(json.dumps(catalog, indent=2) + "\n", "utf-8")
+sys.path.insert(0, str((a.out / "poochon").resolve()))
+import room  # the exact runtime copied above
+if hasattr(room, "claude_plugin_snapshot"):
+    payload, plugin = room.claude_plugin_snapshot(a.out)
+    if a.prerelease:
+        (a.out / room.CLAUDE_CANDIDATE).write_text(json.dumps(dict(
+            v=1, version=room.BUILD, tag=room.BUILD, channel="candidate", protocol=1,
+            payload=payload, claudePlugin=plugin), indent=2) + "\n", "utf-8")
+    print("Doctor will report:", room.doctor_claude_plugin()["status"])
 
 files = [x for x in a.out.rglob("*") if x.is_file()]
 open_fields = sorted({m for x in files if x.suffix == ".md"

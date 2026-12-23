@@ -9,8 +9,6 @@ claude --plugin-dir ./poochon-plugin
 
 Known issues:
 
-- A new Claude Code session cannot resume an earlier check. Continue in the original conversation, or read the exported report.
-- An ordinary request may run a focused check without registering the full scope. Ask for "complete acceptance" to get the full test plan.
-- The report can show 0 confirmed defects after a first check failed. The failure itself stays in the history.
-- Some report text still shows `$poochon`. In Claude Code, use `/poochon:poochon`.
-- Testing on real Claude Code so far covers one small project on macOS. An independent review of the final build is still to come.
+- A new Claude Code session can list earlier checks but cannot resume them. Continue in the original conversation, or read the exported report.
+- The report counts confirmed defects separately from failed checks, so it can show 0 defects after a first check failed. The failure itself stays in the history.
+- Testing on real Claude Code so far covers an earlier build and one small project on macOS. A full independent review of this build is still to come.
