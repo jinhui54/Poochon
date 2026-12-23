@@ -311,4 +311,74 @@
   .prompt-panel { padding: 12px; }
 }
 
+.hero .host-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 18px;
+  margin: 16px 0 9px;
+  padding: 0;
+  list-style: none;
+  font-size: .82rem;
+}
+.host-status span { margin-left: .24rem; color: var(--muted); }
+.hero-preview { min-height: 378px; }
+.start-walkthrough .stage-content p { margin: 0 0 3px; color: var(--muted); font-size: .84rem; }
+.start-walkthrough .stage-content a { font-weight: 700; }
+.home-evidence { padding: 41px 0; }
+.home-evidence h2, .home-workflow h2 {
+  margin: 0 0 20px;
+  font-size: clamp(2.05rem, 4vw, 3.32rem);
+  line-height: 1.06;
+}
+.home-card-grid, .home-step-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.home-card { display: flex; flex-direction: column; padding: 16px 19px; border: 1px solid var(--line); background: var(--white); }
+.home-card h3, .home-step-grid h3 { margin: 0 0 5px; font-size: 1.09rem; line-height: 1.3; }
+.home-card p, .home-step-grid p { margin: 0 0 9px; color: var(--muted); font-size: .88rem; }
+.home-card p.home-card-evidence { border-top: 1px solid var(--line); margin-top: auto; padding-top: 8px; color: var(--ink); }
+.home-card a, .more-examples a, .home-install > div > a:last-child { font-size: .85rem; font-weight: 750; }
+.more-examples { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 18px; margin: 16px 0 0; font-size: .86rem; }
+.home-workflow { padding: 36px 0 33px; border-block: 1px solid var(--line); background: #e7eee8; }
+.home-step-grid { margin: 0; padding: 0; list-style: none; }
+.home-step-grid li { border-top: 1px solid #9eafa5; padding-top: 12px; }
+.home-step-grid code { overflow-wrap: anywhere; }
+.home-install {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 18px;
+  margin-top: 16px;
+  border-top: 1px solid #9eafa5;
+  padding-top: 15px;
+}
+.home-install h3 { margin: 0; font: clamp(1.45rem, 2.9vw, 2.45rem)/1.08 Georgia, serif; letter-spacing: -.045em; }
+.home-install > div { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 15px; }
+.home-prompt { grid-column: 1/-1; font-size: .8rem; }
+.home-prompt summary { width: fit-content; cursor: pointer; }
+.home-prompt-label { display: block; font-weight: 700; margin: 9px 0 4px; }
+.home-prompt textarea {
+  width: min(100%, 690px);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--ink);
+  resize: vertical;
+}
+.home-prompt p { margin: 4px 0 0; }
+.home-footer { padding: 23px 0; }
+.home-footer .footer-inner { flex-wrap: wrap; gap: 12px 24px; }
+.home-footer .home-operator { display: grid; gap: 3px; }
+.home-footer nav { display: flex; flex-wrap: wrap; gap: 5px 14px; font-size: .82rem; }
+
+@media (max-width: 620px) {
+  .hero-preview { min-height: 0; }
+  .home-evidence, .home-workflow { padding-block: 30px; }
+  .home-card-grid, .home-step-grid, .home-install { grid-template-columns: 1fr; gap: 10px; }
+  .home-step-grid p { margin-bottom: 5px; }
+  .home-footer { padding-block: 18px; }
+}
+
 .retest-example label { margin-top: 9px; }

@@ -12,3 +12,37 @@ h1,h2{font-family:Georgia,Times New Roman,serif;font-weight:500}h1{letter-spacin
 .setup-download:focus-visible, .setup-prompt button:focus-visible, .setup-prompt textarea:focus-visible, #download-next-title:focus-visible { outline: 3px solid #ad571d; outline-offset: 3px; }
 .copy-feedback { margin-inline-start: .4rem; font-size: .875rem; }
 .setup-prompt [hidden], .setup-download[hidden] { display: none; }
+
+.rebate-demo { border-top: 4px solid var(--dark); }
+.rebate-demo-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px 28px;
+  max-width: 700px;
+  margin: 18px 0 12px;
+}
+.rebate-demo label { display: block; margin-bottom: 6px; font-weight: 700; }
+.rebate-demo-input { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 7px; }
+.rebate-demo-input button, .rebate-demo-input input {
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+}
+.rebate-demo-input button { background: var(--paper); font-size: 1.25rem; }
+.rebate-demo-input input { text-align: center; font-weight: 750; font-variant-numeric: tabular-nums; }
+.rebate-demo button { cursor: pointer; }
+.rebate-demo button:focus-visible, .rebate-demo input:focus-visible { outline: 3px solid #ad571d; outline-offset: 3px; }
+.rebate-demo-boundary { padding: 7px 0; border: 0; background: none; color: var(--blue); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.rebate-demo-readout { margin: 0; padding: 2px 12px; border-radius: 6px; background: #e8eee9; }
+.rebate-demo-readout > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 0; }
+.rebate-demo-readout > div + div { border-top: 1px solid var(--line); }
+.rebate-demo-readout dd { margin: 0; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rebate-demo-readout #rebate { color: var(--blue); }
+.rebate-demo-verdict { margin-bottom: 6px; font-weight: 700; }
+.rebate-demo-scope { color: var(--muted); font-size: .88rem; }
+@media (max-width: 620px) {
+  .rebate-demo-layout { grid-template-columns: minmax(0, 1fr); }
+}
