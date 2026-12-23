@@ -1,7 +1,7 @@
 {
   "name": "poochon",
   "description": "Poochon by LynxWorks.AI. Professional QA for your AI coding projects. Run by the Poochon project, not by Anthropic.",
-  "owner": { "name": "LynxWorks.AI" },
+  "owner": { "name": "Poochon by LynxWorks.AI", "email": "Jarvis@lynxworks.ai" },
   "plugins": [
     {
       "name": "poochon",

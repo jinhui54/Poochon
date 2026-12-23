@@ -21,10 +21,13 @@ p.add_argument("--repo", required=True, type=Path)
 p.add_argument("--commit", required=True, help="full 40 character commit")
 p.add_argument("--version", required=True, help="for example 1.0.0")
 p.add_argument("--out", required=True, type=Path, help="new folder")
+p.add_argument("--effective-date", help="privacy policy date, for example 2027-01-15")
 p.add_argument("--draft", action="store_true", help="allow [[PLACEHOLDERS]]")
 a = p.parse_args()
 if not re.fullmatch("[0-9a-f]{40}", a.commit):
     sys.exit("Use the full commit ID.")
+if a.effective_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.effective_date):
+    sys.exit("Use a date such as 2027-01-15.")
 if a.out.exists():
     sys.exit("The output folder already exists.")
 
@@ -40,6 +43,9 @@ for source in sorted(x for x in overlay.rglob("*") if x.is_file()):
         sys.exit(f"{target.relative_to(a.out)} would replace a runtime file.")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(source.read_bytes())
+if a.effective_date:
+    policy = a.out / "PRIVACY.md"
+    policy.write_text(policy.read_text("utf-8").replace("[[EFFECTIVE_DATE]]", a.effective_date), "utf-8")
 manifest = a.out / ".claude-plugin/plugin.json"
 doc = json.loads(manifest.read_text("utf-8"))
 doc["version"] = a.version

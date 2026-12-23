@@ -2,7 +2,7 @@
 
 Effective date: [[EFFECTIVE_DATE]]
 
-This policy covers the Poochon by LynxWorks.AI plugin for Claude Code. It is operated by [[LEGAL_OPERATOR]]. Contact: [[CONTACT_EMAIL]].
+This policy covers the Poochon by LynxWorks.AI plugin for Claude Code. It is operated by Hui Jin, an independent developer ("we" in this policy). LynxWorks.AI is a brand name, not a registered company. Contact for privacy, support and security: Jarvis@lynxworks.ai.
 
 **In short:** this plugin works on your computer and sends nothing to Poochon. Claude Code, which runs it, uses Anthropic's cloud models.
 
@@ -40,10 +40,10 @@ If a later version offers Remote QI in this plugin, this policy will first be up
 
 - To delete local records, delete `~/.poochon`. If you also use Poochon in Codex, this removes those records too.
 - To stop all processing by the plugin, disable or uninstall it.
-- For questions, write to [[CONTACT_EMAIL]]. If you write to us, we receive your address and what you send. Leave out code, credentials and customer data.
+- For questions, write to Jarvis@lynxworks.ai. If you write to us, we receive your address and what you send. Leave out code, credentials and customer data.
 
 Installing or updating the plugin contacts Anthropic or GitHub, which can see normal connection data such as your IP address.
 
 ## Children, security and changes
 
-Poochon is a tool for software developers. It is not intended for people under 18. Report security problems privately to [[CONTACT_EMAIL]]. If this policy changes, the new version will be published here with a new effective date.
+Poochon is a tool for software developers. It is not intended for people under 18. Report security problems privately to Jarvis@lynxworks.ai. If this policy changes, the new version will be published here with a new effective date.

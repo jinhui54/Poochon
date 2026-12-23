@@ -62,6 +62,6 @@ Claude Code itself uses Anthropic's cloud models. Your conversation, and the cod
 
 ## Support
 
-Use the [help and feedback page](https://poochon.lynxworks.ai/access.html) or write to [[CONTACT_EMAIL]]. Leave out code, logs and customer data. Report security problems privately to the same address.
+Write to Jarvis@lynxworks.ai. Leave out code, logs and customer data. Report security problems privately to the same address.
 
-Poochon is an independent project. It is not affiliated with or endorsed by Anthropic. Licensed under Apache-2.0.
+Poochon is operated by Hui Jin, an independent developer, under the LynxWorks.AI brand. It is not affiliated with or endorsed by Anthropic. Licensed under Apache-2.0.
