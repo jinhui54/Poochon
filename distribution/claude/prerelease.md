@@ -1,11 +1,6 @@
 ## Pre-release status
 
-This version is submitted for review and is not the public release. It will be replaced by a tested build before it is offered to users. The project's own marketplace opens with that build, so its install command below does not work yet. To try this version:
-
-```
-git clone --branch claude-plugin https://github.com/jinhui54/Poochon.git poochon-plugin
-claude --plugin-dir ./poochon-plugin
-```
+This version is submitted for review and is not the public release. It will be replaced by a tested build before it is offered to users. The project's own marketplace opens with that build, so its install command below does not work yet.
 
 Known issues:
 
