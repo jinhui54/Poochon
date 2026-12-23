@@ -227,10 +227,10 @@ class RemoteFallbackTest(unittest.TestCase):
         self.assertEqual((compared["verdict"], compared["missionVerdict"]), ("PASS", "PARTIAL"))
         current = self.cli("--current-report", offline=True)
         page = Path(current["currentReport"]["path"]).read_text()
-        self.assertIn("本地独立评审", page)
-        self.assertIn("原远程设计尝试", page)
-        self.assertIn("原远程模型费用</dt><dd>未知", page)
-        self.assertIn("本地独立设计", page)
+        self.assertIn("Local independent review", page)
+        self.assertIn("Original remote design attempt", page)
+        self.assertIn("Original model cost</dt><dd>Unknown", page)
+        self.assertIn("Local independent design", page)
         self.assertEqual(current["remoteAttempt"], assigned["remoteAttempt"])
         self.assertEqual(self.recover()["designDigest"], frozen["designDigest"])
         self.assertEqual(self.calls(), before)
@@ -304,8 +304,8 @@ class RemoteFallbackTest(unittest.TestCase):
         self.assertEqual(self.calls(), before + [["GET", "/v1/requests/" + dropped["requestId"]]])
 
     def test_pre_dispatch_stop_survives_cold_report_and_local_assignment(self):
-        cases = (("REMOTE_IDENTITY_UNAVAILABLE", "远程服务身份未确认", False),
-                 ("REMOTE_DESIGN_CAPABILITIES_UNVERIFIED", "远程服务未确认所需策略能力", True))
+        cases = (("REMOTE_IDENTITY_UNAVAILABLE", "Remote service identity unconfirmed", False),
+                 ("REMOTE_DESIGN_CAPABILITIES_UNVERIFIED", "Required design capabilities unconfirmed", True))
         for reason, label, strategy in cases:
             with self.subTest(reason=reason):
                 failure = None if strategy else [503, dict(error="NOT_VERIFIED")]
@@ -336,8 +336,8 @@ class RemoteFallbackTest(unittest.TestCase):
                 current = self.cli("--current-report", offline=True)
                 page = Path(current["currentReport"]["path"]).read_text()
                 self.assertIn(label, page)
-                self.assertIn("本地独立评审", page)
-                self.assertIn("未产生模型费用（未提交设计）", page)
+                self.assertIn("Local independent review", page)
+                self.assertIn("No model charge (request not submitted)", page)
                 self.assertEqual(self.recover()["verdict"], "NOT_VERIFIED")
                 self.assertEqual(self.calls()[before:], transport)
                 self.assertEqual(receipt.read_bytes(), receipt_bytes)

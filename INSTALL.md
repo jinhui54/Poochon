@@ -4,7 +4,7 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 ## One download
 
-Save the [Codex kit](https://poochon.lynxworks.ai/preview-3.3/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Leave the ZIP in Downloads so Codex can locate it. If Codex cannot open it, extract it once in Finder. Keep the inner ZIP closed. The kit SHA-256 is `f76fb52d30ebce67eb07fefb6ff821ad990f2f806528309d41e3d7a5291402d9`. Open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.4` after installation. The installer checks the inner archive before using it.
+Save the [Codex kit](https://poochon.lynxworks.ai/preview-3.3/poochon-kit.zip) from the [public website](https://poochon.lynxworks.ai/). Leave the ZIP in Downloads so Codex can locate it. If Codex cannot open it, extract it once in Finder. Keep the inner ZIP closed. The kit SHA-256 is `3bed69f19ad075d6fafe6816d9ebaf044b47fed7653d2e1c04aef08da439ae6a`. Open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.5` after installation. The installer checks the inner archive before using it.
 
 Open your project in your signed-in Codex. [Copy the install prompt](https://poochon.lynxworks.ai/preview-3.3/#install) and paste it into that conversation. Codex locates and checks the downloaded files, then asks for any required permission.
 

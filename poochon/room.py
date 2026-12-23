@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.4"
+BUILD = "r2.3-preview.3.3-p04.5"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 
 
@@ -212,7 +212,8 @@ def activity_event(args, result):
 
 def share_activity(args, result):
     """Optional stage signals. Reporting is separate from proof and service metering."""
-    if (args.current_report or args.recover or args.local_review or not args.share_usage
+    if (args.current_report or args.export_report or args.report_project is not None or args.report_task is not None
+            or args.recover or args.local_review or not args.share_usage
             or os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE")):
         return
     try:
@@ -405,6 +406,10 @@ def main():
     op.add_argument('--continue', dest='reopen', action='store_true')
     op.add_argument('--current-report', action='store_true', help='Read this Mission into a private quality report')
     project.add_argument('--report-material', type=Path, help='Candidate-bound local context, displayed as unadmitted')
+    project.add_argument('--export-report', type=Path, metavar='PRIVATE_DIRECTORY',
+                         help='With --current-report, save a private copy with a readable UTC filename')
+    project.add_argument('--report-project', metavar='LABEL', help='Optional non-sensitive project name for export')
+    project.add_argument('--report-task', metavar='LABEL', help='Optional non-sensitive task name for export')
     op.add_argument('--review', type=Path, help='Open an independently pinned review of this request')
     project.add_argument('--allow-remote',action='store_true',help='Use only with authority for the minimal abstract brief or response recovery')
     op.add_argument('--recover',action='store_true',help='Fetch a lost response by ID without a second dispatch')
@@ -473,9 +478,15 @@ def main():
                     "COVERAGE_EXTENSION_BLOCKED": "This candidate needs its original independent comparison. Keep new observations as unadmitted evidence.",
                     "FROZEN_DESIGN_SCOPE_MISMATCH": "These checks differ from the original design. Keep its expectations and verdict. Review the new scope separately.",
                     "OBLIGATION_PRODUCTION_UNADMITTED": "Production evidence requires a trusted execution source and an authorized independent readback. Read the existing operation state before considering another execution.",
+                    "REPORT_EXPORT_CONFLICT": "A file already uses this export name. Pick another private directory. The original report is unchanged.",
+                    "REPORT_EXPORT_DIRECTORY": "Choose an existing directory that only you can access, outside Git projects and Poochon records.",
+                    "REPORT_EXPORT_LABEL": "Use short non-sensitive names made of Latin letters, digits, spaces or hyphens.",
+                    "REPORT_EXPORT_IO": "Could not save the private copy. Open the current report or choose another directory.",
                 }.get(str(exc))
                 if message:
                     print(f"{exc}. {message}", file=sys.stderr)
+                    if str(exc).startswith("REPORT_EXPORT_"):
+                        return 2
             print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend.",file=sys.stderr)
             return 2
     if args.command in ('activate','start','continue','verify'):

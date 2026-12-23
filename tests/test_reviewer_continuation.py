@@ -198,6 +198,82 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertEqual({task['caseId'] for task in first['missionHandoff']['tasks']}, {'capacity_case', 'persisted_case'})
         self.assertEqual(stored, json.loads(self.state.read_bytes()))
 
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic Skill exchange is supported on macOS")
+    def test_published_preview_upgrade_recovers_the_same_formal_mission(self):
+        receipt = self.completed_measurement(self.original['challenge'], 'before-upgrade')
+        comparison = self.review(ORIGINAL, '--verify', receipt)
+        self.assertEqual(comparison['verdict'], 'PASS')
+        design = json.loads(self.request.with_name('local-design.json').read_bytes())
+        scope = dict(v=1, target=self.target, request=comparison['requestSha256'],
+                     design=design['assignment'], revision=1, previous=None,
+                     reason='Register the required capacity and durability checks.', obligations=[
+                         dict(id=identity, case=dict(id=identity, type=kind), objective=objective,
+                              risk=risk, sourceRefs=['request:capacity'], scopeStatus='REQUIRED',
+                              reason='The case is required for the original acceptance.')
+                         for identity, kind, objective, risk in (
+                             ('capacity_limit', 'FUNCTION', 'Measure the capacity limit.',
+                              'Excess units may be accepted.'),
+                             ('durable_readback', 'PERSISTENCE', 'Read the persisted result after restart.',
+                              'A reported result may be missing on cold read.'),
+                         )])
+        registered = self.review(ORIGINAL, '--register-scope', self.payload('upgrade-scope.json', scope),
+                                 witnessed=True, host_actor=ORIGINAL)
+        previous_pin = registered['businessObligations']['scope']['pin']
+        scope.update(revision=2, previous=previous_pin, reason='Preserve both cases in the current review.')
+        successor = self.review(ORIGINAL, '--register-scope', self.payload('upgrade-successor.json', scope),
+                                witnessed=True, host_actor=ORIGINAL)
+        current_pin = successor['businessObligations']['scope']['pin']
+
+        def mission_files():
+            return {path.relative_to(self.home): base.sha256(path)
+                    for path in (self.home / '.poochon').rglob('*') if path.is_file()}
+
+        def install(script, *args):
+            result = subprocess.run([sys.executable, '-ISB', str(script), '--project', '.', *args],
+                                    cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout
+
+        installed = self.repo / '.agents' / 'skills' / 'poochon' / 'room.py'
+
+        def read_installed():
+            result = subprocess.run([sys.executable, '-EsB', str(installed), 'project', '--continue',
+                                     '--mission', self.mission], cwd=self.repo,
+                                    env={**self.env, 'CODEX_THREAD_ID': OWNER},
+                                    capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            view = json.loads(result.stdout)
+            self.assertEqual((view['mission'], view['request'], view['requestSha256'], view['candidate'],
+                              view['reviewer'], view['dispatch'], view['remote']),
+                             (self.mission, str(self.request), base.sha256(self.request), self.target,
+                              ORIGINAL, 'NOT_SENT', 'NOT_CALLED'))
+            return view
+
+        originals = mission_files()
+        product = base.CLI.parents[1]
+        legacy = product / 'site' / 'preview-3.2' / 'poochon-install.py'
+        self.assertEqual(base.sha256(legacy), 'ac1620feff60694e0217ff7c6f6b5686c21d3fc367bfb61e77a1d6034f5c575a')
+        self.assertIn('Installed', install(legacy))
+        old = read_installed()
+        self.assertEqual(old['verdict'], 'PASS')
+        self.assertNotIn('businessObligations', old)
+        self.assertNotIn('assuranceSnapshot', old)
+        self.assertEqual(mission_files(), originals)
+
+        candidate_installer = product / 'site' / 'preview-3.3' / 'poochon-install.py'
+        self.assertIn('Upgraded', install(candidate_installer, '--upgrade'))
+        recovered = read_installed()
+        self.assertEqual(recovered['clientVersion'], successor['clientVersion'])
+        self.assertEqual((recovered['missionVerdict'], recovered['acceptance']), ('PARTIAL', 'OPEN'))
+        self.assertEqual((recovered['legacyComparison']['status'], recovered['report']), ('PASS', old['report']))
+        view = recovered['businessObligations']
+        self.assertEqual((view['scope']['revision'], view['scope']['pin'], view['scope']['candidateBound']),
+                         (2, current_pin, True))
+        self.assertEqual([item['pin'] for item in view['scopeHistory']], [previous_pin])
+        self.assertEqual(view['declaredRequired'], ['capacity_limit', 'durable_readback'])
+        self.assertEqual(recovered, read_installed())
+        self.assertEqual(mission_files(), originals)
+
     def test_completed_candidate_proof_and_report_survive_idempotent_rotation(self):
         receipt = self.completed_measurement(self.original["challenge"], "before-rotation")
         completed = self.review(ORIGINAL, "--verify", receipt)

@@ -34,7 +34,7 @@ Use Python 3.10+ on macOS with the absolute room.py beside this Skill. Use it wi
 
 Search the headings in the local [ASSURANCE.md](ASSURANCE.md) and read the relevant section before using its command.
 
-- **Read the current quality report** for a read-only current report or to link local supporting records.
+- **Read the current quality report** to open the current report, export a named private copy on request, or link local supporting records.
 - **Add another check to a completed comparison** for added coverage on the same candidate.
 - **Recover a missing reviewer** for independent host continuation and the native witness command.
 - **Recover an interrupted execution** to preserve a failed attempt and request an authorized retry.

@@ -143,12 +143,12 @@ class ObligationTest(unittest.TestCase):
         report = render_current_quality(dict(status='DESIGN_RECEIVED', verdict='PARTIAL',
                                              scopedVerdict='NOT_VERIFIED', reviewer=self.reviewer,
                                              businessObligations=view))
-        self.assertIn('确认剩余必验范围及实际依赖', report)
-        self.assertIn('完整验收范围待确认', report)
-        self.assertIn('尚未登记计划</p><ul class="lines"><li>parcel', report)
-        self.assertIn('独立证据已正式接纳', report)
-        self.assertIn('义务计划冻结至独立确认</dt><dd>Release the prepared object. · 5.000 秒', report)
-        self.assertNotIn('已确认本候选义务的必验清单', report)
+        self.assertIn('confirm the remaining required cases and dependencies', report)
+        self.assertIn('Full acceptance scope is unconfirmed', report)
+        self.assertIn('Required cases without a registered plan</h3><ul class="lines"><li>parcel', report)
+        self.assertIn('Independent evidence admitted', report)
+        self.assertIn('Plan freeze to independent confirmation</dt><dd>Release the prepared object. · 5.000 seconds', report)
+        self.assertNotIn('Required scope is recorded for the candidate', report)
         evidence = Path(artifacts['EXECUTION_EVIDENCE']['path']).read_text()
         for key in ('raw','readback'):
             self.assertIn(f'href="{Path(fresh["proof"][key]).as_uri()}"', evidence)
@@ -194,9 +194,9 @@ class ObligationTest(unittest.TestCase):
         self.assertEqual('EVIDENCE_INVALIDATED', view['obligations'][0]['reason'])
         view = self.run_project(freeze=self.plan('extra', required=False))[0]
         report = render_current_quality(dict(status='AWAITING_LOCAL_DESIGN', businessObligations=view))
-        self.assertIn('本轮必验 · <span class="pending">受阻', report)
-        self.assertIn('可选 · <span class="pending">尚无正式执行记录', report)
-        self.assertIn('明确延后</dt><dd>未记录', report)
+        self.assertIn('Required · <span class="pending">Blocked', report)
+        self.assertIn('Optional · <span class="pending">No formal execution evidence yet', report)
+        self.assertNotIn('Explicitly deferred', report)
 
     def test_candidate_reviewer_expiry_and_production_do_not_inherit_pass(self):
         production = self.plan('live_action', environment='PRODUCTION')

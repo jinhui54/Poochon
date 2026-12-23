@@ -489,9 +489,23 @@ def project_entry(args):
     require(not args.brief or args.begin)
     require(not args.local_review or args.assign)
     require(not args.report_material or args.current_report)
+    require(not args.export_report or args.current_report)
+    require((args.report_project is None and args.report_task is None) or args.export_report)
     if args.current_report:
         require(args.mission and not args.request)
         args.reopen=True
+    if args.export_report:
+        export_directory=args.export_report.absolute()
+        try:
+            require(export_directory.resolve(strict=True)==export_directory and export_directory.is_dir())
+            info=export_directory.stat()
+            require(info.st_uid==os.getuid() and not info.st_mode&0o077)
+            require(not export_directory.is_relative_to(Path.home()/'.poochon'))
+            require(not any((parent/'.git').exists() or (parent/'.git').is_symlink()
+                            for parent in (export_directory,*export_directory.parents)))
+        except (OSError,ValueError,RuntimeError) as error:
+            raise ValueError('REPORT_EXPORT_DIRECTORY') from error
+        labels=tuple(report_label(label) for label in (args.report_project,args.report_task))
     if args.brief:
         args.design=True
     require(not args.design_strategy or args.design)
@@ -592,6 +606,12 @@ def project_entry(args):
             if args.current_report:
                 require(current()==revision)
                 readback['currentReport']=current_quality(folder,doc,readback,args.report_material)
+                if args.export_report:
+                    try:
+                        readback['currentReport']['export']=export_current_report(
+                            folder,doc,readback['currentReport'],export_directory,labels)
+                    except OSError as error:
+                        raise ValueError('REPORT_EXPORT_IO') from error
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
@@ -722,7 +742,7 @@ def current_quality(folder, doc, result, material):
 
     context,links,as_of=report_material(material,result)
     artifact_links=[
-        dict(label={'TEST_PLAN':'正式独立测试计划','EXECUTION_EVIDENCE':'正式执行证据索引'}[kind],
+        dict(label={'TEST_PLAN':'Independent Test Plan','EXECUTION_EVIDENCE':'Execution Evidence'}[kind],
              kind=kind,sha256=artifact['sha256'],available=True,href=Path(artifact['path']).as_uri())
         for kind,artifact in result.get('obligationArtifacts',{}).items()
     ]
@@ -733,6 +753,7 @@ def current_quality(folder, doc, result, material):
         historical_context=dict(context,asOf=as_of,candidate=result['candidate'])
         context={}
     process_facts,process_timing,recorded_until=quality_process(result)
+    execution=result.get('qualityExecution') if current else None
     legacy=result.get('report')
     if legacy:
         history=Path(legacy)
@@ -740,13 +761,14 @@ def current_quality(folder, doc, result, material):
     view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],
               status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations else 'NOT_VERIFIED',
               scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
-              reviewer=result.get('reviewer'),cutoff=recorded_until or as_of,
+              reviewer=result.get('reviewer'),cutoff=recorded_until or (execution or {}).get('verifiedAt') or as_of,
               checks=result.get('checks',[]) if current else [],coverage=result.get('coverage') if current else None,
               previous=result.get('previous',[]),attempts=result.get('attempts',[]),
               attachmentGaps=result['attachmentGaps'],assignment=result.get('assignment'),legacy=Path(legacy).as_uri() if legacy else None,
               links=links,artifactLinks=artifact_links,context=context,businessObligations=obligations,
               historicalContext=historical_context,processFacts=process_facts,processTiming=process_timing,
-              designReceipt=result.get('qualityDesign'),execution=result.get('qualityExecution') if current else None,
+              designReceipt=result.get('qualityDesign'),execution=execution,
+              comparisonDesign=result.get('comparisonDesign'),
               missionHandoff=result.get('missionHandoff'),executionStatus=result.get('executionStatus'),
               legacyComparison=result.get('legacyComparison'),assuranceSnapshot=result.get('assuranceSnapshot'),
               planSnapshot=result.get('planSnapshot'),reviewerHistory=result.get('reviewerHistory',[]))
@@ -767,6 +789,76 @@ def archive_project_html(folder, name, html):
     else:
         save(output,html)
     return dict(version=1,path=str(output),sha256=pin)
+
+
+def report_label(value):
+    if value is None:
+        return None
+    label=re.sub(r' +','-',value.strip())
+    if (not re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,39}',label)
+            or label.lower().startswith(('sk-','ghp-','github-pat-'))):
+        raise ValueError('REPORT_EXPORT_LABEL')
+    return label
+
+
+def export_current_report(folder, doc, report, directory, labels):
+    """Name a private copy under the existing Mission lock. The archive remains canonical."""
+    pin=report['sha256']
+    original=Path(report['path'])
+    require(original==folder/f'current-quality-v1-{pin}.html')
+    raw=read(original,4*1024*1024)
+    require(sha256(raw).hexdigest()==pin)
+    index=folder/'report-export-index.json'
+    state=decode(read(index,1048576),1048576) if index.exists() else dict(v=1,entries=[])
+    entries=state['entries']
+    require(type(entries) is list)
+    assigned={}
+    pattern=r'Poochon_\d{8}_\d{6}_(\d{3,})_[A-Za-z][A-Za-z0-9-]{0,39}_[A-Za-z][A-Za-z0-9-]{0,39}\.html'
+    for sequence,item in enumerate(entries,1):
+        require(type(item) is dict and set(item)=={'sha256','filename','assignedAtUtc','sequence'})
+        require(re.fullmatch(r'[a-f0-9]{64}',item['sha256']) and item['sha256'] not in assigned)
+        match=re.fullmatch(pattern,item['filename'])
+        moment=datetime.fromisoformat(item['assignedAtUtc'])
+        require(match and int(match[1])==sequence==item['sequence'] and moment.utcoffset().total_seconds()==0)
+        require(item['filename'].startswith(f'Poochon_{moment:%Y%m%d_%H%M%S}_{sequence:03d}_'))
+        assigned[item['sha256']]=item
+    entry=assigned.get(pin)
+    if entry is None:
+        moment=datetime.now(timezone.utc)
+        sequence=len(entries)+1
+        project=labels[0] or f"Project-{doc['project'][:8]}"
+        task=labels[1] or f"Acceptance-{doc['mission'].removeprefix('mission-')[:8]}"
+        name=f'Poochon_{moment:%Y%m%d_%H%M%S}_{sequence:03d}_{project}_{task}.html'
+        entry=dict(sha256=pin,filename=name,assignedAtUtc=moment.isoformat(timespec='seconds'),sequence=sequence)
+    output=directory/entry['filename']
+
+    def matches_export():
+        if output.is_symlink() or not output.is_file():
+            return False
+        info=output.stat()
+        return (info.st_uid==os.getuid() and not info.st_mode&0o077
+                and info.st_size==len(raw) and read(output,4*1024*1024)==raw)
+
+    existing=output.exists() or output.is_symlink()
+    if existing and not matches_export():
+        raise ValueError('REPORT_EXPORT_CONFLICT')
+    if pin not in assigned:
+        # Reserve the version's name before copying so interruption cannot create another name.
+        entries.append(entry)
+        payload=wire(state)
+        require(len(payload)<=1048576)
+        save(index,payload)
+    if not existing:
+        with tempfile.NamedTemporaryFile(dir=directory) as copy:
+            copy.write(raw)
+            copy.flush()
+            os.fsync(copy.fileno())
+            try:
+                os.link(copy.name,output)
+            except FileExistsError:
+                if not matches_export():
+                    raise ValueError('REPORT_EXPORT_CONFLICT')
+    return dict(entry,path=str(output))
 
 
 def quality_process(result):
@@ -790,34 +882,35 @@ def quality_process(result):
     if remote_design:
         origin={'LOCAL_HISTORY':'HISTORY_REUSED','STORED_SERVICE_RESULT':'SERVICE_READBACK'}.get(
             invocation.get('designSource'),'RECORDED')
-        fact(1,'PRIVATE_QI',origin,'已保存设计服务回执中的原始需求解释。')
-        fact(3,'PRIVATE_QI',origin,'已保存专业风险建议，实际缺陷发现者另见证据来源。')
-        fact(4,'PRIVATE_QI',origin,' · '.join(item['id'] for item in design.get('uses',[])) or '策略建议已记录。')
-        for field,label,unit in (('latencyMs','已保存 Private QI 回执耗时','毫秒'),
-                                 ('standardRateUSD','已保存 Private QI 费率估算','USD')):
+        fact(1,'PRIVATE_QI',origin,'The retained design receipt interprets the original requirement.')
+        fact(3,'PRIVATE_QI',origin,'The retained design suggested risks. See the evidence for who confirmed each finding.')
+        fact(4,'PRIVATE_QI',origin,' · '.join(item['id'] for item in design.get('uses',[])) or 'The retained receipt records strategy advice.')
+        for field,label,unit in (('latencyMs','Recorded Private QI response time','ms'),
+                                 ('standardRateUSD','Recorded Private QI rate estimate','USD')):
             if type(design.get(field)) in (int,float):
                 timing.append(dict(label=label,value=design[field],unit=unit))
     if receipts:
-        fact(2,'HOST','RECORDED','正式证据已绑定候选源码和项目原生工具。')
-        fact(6,'HOST','RECORDED',f'{len(receipts)} 份当前有效正式回执含宿主执行及独立观测。')
-        for role,label in (('primary','宿主原生执行合计'),('readback','独立复跑或读回合计')):
+        fact(2,'HOST','RECORDED','Admitted evidence is bound to the candidate and the project’s native tools.')
+        fact(6,'HOST','RECORDED',f'{len(receipts)} current receipts record host execution and independent observations.')
+        for role,label in (('primary','Total native host execution'),('readback','Total independent rerun or readback')):
             elapsed=sum((point(run['finishedAt'])-point(run['startedAt'])).total_seconds()
                         for run in (row['executionTimeline'][role] for row in receipts.values()))
-            timing.append(dict(label=label,value=round(elapsed,3),unit='秒'))
+            timing.append(dict(label=label,value=round(elapsed,3),unit='seconds'))
         interval=sum((point(row['checkedAt'])-point(row['observedAt'])).total_seconds() for row in receipts.values())
-        timing.append(dict(label='独立观测结束至接纳合计（流程间隔）',value=round(interval,3),unit='秒'))
-        fact(7,'REVIEWER','RECORDED','独立 Reviewer 已核验实际执行产物。')
+        timing.append(dict(label='Total elapsed time from independent observation to admission',
+                           value=round(interval,3),unit='seconds'))
+        fact(7,'REVIEWER','RECORDED','The independent reviewer verified the actual execution artifacts.')
     plans=sum(bool(row.get('planFreeze') or row.get('challenge')) for row in rows)
     if plans:
-        fact(5,'REVIEWER','CURRENT',f'{plans} 个当前用例有独立冻结计划或执行挑战。')
+        fact(5,'REVIEWER','CURRENT',f'{plans} current cases have a frozen plan or execution challenge.')
     if projection:
-        fact(7,'PUBLIC_CLIENT','CURRENT','核对当前候选的有效回执，按原范围聚合裁决。')
+        fact(7,'PUBLIC_CLIENT','CURRENT','The client validated current receipts and applied the registered scope.')
     if result.get('missionHandoff'):
-        fact(8,'PUBLIC_CLIENT','CURRENT','已从当前 Mission 推导后续动作、负责角色和恢复门槛。')
+        fact(8,'PUBLIC_CLIENT','CURRENT','The client identified the next action, its owner and recovery conditions.')
     if invocation.get('request')=='NONE':
-        timing.append(dict(label='本次报告操作请求 Remote QI',value=0,unit='次'))
+        timing.append(dict(label='Remote QI requests for this report',value=0,unit='calls'))
         if not remote_design:
-            fact(4,'PRIVATE_QI','NOT_RUN','本次报告未请求远程设计。')
+            fact(4,'PRIVATE_QI','NOT_RUN','This report did not request remote design.')
     stamps=([scope['registeredAt']] if 'registeredAt' in scope else [])+[r['checkedAt'] for r in receipts.values()]
     return facts,timing,max(stamps,key=point) if stamps else None
 
@@ -1852,6 +1945,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     require(current(event['target']['commit'])==revision)
     report_design=plan if plan is not None else result.get('strategyAdvice')
     if args.current_report and report_design is not None:
+        if plan is not None:
+            result['comparisonDesign']={key:plan[key] for key in ('control','variant')}
         if local:
             result['qualityDesign']=dict(source='LOCAL_REVIEW',risk=plan['risk'],oracle=plan['oracleDesign'])
         else:
@@ -2157,7 +2252,10 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                   report=str(output),checks=rows,scope='REVIEWED_OBSERVATIONS_ONLY',
                   next='Keep scope limits; do not publish on this comparison.' if ok else plan['next'])
     if args.current_report:
-        result['qualityExecution']=dict(startedAt=run['startedAt'],finishedAt=run['finishedAt'])
+        result['qualityExecution']=dict(startedAt=run['startedAt'],finishedAt=run['finishedAt'],
+            command=run['command'],count=run['count'],verifiedAt=proof['checkedAt'],
+            rawSha256=proof['raw']['sha256'],readbackSha256=proof['replay']['sha256'],
+            review=proof['review'],restrictions=proof['gaps'])
     if extending or extensions:
         comparisons,changed=coverage_state(extensions,last,history,revision,current,result,args,output,failed_inputs,reviewers)
         if comparisons:

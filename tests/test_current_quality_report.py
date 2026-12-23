@@ -72,33 +72,76 @@ class CurrentQualityRendererTest(unittest.TestCase):
         results, process = page.split('<div id="work">', 1)
         self.assertIn('id="results" checked', results)
         self.assertIn('id="process"', results)
-        self.assertLess(results.index("部分执行"), results.index("当前验收用例"))
-        self.assertIn("待业务验收", results)
+        self.assertLess(results.index("Partially executed"), results.index("Current acceptance cases"))
+        self.assertIn("Awaiting business acceptance", results)
         self.assertIn("Confirm authority before reading C-02.", results)
         self.assertIn('href="file:///tmp/approved-plan.html"', results)
         self.assertIn('href="file:///tmp/approved-evidence.html"', results)
         self.assertIn("C-01 · Send exactly one notice.", results)
-        self.assertIn("端到端 · 计划第 2 版 · 隔离环境", results)
+        self.assertIn("End-to-end · Test plan version 2 · Isolated environment", results)
         self.assertIn("C-02 · Read a customer view.", results)
-        self.assertIn("生产环境", results)
+        self.assertIn("Production", results)
         self.assertIn("C-03 · Compare another layout.", results)
-        self.assertIn("已执行且正式接纳的断言", results)
-        self.assertIn("已实测 1 / 已冻结 1", results)
-        self.assertIn("剩余必验范围</dt><dd>C-02", results)
-        self.assertIn("必验规模</dt><dd>2", results)
-        self.assertIn("有正式接纳证据的义务</dt><dd>1", results)
-        self.assertIn('<th scope="row">click_count</th><td>1</td><td>1</td>', results)
+        self.assertIn("<h3>Assertions</h3>", results)
+        self.assertIn("1 measured / 1 frozen", results)
+        self.assertIn("Outstanding required cases</h3><ul class=\"lines\"><li>C-02 · Read a customer view.", results)
+        self.assertIn("Required cases</dt><dd>2", results)
+        self.assertIn("Obligations with admitted evidence</dt><dd>1", results)
+        self.assertIn('<th scope="row">Click count</th><td>1</td><td>1</td>', results)
         self.assertIn("The original notice was missing.", results)
         self.assertNotIn("stale_only_assertion", results)
         self.assertNotIn("unfrozen_placeholder", results)
-        self.assertIn("接续执行", process)
+        self.assertIn("Continuation", process)
         self.assertIn("permission", process)
         self.assertIn("Requirement &lt;A&gt;", process)
         self.assertIn("stale_only_assertion", process)
-        self.assertIn("历史断言", process)
-        self.assertIn("独立复核者接续履历", process)
+        self.assertIn("Historical assertions", process)
+        self.assertIn("Reviewer continuation history", process)
         self.assertIn("reviewer-first", process)
         self.assertIn("Preserve the earlier comparison.", process)
+
+    def test_two_comparison_cases_show_six_observations_and_preserve_exact_evidence(self):
+        fields = {"notice_sent_expected": True, "record_visible_expected": True, "duplicate_created": False}
+        view = dict(
+            request="Confirm exactly one notice before going live.\nUse a separate readback.",
+            candidate=dict(commit="9" * 40, tree="8" * 40),
+            status="INDEPENDENT_COMPARISON", verdict="FAIL", scopedVerdict="FAIL", acceptance="OPEN",
+            comparisonDesign=dict(control="Start with a <new> submission.", variant="Replay the same submission."),
+            execution=dict(command="test-project --local", count=1, rawSha256="7" * 64,
+                           readbackSha256="6" * 64, review="Independent reviewer checked both branches."),
+            checks=[
+                dict(name=f"{prefix} · {name}", expected=str(expected),
+                     actual=str(not expected if (mismatch := prefix == "变体" and name == "duplicate_created") else expected),
+                     status="FAIL" if mismatch else "PASS")
+                for prefix in ("对照", "变体")
+                for name, expected in fields.items()
+            ],
+        )
+        results, process = render_current_quality(view).split('<div id="work">', 1)
+        self.assertIn('<html lang="en">', results)
+        self.assertIn('for="results">Test Results</label>', results)
+        self.assertIn('for="process">Quality Process</label>', results)
+        self.assertIn("2 executed comparison cases</strong> · 6 recorded observations", results)
+        self.assertEqual(2, results.count('<caption>Recorded observations</caption>'))
+        self.assertIn("Start with a &lt;new&gt; submission.", results)
+        self.assertIn("Replay the same submission.", results)
+        self.assertIn("3 of 3 recorded observations matched", results)
+        self.assertIn("2 of 3 recorded observations matched", results)
+        self.assertIn("Notice sent</th><td>True</td><td>True</td><td>Matched", results)
+        self.assertIn("Duplicate created</th><td>False</td><td>True</td><td>Differed", results)
+        self.assertIn("Full acceptance scope is unconfirmed.", results)
+        self.assertIn("Hold release. Fix the verified discrepancy", results)
+        self.assertNotIn("Required cases</dt>", results)
+        self.assertNotIn("notice_sent_expected", results)
+        self.assertNotIn(view["candidate"]["commit"], results)
+        self.assertIn(view["candidate"]["commit"], process)
+        self.assertIn("对照 · notice_sent_expected", process)
+        self.assertIn("变体 · duplicate_created", process)
+        self.assertIn("Use a separate readback.", process)
+        self.assertIn("Executed command</dt><dd>test-project --local", process)
+        self.assertIn("Completed cases reported by the host runner</dt><dd>1", process)
+        self.assertIn("Independent readback SHA-256</dt><dd>" + "6" * 64, process)
+        self.assertIn("Independent reviewer checked both branches.", process)
 
     def test_evidence_and_report_change_without_rewriting_the_frozen_plan(self):
         view = self.model()
@@ -121,9 +164,9 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertEqual(plan, render_obligation_artifact(view, "TEST_PLAN"))
         self.assertNotEqual(evidence, render_obligation_artifact(view, "EXECUTION_EVIDENCE"))
         results = render_current_quality(view).split('<div id="work">', 1)[0]
-        self.assertIn("已实测 0 / 已冻结 1", results)
-        self.assertIn("未实测", results)
-        self.assertIn("证据已过期，待复核", results)
+        self.assertIn("0 measured / 1 frozen", results)
+        self.assertIn("Unmeasured", results)
+        self.assertIn("Evidence expired and awaits review", results)
 
     def test_opposing_current_receipts_count_one_assertion_and_show_the_conflict(self):
         view = self.model()
@@ -135,11 +178,11 @@ class CurrentQualityRendererTest(unittest.TestCase):
         row.update(status="FAIL", reason="CONFLICT")
         view.update(verdict="FAIL", executionStatus="COMPLETED")
         results = render_current_quality(view).split('<div id="work">', 1)[0]
-        self.assertIn("已实测 1 / 已冻结 1", results)
-        self.assertIn("通过 0 · 失败 0 · 冲突 1", results)
+        self.assertIn("1 measured / 1 frozen", results)
+        self.assertIn("0 passed · 0 failed · 1 conflicted", results)
         self.assertIn("<td>1<br>0</td>", results)
-        self.assertIn("执行已结束", results)
-        self.assertIn("待业务验收", results)
+        self.assertIn("Execution complete", results)
+        self.assertIn("Awaiting business acceptance", results)
 
     def test_sidecar_defect_and_coverage_claims_need_available_sources(self):
         view = self.model()
@@ -148,9 +191,9 @@ class CurrentQualityRendererTest(unittest.TestCase):
                                qiCapabilities=["QI03: Chose the clipped confirmation risk.", "QI99: Not a capability."])
         view["links"] = [dict(label="Authorized source", kind="REFERENCE", available=False, href=None)]
         page = render_current_quality(view)
-        self.assertIn("已知缺陷总数未知", page)
-        self.assertIn("代码覆盖率未知", page)
-        self.assertIn("QI03 · 职业风险发现</dt><dd>未记录", page)
+        self.assertIn("The total number of defects is unknown", page)
+        self.assertIn("Code coverage is unknown", page)
+        self.assertIn("QI03 · Risk selection</dt><dd>Unrecorded", page)
         self.assertNotIn("Mobile confirmation was clipped.", page)
 
         view["links"][0].update(available=True, href="file:///tmp/source.md")
@@ -160,7 +203,7 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("Selected fixture measured branch A.", results)
         self.assertIn('href="file:///tmp/source.md"', results)
         self.assertIn("Chose the clipped confirmation risk.", process)
-        self.assertIn("QI04 · 测试策略</dt><dd>未记录", process)
+        self.assertIn("QI04 · Test strategy</dt><dd>Unrecorded", process)
         self.assertNotIn("Not a capability.", process)
 
     def test_historical_presentation_is_folded_and_cannot_drive_current_status(self):
@@ -178,18 +221,18 @@ class CurrentQualityRendererTest(unittest.TestCase):
         view["links"] = [dict(label="Old plan", kind="TEST_PLAN", available=True, href=old_plan)]
         view["legacy"] = "file:///tmp/old-report.html"
         results, process = render_current_quality(view).split('<div id="work">', 1)
-        self.assertIn("处理验收范围中列出的必验阻断", results)
-        self.assertIn("剩余必验范围</dt><dd>C-02", results)
+        self.assertIn("Resolve the listed blockers or invalid evidence for required cases", results)
+        self.assertIn("Outstanding required cases</h3><ul class=\"lines\"><li>C-02 · Read a customer view.", results)
         for old_claim in ("Old conclusion only.", "Old funding blocker.", "Old adapter blocker.",
                           "An old design measurement."):
             self.assertNotIn(old_claim, results)
             self.assertIn(old_claim, process)
-        self.assertIn("<details><summary>历史随附记录</summary>", process)
-        self.assertIn("材料记录时间</dt><dd>2026-12-20T11:00:00Z", process)
+        self.assertIn("<details><summary>Historical supplemental records</summary>", process)
+        self.assertIn("Recorded at</dt><dd>2026-12-20T11:00:00Z", process)
         for link in (old_plan, view["legacy"]):
             self.assertNotIn(link, results)
             self.assertEqual(1, process.count(link))
-            self.assertIn(link, process.split("历史随附记录</summary>", 1)[1].split("</section>", 1)[0])
+            self.assertIn(link, process.split("Historical supplemental records</summary>", 1)[1].split("</section>", 1)[0])
 
     def test_structured_findings_count_distinct_reviewed_records_and_show_resolution(self):
         view = self.model()
@@ -208,15 +251,15 @@ class CurrentQualityRendererTest(unittest.TestCase):
         view["links"] = [dict(label="Available support", kind="REFERENCE", available=True,
                               href="file:///tmp/source.md")]
         results = render_current_quality(view).split('<div id="work">', 1)[0]
-        self.assertIn("已知缺陷总数未知", results)
-        self.assertIn("已确认缺陷</dt><dd>2", results)
-        self.assertIn("已解决</dt><dd>1", results)
-        self.assertIn("待处理</dt><dd>1", results)
-        self.assertIn("待核对历史发现</dt><dd>1", results)
+        self.assertIn("The total number of defects is unknown", results)
+        self.assertIn("Confirmed defects</dt><dd>2", results)
+        self.assertIn("Resolved</dt><dd>1", results)
+        self.assertIn("Open</dt><dd>1", results)
+        self.assertIn("Historical findings awaiting review</dt><dd>1", results)
         self.assertIn("F-03 · Old unavailable measurement", results)
         self.assertEqual(1, results.count("F-01 · Missing &lt;notice&gt;"))
-        self.assertIn("复验已解决", results)
-        self.assertIn("尚未解决", results)
+        self.assertIn("Resolved on retest", results)
+        self.assertIn("Open</dd>", results)
         self.assertIn(row["receipts"][0]["pin"], results)
         self.assertIn("A supplemental observation.", results)
 
@@ -229,29 +272,29 @@ class CurrentQualityRendererTest(unittest.TestCase):
             dict(id="QI06", role="HOST", state="RECORDED", detail="Ran a tracked fixture."),
             dict(id="QI08", role="PUBLIC_CLIENT", state="NOT_RUN", detail="No new model request."),
         ], processTiming=[
-            dict(label="历史设计请求耗时", value=135, unit="毫秒"),
-            dict(label="隔离测试实际耗时", value=2.75, unit="秒"),
-            dict(label="整个任务耗时", value=None, unit="秒"),
+            dict(label="Historical design duration", value=135, unit="ms"),
+            dict(label="Isolated test duration", value=2.75, unit="seconds"),
+            dict(label="Total mission duration", value=None, unit="seconds"),
         ], historicalContext=dict(qiCapabilities=["QI03: Older unsupported process claim."],
                                   timing=["Obsolete exact-duration claim."]))
         results, process = render_current_quality(view).split('<div id="work">', 1)
         self.assertNotIn("Prior strategy reused.", results)
-        self.assertIn("Private QI · 沿用历史记录 · Prior strategy reused.", process)
-        self.assertIn("独立复核者 · 当前记录 · Froze &lt;expected&gt;.", process)
-        self.assertIn("执行宿主 · 已记录 · Ran a tracked fixture.", process)
-        self.assertIn("Poochon 客户端 · 未执行 · No new model request.", process)
-        self.assertIn("历史设计请求耗时</dt><dd>135 毫秒", process)
-        self.assertIn("远程 QI 设计建议（本地历史回执）", process)
-        self.assertEqual(1, process.count("135 毫秒"))
-        self.assertIn("隔离测试实际耗时</dt><dd>2.75 秒", process)
-        self.assertIn("整个任务耗时</dt><dd>未知", process)
-        self.assertIn("QI03 · 职业风险发现</dt><dd>未记录", process)
-        self.assertGreater(process.index("Older unsupported process claim."), process.index("历史随附记录"))
+        self.assertIn("Private QI · Reused historical record · Prior strategy reused.", process)
+        self.assertIn("Independent reviewer · Current · Froze &lt;expected&gt;.", process)
+        self.assertIn("Execution host · Recorded · Ran a tracked fixture.", process)
+        self.assertIn("Poochon client · Not executed · No new model request.", process)
+        self.assertIn("Historical design duration</dt><dd>135 ms", process)
+        self.assertIn("Remote QI design advice (retained local receipt)", process)
+        self.assertEqual(1, process.count("135 ms"))
+        self.assertIn("Isolated test duration</dt><dd>2.75 seconds", process)
+        self.assertIn("Total mission duration</dt><dd>Unknown", process)
+        self.assertIn("QI03 · Risk selection</dt><dd>Unrecorded", process)
+        self.assertGreater(process.index("Older unsupported process claim."), process.index("Historical supplemental records"))
         view["processFacts"][0]["state"] = "SERVICE_READBACK"
         recovered = render_current_quality(view)
-        self.assertIn("远程 QI 设计建议（服务只读恢复）", recovered)
-        self.assertIn("从服务只读取回已保存结果", recovered)
-        self.assertNotIn("远程 QI 设计建议（本地历史回执）", recovered)
+        self.assertIn("Remote QI design advice (read back from the service)", recovered)
+        self.assertIn("Read back the stored service result", recovered)
+        self.assertNotIn("Remote QI design advice (retained local receipt)", recovered)
 
     def test_frozen_oracle_renders_without_promoting_it_to_execution(self):
         view = self.model()
@@ -263,16 +306,18 @@ class CurrentQualityRendererTest(unittest.TestCase):
                    oracle=dict(values=dict(authorized_role_sees_public=True)))
         results, process = render_current_quality(view).split('<div id="work">', 1)
         plan = render_obligation_artifact(view, "TEST_PLAN")
-        self.assertIn("已实测 1 / 已冻结 2", results)
-        self.assertNotIn("必验清单已列名、尚未登记计划", results)
-        self.assertIn("计划判据已冻结，等待执行挑战。", results)
-        self.assertIn("authorized_role_sees_public</th><td>true</td><td>未实测</td>", results)
+        self.assertIn("1 measured / 2 frozen", results)
+        self.assertNotIn("Required cases without a registered plan", results)
+        self.assertIn("The test plan is frozen. The execution challenge is pending.", results)
+        self.assertIn("Authorized role sees public</th><td>true</td><td>Unmeasured</td>", results)
+        self.assertIn("Independent plan freeze", process)
+        self.assertIn("Independent criteria · Readback values", process)
+        self.assertIn("独立计划冻结", plan)
+        self.assertIn("独立判据 · 读回值", plan)
         for page in (process, plan):
-            self.assertIn("独立计划冻结", page)
             self.assertIn("independent-freezer", page)
             self.assertIn("The role sees privileged state.", page)
             self.assertIn("There is no approved production route.", page)
-            self.assertIn("独立判据 · 读回值", page)
 
 
 class CurrentQualityReportTest(unittest.TestCase):
@@ -311,11 +356,11 @@ class CurrentQualityReportTest(unittest.TestCase):
         path = Path(receipt["path"])
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), receipt["sha256"])
         page = path.read_text()
-        self.assertIn("<details><summary>原始验收请求</summary>", page)
+        self.assertIn("<details><summary>Original acceptance request</summary>", page)
         self.assertIn("&lt;original&gt;", page)
         self.assertNotIn("<original>", page)
-        self.assertIn("完整验收范围待确认", page)
-        self.assertIn("整个任务耗时</dt><dd>未知", page)
+        self.assertIn("Full acceptance scope is unconfirmed", page)
+        self.assertIn("Total mission duration</dt><dd>Unknown", page)
         self.assertEqual(original, {name: (self.folder / name).read_bytes() for name in original})
         self.assertFalse((self.folder / "runs.json").exists())
         self.assertFalse((self.folder / "active-worktree").exists())
@@ -354,33 +399,33 @@ class CurrentQualityReportTest(unittest.TestCase):
                     legacy="3" * 64 + ".html",
                     links=[dict(kind="TEST_PLAN", label="Historic plan", available=True, href="file:///tmp/plan.md")])
         page = render_current_quality(view)
-        self.assertIn("先请原业务负责人确认并处理下方记录的业务阻断", page)
+        self.assertIn("Ask the business owner to resolve the recorded blockers", page)
         self.assertNotIn(view["next"], page)
-        for label in ("已观察", "业务阻断", "未执行"):
+        for label in ("Reported observations", "Business blockers", "Unexecuted checks"):
             self.assertIn(f"<h3>{label}</h3>", page)
-        self.assertIn("随附说明，尚未正式接纳", page)
-        self.assertIn("有正式接纳证据的义务</dt><dd>0", page)
-        self.assertIn("整个任务耗时</dt><dd>未知", page)
+        self.assertIn("These notes are outside the admitted evidence", page)
+        self.assertIn("Full acceptance scope is unconfirmed", page)
+        self.assertIn("Total mission duration</dt><dd>Unknown", page)
         self.assertIn("Historical service took 13.26 seconds.", page)
-        self.assertLess(page.index("测试计划</h3>"), page.index("执行证据</h3>"))
+        self.assertLess(page.index("Test plan</h3>"), page.index("Execution evidence</h3>"))
         self.assertIn('href="file:///tmp/plan.md"', page)
         self.assertIn(f'href="{view["legacy"]}"', page)
 
     def test_next_action_uses_actual_business_block_or_admissions_before_pending_design(self):
         view = dict(status="DESIGN_RECEIVED", verdict="NOT_VERIFIED", reviewer="independent-reviewer",
                     context={"businessBlockers": ["The reviewed reference was never issued."]})
-        self.assertIn("核对所列业务阻断是否已解除", render_current_quality(view))
+        self.assertIn("check whether the listed blockers have cleared", render_current_quality(view))
         scope = dict(openScope=True, admittedCount=1, verdict="PARTIAL",
                      obligations=[dict(id="one", status="PASS", reason="ADMITTED_EVIDENCE",
                                        required=True, receipts=[], objective="One admitted check")])
         page = render_current_quality(dict(view, context={}, verdict="PARTIAL", businessObligations=scope))
-        self.assertIn("确认剩余必验范围及实际依赖", page)
+        self.assertIn("confirm the remaining required cases and dependencies", page)
         page = render_current_quality(dict(view, context={}, status="ADVISORY_STRATEGY_RECEIVED",
                                            designReceipt=dict(source="REMOTE_QI", risk="Stale state",
                                                               method="INDEPENDENT_READBACK", oracle="Compare both reads.")))
-        self.assertIn("单独冻结可执行的业务义务", page)
-        self.assertIn("建议验证方法</dt><dd>独立读回", page)
-        self.assertIn("判据建议", page)
+        self.assertIn("freeze the business cases that can be executed", page)
+        self.assertIn("Suggested test method</dt><dd>Independent readback", page)
+        self.assertIn("Suggested criteria", page)
 
     def test_report_does_not_share_activity_on_success_or_failure(self):
         probe = (
