@@ -6,6 +6,8 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 Use this guide only for [P04.10](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.10). Download the [official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/poochon-kit.zip) and use the [matching checksums](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/SHA256SUMS). The kit SHA-256 is `d049c2560234cb317b78877751f8e9d99c42298f50583f32b37f6697e8d17b0a`. For offline instructions, open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.10` after installation. The installer checks the inner archive before using it.
 
+For the latest public version, use the [stable installation page](https://poochon.lynxworks.ai/install/). This guide describes P04.10.
+
 Open your project in your signed-in Codex. Copy the install prompt below and paste it into that conversation. Codex locates and checks the downloaded files, then asks for any required permission.
 
 > Install Poochon P04.10 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.
@@ -34,7 +36,7 @@ After a failure keep the existing installation. If you need to revert a complete
 
 Free during open alpha. Install for Codex without signup, invitation or a Poochon API key. Use `$poochon` with a local independent reviewer. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. Remote design uses only a minimal sanitized brief you authorize. Code, paths, raw inputs and evidence stay local and tests run independently in your local environment. A random installation ID persists across projects, while a separate revocable credential authenticates service requests. Only necessary request safety and ledger data go to the service.
 
-You can [copy a local feedback note](https://poochon.lynxworks.ai/access.html#feedback). Leave out secrets, source files, raw evidence and customer data. The timestamp summary is optional and stays in the browser until you copy or save it.
+For support, [copy a local feedback note](https://poochon.lynxworks.ai/access.html#feedback) and email it yourself to [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai). The site does not send the note automatically. Leave out source code, sensitive information from logs, credentials, and customer data. You can leave the optional timestamps unchecked.
 
 ### Optional activity sharing
 
@@ -62,7 +64,7 @@ python3 -ISB /path/to/install.py --project .
 
 ## Confirm installation
 
-Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. An installer success message only confirms installation. If Codex still cannot select the Skill, [share the activation block](https://poochon.lynxworks.ai/access.html#feedback) without code or logs.
+Open the same project in Codex. Look for Poochon in the Skill picker and select `$poochon`. If it is missing, refresh the list or reopen the project. An installer success message only confirms installation. If Codex still cannot select the Skill, [contact support](https://poochon.lynxworks.ai/access.html#feedback) with the step where you got stuck. Leave out source code, sensitive information from logs, credentials, and customer data.
 
 Say `$poochon Verify my work.` in the conversation where you made the change. For more context, copy this prompt.
 

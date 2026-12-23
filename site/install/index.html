@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install Poochon for Codex | Poochon</title>
+  <meta name="description" content="Install the current public Poochon release for independent software acceptance in Codex on macOS. Verify the official kit before running it.">
+  <link rel="canonical" href="https://poochon.lynxworks.ai/install/">
+  <link rel="alternate" type="application/json" href="/agent.json" title="Poochon agent discovery description">
+  <link rel="stylesheet" href="../cases.css">
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main navigation">
+  <a class="brand" href="../">Poochon</a>
+  <a href="../#how">How it works</a>
+  <a href="../#cases">Examples</a>
+</nav></header>
+<main class="wrap">
+  <h1>Install Poochon for Codex</h1>
+  <p>Free alpha for macOS. Use a signed-in Codex session, Git and Python 3.10 or later. Your usual Codex usage applies.</p>
+  <a class="setup-download" href="../preview-3.3-p04.10/poochon-kit.zip" download>Download for Codex</a>
+  <section class="panel accent" aria-labelledby="setup">
+    <h2 id="setup">Install with Codex</h2>
+    <p>Save the kit in Downloads. Open your project in Codex, paste the prompt below and review any permission requests.</p>
+    <div class="setup-prompt">
+      <button type="button" data-copy-target="install-prompt" data-copy-status="install-prompt-status" hidden>Copy install prompt</button>
+      <span id="install-prompt-status" class="copy-feedback" role="status"></span>
+      <p><label for="install-prompt">Installation prompt for P04.10</label></p>
+      <textarea id="install-prompt" rows="3" readonly spellcheck="false">Install Poochon P04.10 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.</textarea>
+    </div>
+    <p>Confirm the installed version and Skill in Codex. If the Skill does not appear, reopen the project in a new conversation. <a href="../access.html#install">Installation help</a></p>
+  </section>
+  <section class="panel" aria-labelledby="verify">
+    <h2 id="verify">Check your first change</h2>
+    <p>In the conversation with the original requirements, ask <code>$poochon Verify my work.</code> The host needs a committed change, local tests and an independent reviewer. Check the report for the scope, actual results and unresolved issues.</p>
+    <p>After a repair, return to that conversation and ask <code>$poochon Verify the fix.</code></p>
+    <p><a href="../access.html#first-check">First check and recovery</a> · <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
+  </section>
+  <section class="panel" aria-labelledby="versions">
+    <h2 id="versions">Official releases and checksums</h2>
+    <p>Use the current release from GitHub when the website and GitHub show different versions. Use the kit and checksums from the same release. Stop if integrity verification fails, or if the installer finds conflicting or modified files.</p>
+    <p><a href="https://github.com/jinhui54/Poochon/releases/latest">Current public release on GitHub</a> · <a href="https://github.com/jinhui54/Poochon/releases/latest/download/poochon-release.json">Machine-readable release manifest</a></p>
+    <p>Keep the release tag with any verification record. For a previous installation, use its matching release instructions and preserve existing reports and local edits.</p>
+  </section>
+  <section class="panel" aria-labelledby="evidence">
+    <h2 id="evidence">What an independent result looks like</h2>
+    <p>The report records expected behavior, what was observed, which revision was tested and which questions remain open. The project owner decides whether to release. Keep tests local and authorized. Remote test design is optional and requires your authorization of a minimal sanitized summary.</p>
+    <p><a href="../task-qa.html">Task-management coverage comparison</a> · <a href="../qa-report.html">Independent failure and repair report</a> · <a href="../agent.json">Machine-readable capabilities</a></p>
+  </section>
+</main>
+<script src="../start.js" defer></script>
+</body>
+</html>
