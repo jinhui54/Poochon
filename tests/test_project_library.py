@@ -35,7 +35,7 @@ class ProjectLibraryTest(unittest.TestCase):
         return result
 
     def register(self, actor=host.OWNER, *, version=1, expected='Only sealed parcels can be collected.',
-                 title='Check pickup <script>alert(0)</script>', frozen=True):
+                 title='Check pickup <script>alert(0)</script>', frozen=True, case_id='C01'):
         if actor != host.OWNER:
             opened = self.cli(actor, '--begin', input_text=f'Only inspect this fixture for {actor}.')
             self.mission = opened['mission']
@@ -43,7 +43,7 @@ class ProjectLibraryTest(unittest.TestCase):
             self.cli(actor, '--local-review', '--assign', host.ORIGINAL, '--mission', self.mission)
         current = self.cli(actor, '--current-report', '--mission', self.mission)
         item = dict(
-            id='pickup', case=dict(id='C01', type='API'), objective='Release the prepared object.',
+            id='pickup', case=dict(id=case_id, type='API'), objective='Release the prepared object.',
             risk='Wrongly authorize a pickup.', sourceRefs=['request:pickup', '/private/hidden/contract'],
             scopeStatus='REQUIRED', reason='Check the formal pickup rule.', environment='ISOLATED',
             method='SINGLE_EXECUTION', prerequisites=[], dependencies=[], steps=['Check the parcel seal.'],
@@ -177,6 +177,40 @@ class ProjectLibraryTest(unittest.TestCase):
         self.library('--share', first, '--approve', latest)
         self.assertEqual('NEEDS_REVIEW', self.library()['cases'][0]['lifecycle'])
         self.assertEqual(0, self.library('--updated')['matched'])
+
+    def test_restore_matches_case_identity_across_spelling_and_history(self):
+        self.publish(case_id='Parcel')
+        self.publish(host.OTHER, case_id='PARCEL', version=2, expected='Also verify the receipt.')
+        original, = self.library()['cases']
+        self.assertEqual('UPDATED', original['lifecycle'])
+        directory = self.root/'backups'
+        directory.mkdir(mode=0o700)
+        snapshot = self.library('--export', directory)['export']
+        result = self.library('--restore-preview', snapshot['path'])
+        self.assertEqual(['IDENTICAL', 'IDENTICAL'], [c['status'] for c in result['changes']])
+        self.assertEqual([1, 2], [c['version'] for c in result['changes']])
+        self.assertFalse(result['imported'])
+        self.assertEqual([original], self.library()['cases'])
+
+    def test_restore_checks_each_definition_without_selecting_a_conflict_winner(self):
+        self.publish(expected='Pickup requires a signed receipt.')
+        self.publish(host.OTHER, expected='Pickup requires a verified seal.')
+        original, = self.library()['cases']
+        self.assertEqual('NEEDS_REVIEW', original['lifecycle'])
+        directory = self.root/'backups'
+        directory.mkdir(mode=0o700)
+        snapshot = self.library('--export', directory)['export']
+        result = self.library('--restore-preview', snapshot['path'])
+        self.assertEqual(['IDENTICAL', 'IDENTICAL'], [c['status'] for c in result['changes']])
+        self.assertTrue(all(c['needsReview'] for c in result['changes']))
+        self.assertEqual({v['definitionDigest'] for v in original['versions']},
+                         {c['definitionDigest'] for c in result['changes']})
+        self.assertEqual([original], self.library()['cases'])
+        self.library('--revoke', self.mission, actor=host.OTHER)
+        diff = self.library('--restore-preview', snapshot['path'])
+        self.assertEqual(['CONFLICT','IDENTICAL'], sorted(c['status'] for c in diff['changes']))
+        self.assertFalse(diff['imported'])
+        self.assertEqual(1, len(self.library()['cases'][0]['versions']))
 
     def test_registration_collision_replacement_tamper_and_private_export_preview(self):
         self.publish()

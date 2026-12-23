@@ -2401,21 +2401,42 @@ def _library_restore_preview(path, binding, rows):
     private_export_directory(path.parent)
     _library_private(path)
     snapshot = decode(read(path, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+    require(type(snapshot) is dict)
     checksum = snapshot.pop('sha256')
     require(checksum == digest(snapshot) and snapshot['kind'] == 'DEFINITION_REFERENCE_ONLY'
             and set(snapshot) == {'v', 'kind', 'binding', 'cases'} and snapshot['binding'] == binding
             and type(snapshot['cases']) is list)
-    existing = {(c['id'].casefold(), v['version']): v for c in rows for v in c['versions']}
+    # The library has case-insensitive IDs. One version number can refer to
+    # competing definitions. Snapshot equality never resolves such a conflict.
+    current = {}
+    unresolved = set()
+    for case in rows:
+        identity = case['id'].casefold()
+        if case['lifecycle'] == 'NEEDS_REVIEW':
+            unresolved.add(identity)
+        for row in case['versions']:
+            current.setdefault((identity, row['version']), {})[row['definitionDigest']] = row
     changes = []
+    visited = set()
     for case in snapshot['cases']:
-        require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_.:-]{0,63}', case['id'])
+        require(type(case) is dict and re.fullmatch(r'[A-Za-z][A-Za-z0-9_.:-]{0,63}', case['id'])
                 and type(case['versions']) is list and case['versions'])
+        identity = case['id'].casefold()
+        require(identity not in visited)
+        visited.add(identity)
+        seen = set()
         for version in case['versions']:
-            number = version['version']
-            require(type(number) is int and number > 0 and version['id'] == case['id'])
-            current = existing.get((case['id'].casefold(), number))
-            status = 'REVIEW_REQUIRED' if current is None else 'IDENTICAL' if current == version else 'CONFLICT'
-            changes.append(dict(id=case['id'], version=number, status=status))
+            require(type(version) is dict and type(version['id']) is str)
+            number, pin = version['version'], version['definitionDigest']
+            require(type(number) is int and number > 0 and version['id'].casefold() == identity
+                    and re.fullmatch('[a-f0-9]{64}', pin) and (number, pin) not in seen)
+            seen.add((number, pin))
+            candidates = current.get((identity, number), {})
+            match = candidates.get(pin)
+            status = ('REVIEW_REQUIRED' if not candidates else
+                      'IDENTICAL' if match is not None and wire(match) == wire(version) else 'CONFLICT')
+            changes.append(dict(id=case['id'], version=number, definitionDigest=pin, status=status,
+                                needsReview=identity in unresolved or status != 'IDENTICAL'))
     return changes
 
 
