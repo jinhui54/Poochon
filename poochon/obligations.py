@@ -1333,6 +1333,8 @@ def library_cases(shares, retirements=()):
                 row.pop(field, None)
             row['sources'].sort(key=lambda r: (r['registeredAt'], r['source']))
             if decision := retired.get(library_definition_key(row)):
+                require(len(row['sources']) == 1 and all(
+                    row['sources'][0][key] == decision[key] for key in ('source', 'scopePin', 'candidate')))
                 row['retirement'] = {k: decision[k] for k in ('basis', 'reason', 'approvedAt')}
             ordered.append(row)
         latest = ordered[-1]

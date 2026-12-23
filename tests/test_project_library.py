@@ -279,6 +279,10 @@ class ProjectLibraryTest(unittest.TestCase):
         commit('Change the referenced test')
         _, case = plan()
         self.assertEqual(('AFFECTED', 'REGRESSION_CANDIDATE'), (case['impact'], case['selection']))
+        configuration.write_text('wait=3\n')
+        checkout, case = plan()
+        self.assertEqual('LOCAL_CHANGES', checkout)
+        self.assertEqual(('AFFECTED', 'REVIEW_BEFORE_SELECTION'), (case['impact'], case['selection']))
 
     def test_regression_plan_keeps_production_and_open_prerequisites_visible(self):
         self.publish(host.OTHER, method='CONTROLLED_COMPARISON', environment='PRODUCTION',
@@ -464,6 +468,9 @@ class ProjectLibraryTest(unittest.TestCase):
                                                 [row['version'] for row in case['versions']]))
         self.assertEqual(reason, case['versions'][0]['retirement']['reason'])
         self.assertNotIn('retirement', case['versions'][1])
+        planned = self.library('--check-assets')
+        self.assertEqual({2}, {check['version'] for check in planned['assetChecks']})
+        self.assertEqual('NOT_VERIFIED', planned['regressionPlan']['currentEvidence'])
         self.library('--revoke', next_mission, actor=host.OTHER)
         self.assertEqual('RETIRED', self.library()['cases'][0]['lifecycle'])
         self.library('--revoke', mission)
@@ -471,6 +478,34 @@ class ProjectLibraryTest(unittest.TestCase):
         index, = (self.home / '.poochon/libraries').glob('*/approved.json')
         self.assertEqual(1, room.decode(index.read_bytes(), 4194304)['v'])
         self.assertNotIn(reason.encode(), index.read_bytes())
+
+    def test_retired_source_cannot_be_replaced_by_a_new_candidate_from_the_same_mission(self):
+        self.publish()
+        value = json.loads((self.root / 'scope.json').read_bytes())
+        current = self.cli(host.OWNER, '--continue', '--mission', self.mission)
+        pin = current['businessObligations']['scope']['pin']
+        reason = 'The product owner removed parcel handoff.'
+        command = ('--retire', self.mission, '--case', 'C01', '--basis', 'REQUIREMENT_CANCELLED')
+        preview = self.library(*command, input_text=reason)
+        self.library(*command, '--approve', preview['approvalSha256'], input_text=reason)
+        history = self.library()['cases']
+        approved, = (self.home / '.poochon/libraries').glob('*/approved.json')
+        stored = approved.read_bytes()
+        same = self.library('--preview', self.mission)
+        self.assertEqual('SHARED', self.library('--share', self.mission, '--approve', same['approvalSha256'])['status'])
+        self.assertEqual(stored, approved.read_bytes())
+
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'Next candidate')
+        current = self.cli(host.OWNER, '--continue', '--mission', self.mission)
+        value.update(target=current['candidate'], design=current['obligationDesign'],
+                     revision=2, previous=pin)
+        updated = self.review(host.ORIGINAL, '--register-scope', self.payload('next-scope.json', value),
+                              witnessed=True, host_actor=host.ORIGINAL)
+        self.assertEqual(2, updated['businessObligations']['scope']['revision'])
+        self.library('--preview', self.mission, blocked=True)
+        self.assertEqual(stored, approved.read_bytes())
+        self.assertEqual(history, self.library()['cases'])
 
     def test_retirement_cannot_override_an_independent_source_or_stale_catalog(self):
         self.publish()

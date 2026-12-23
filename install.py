@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3-p04.14-rc.3"
+VERSION = "r2.3-preview.3.3-p04.14-rc.4"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 

@@ -913,7 +913,10 @@ def project_entry(args):
     if args.design or args.recover:
         require(not os.getenv('POOCHON_OFFLINE'))
     if args.begin:
-        installation()
+        try:
+            installation()
+        except PermissionError as error:
+            raise ValueError('LOCAL_QA_STORAGE_DENIED') from error
     actor=session
     require(not args.extension or (args.verify and re.fullmatch('[a-f0-9]{64}',args.extension)))
     require(not args.continue_reviewer or (args.mission and args.host_witness))
@@ -3266,7 +3269,8 @@ def _library_restore_preview(path, binding, rows):
             match = candidates.get(pin)
             retirement_changed = match is not None and match.get('retirement') != version.get('retirement')
             status = ('REVIEW_REQUIRED' if not candidates else
-                      'IDENTICAL' if match is not None and definition(match) == definition(version) else 'CONFLICT')
+                      'IDENTICAL' if match is not None and wire(definition(match)) == wire(definition(version))
+                      else 'CONFLICT')
             changes.append(dict(id=case['id'], version=number, definitionDigest=pin, status=status,
                                 needsReview=identity in unresolved or status != 'IDENTICAL' or retirement_changed,
                                 **({'retirementChanged': True} if retirement_changed else {})))
@@ -3371,6 +3375,8 @@ def _library_asset_checks(root, cases):
         if case['lifecycle'] == 'RETIRED':
             continue
         for version in case['versions']:
+            if 'retirement' in version:
+                continue
             for source in version['sources']:
                 key = source['candidate'], source['executableRef']
                 if key not in cache:
@@ -3382,8 +3388,13 @@ def _library_asset_checks(root, cases):
                                    scopePin=source['scopePin'],
                                    ref=key[1], original=key[0], current=head, status=cache[key],
                                    revisionChange=revision_change(key[0]), executed=False))
-    unchanged = any(check['status'] == 'SAME_FILE' and check['revisionChange'] != 'TREE_CHANGED' for check in checks)
-    checkout = _library_checkout_state(root, head, run) if unchanged else 'NOT_CHECKED'
+    selected = {(case['id'], case['selectedVersion']) for case in cases if case['selectedVersion'] is not None}
+    needs_checkout = any(case['lifecycle'] == 'UPDATED' for case in cases) or any(
+        (check['case'], check['version']) in selected and (
+            check['status'] in ('CHANGED', 'LOCAL_CHANGE') or
+            check['status'] == 'SAME_FILE' and check['revisionChange'] != 'TREE_CHANGED')
+        for check in checks)
+    checkout = _library_checkout_state(root, head, run) if needs_checkout else 'NOT_CHECKED'
     require(run('rev-parse', 'HEAD').decode().strip() == head)
     return checks, head, checkout
 
@@ -3440,6 +3451,9 @@ def _library_regression_plan(cases, checks, head, checkout):
             reasons.append('UNCOMMITTED_INPUTS_REQUIRE_CURRENT_REVIEW')
             if row['selection'] == 'REGRESSION_CANDIDATE':
                 row['selection'] = 'REVIEW_BEFORE_SELECTION'
+        if row['selection'] == 'REGRESSION_CANDIDATE' and checkout != 'MATCHES_COMMITTED_TREE':
+            row['selection'] = 'REVIEW_BEFORE_SELECTION'
+            reasons.append('WORKING_COPY_INTEGRITY_UNVERIFIED')
         if not reasons:
             if checkout == 'MATCHES_COMMITTED_TREE' and all(check['status'] == 'SAME_FILE' for check in comparisons):
                 row.update(impact='UNAFFECTED', selection='NO_TRACKED_REVISION_TRIGGER')
@@ -3648,20 +3662,30 @@ def project_library(args):
                     raise ValueError('MISSION_HOST_MISMATCH')
                 projection = _library_source(folder, mission, actor, owner)
                 _library_lineage(root, project, projection['candidate'])
+                protected = False
                 if retirements := catalog.get('retirements'):
                     definitions = {library_definition_key(row) for row in projection['cases']}
                     for row in retirements:
                         matches = library_definition_key(row) in definitions
-                        if row['source'] == source and not matches:
-                            raise ValueError('RETIREMENT_SOURCE_CHANGED')
-                        if row['source'] != source and matches:
+                        if row['source'] == source:
+                            protected = True
+                            if (not matches or projection['scopePin'] != row['scopePin']
+                                    or projection['candidate'] != row['candidate']):
+                                raise ValueError('RETIREMENT_SOURCE_CHANGED')
+                        elif matches:
                             raise ValueError('LIBRARY_DEFINITION_RETIRED')
+                if protected:
+                    original = {key: shares[source][key] for key in projection}
+                    if wire(original) != wire(projection):
+                        raise ValueError('RETIREMENT_SOURCE_CHANGED')
                 approval = digest([catalog, source, projection, _LIBRARY_LISTING])
                 if args.preview:
                     return dict(result, status='REVIEW_BEFORE_SHARING', source=source, approvalSha256=approval,
                                 projectDiscovery=_LIBRARY_LISTING,
                                 matched=len(projection['cases']), **projection)
                 require(args.approve == approval)
+                if protected:
+                    return dict(result, status='SHARED', source=source, matched=len(projection['cases']))
                 if source in shares:
                     prior = shares[source]
                     require(prior['revision'] <= projection['revision'] and

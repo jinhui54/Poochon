@@ -1,6 +1,8 @@
 """Offline checks for the diagnostics and invocation evidence boundaries."""
 
+from contextlib import redirect_stderr, redirect_stdout
 from email.message import Message
+import io
 import hashlib
 import json
 import os
@@ -20,6 +22,21 @@ import session
 
 
 class DoctorTest(unittest.TestCase):
+    def test_begin_identifies_a_host_denial_before_local_registration(self):
+        error, output = io.StringIO(), io.StringIO()
+        argv = [str(CLIENT / "room.py"), "project", "--begin"]
+        with patch.object(sys, "argv", argv), \
+             patch.dict(os.environ, {"CLAUDECODE": "", "POOCHON_OFFLINE": "1"}), \
+             patch.object(session.Path, "cwd", return_value=CLIENT.parent), \
+             patch.object(session, "project_host", return_value=("Codex", "fixture-owner")), \
+             patch.object(session, "installation", side_effect=PermissionError(1, "denied", "/private/path")), \
+             redirect_stderr(error), redirect_stdout(output):
+            self.assertEqual(room.main(), 2)
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("NOT_VERIFIED. LOCAL_QA_STORAGE_DENIED.", error.getvalue())
+        self.assertIn("before registration", error.getvalue())
+        self.assertNotIn("/private/path", error.getvalue())
+
     def test_cli_reads_installed_bytes_without_touching_identity(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.14-rc.3"
+BUILD = "r2.3-preview.3.3-p04.14-rc.4"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 CLAUDE_PLUGIN_FILES = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",
@@ -841,6 +841,9 @@ def main():
                     "HOST_IDENTITY_AMBIGUOUS": "The host must reopen the project in one original session. No new permission is needed.",
                     "REVIEWER_HOST_UNVERIFIED": "The independent reviewer must check the installed host hook and submit the exact review command once. Preserve existing output. No new execution or user authorization is needed.",
                     "HOST_IDENTITY_MISSING": "Open the original project in a supported host session. A terminal alone cannot confirm its identity.",
+                    "LOCAL_QA_STORAGE_DENIED": ("The host denied writes to the local Poochon store before registration. "
+                                                "Use the host's normal permission flow for local QA records and continue in this conversation. "
+                                                "Without local storage, leave the check unverified."),
                     "REVIEWER_THREAD_REQUIRED": ("This value cannot identify a Codex review thread. "
                         "The original developer should check --continue on the same Mission before assigning. "
                         + session.CODEX_REVIEWER_SELECTION),
