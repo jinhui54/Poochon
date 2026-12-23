@@ -11,8 +11,10 @@ Packaging for the Poochon plugin. The runtime in `poochon/` and the host adapter
 | `marketplace.json` | Catalog for the project's own marketplace. It has no effect until it is copied to `.claude-plugin/marketplace.json` on `main` |
 
 ```
-python3 distribution/claude/build.py --repo . --commit FULL_COMMIT --version 1.0.0 --effective-date YYYY-MM-DD --out /new/folder
+python3 distribution/claude/build.py --repo . --commit FULL_COMMIT --version 1.0.0 --effective-date YYYY-MM-DD --release-manifest /path/to/poochon-release.json --out /new/folder
 ```
+
+`--release-manifest` adds the plugin's file hashes to a copy of that manifest inside the build. The GitHub release must publish that same file. Use `--prerelease` instead for a test or review build.
 
 The build also writes `<out>.SHA256SUMS`. The printed package digest is the SHA-256 of that file.
 

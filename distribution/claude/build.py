@@ -26,12 +26,16 @@ p.add_argument("--version", required=True, help="for example 1.0.0")
 p.add_argument("--out", required=True, type=Path, help="new folder")
 p.add_argument("--effective-date", help="privacy policy date, for example 2027-01-15")
 p.add_argument("--prerelease", action="store_true", help="state the known issues in the README and mark the build as an unreleased candidate")
+p.add_argument("--release-manifest", type=Path,
+               help="poochon-release.json of the same runtime, for the public release")
 p.add_argument("--draft", action="store_true", help="allow [[PLACEHOLDERS]]")
 a = p.parse_args()
 if not re.fullmatch("[0-9a-f]{40}", a.commit):
     sys.exit("Use the full commit ID.")
 if a.effective_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.effective_date):
     sys.exit("Use a date such as 2027-01-15.")
+if a.prerelease == bool(a.release_manifest) and not a.draft:
+    sys.exit("Use either --prerelease or --release-manifest.")
 if a.out.exists():
     sys.exit("The output folder already exists.")
 
@@ -71,7 +75,17 @@ if hasattr(room, "claude_plugin_snapshot"):
         (a.out / room.CLAUDE_CANDIDATE).write_text(json.dumps(dict(
             v=1, version=room.BUILD, tag=room.BUILD, channel="candidate", protocol=1,
             payload=payload, claudePlugin=plugin), indent=2) + "\n", "utf-8")
-    print("Doctor will report:", room.doctor_claude_plugin()["status"])
+    elif a.release_manifest:
+        release = json.loads(a.release_manifest.read_text("utf-8"))
+        if release["version"] != room.BUILD or release["payload"] != payload:
+            sys.exit("The release manifest does not describe this runtime.")
+        # Publish this same file as the release's poochon-release.json.
+        (a.out / room.CLAUDE_BUNDLED).write_text(
+            json.dumps(dict(release, claudePlugin=plugin), indent=2, sort_keys=True) + "\n", "utf-8")
+    status = room.doctor_claude_plugin()["status"]
+    print("Doctor will report:", status)
+    if a.release_manifest and status != "BUNDLED_RELEASE":
+        sys.exit("The runtime does not accept this release bundle.")
 
 files = [x for x in a.out.rglob("*") if x.is_file()]
 open_fields = sorted({m for x in files if x.suffix == ".md"
