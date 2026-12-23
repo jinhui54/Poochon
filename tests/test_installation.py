@@ -132,6 +132,29 @@ class InstallationTest(unittest.TestCase):
         self.assertEqual(json.loads((self.target / INSTALLER.RECEIPT).read_text())["version"], INSTALLER.VERSION)
 
     @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
+    def test_exact_p047_upgrade_preserves_history_and_rejects_edits(self):
+        self.target.mkdir(parents=True)
+        for name in INSTALLER.FILES:
+            original = subprocess.check_output(["git", "show", f"9c2e12cab8bd1ae826710127987653bf44fd64ed:poochon/{name}"], cwd=ROOT)
+            (self.target / name).write_bytes(original)
+        receipt = {"v": 1, "version": "r2.3-preview.3.3-p04.7",
+                   "files": {name: hashlib.sha256((self.target / name).read_bytes()).hexdigest()
+                             for name in INSTALLER.FILES}}
+        (self.target / INSTALLER.RECEIPT).write_bytes((json.dumps(receipt, sort_keys=True) + "\n").encode())
+        self.assertTrue(INSTALLER.matching(self.target, INSTALLER.PREVIEW_P04_7))
+        original = {path.name: path.read_bytes() for path in self.target.iterdir()}
+        (self.target / "SKILL.md").write_bytes(b"user edit")
+        self.assertEqual(self.invoke("--project", str(self.project), "--upgrade").returncode, 2)
+        self.assertEqual((self.target / "SKILL.md").read_bytes(), b"user edit")
+        for name, data in original.items():
+            (self.target / name).write_bytes(data)
+        upgraded = self.invoke("--project", str(self.project), "--upgrade")
+        self.assertEqual(upgraded.returncode, 0, upgraded.stderr)
+        self.assertIn("Restart the coding host", upgraded.stdout)
+        self.assertEqual(self.evidence.read_text(), "Prior report")
+        self.assertEqual(json.loads((self.target / INSTALLER.RECEIPT).read_text())["version"], INSTALLER.VERSION)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
     def test_coverage_upgrade_preserves_old_install_and_refuses_user_files(self):
         target = self.home / ".agents/skills/poochon"
         self.place_previous(target)

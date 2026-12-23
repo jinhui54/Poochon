@@ -1150,3 +1150,94 @@ def project(state, target, request, design, reviewer, current, *, operator,
     if changed:
         state['businessObligations'] = rows
     return result, changed
+
+
+def library_projection(state, request, design, reviewers):
+    """Produce a reviewable summary without dereferencing any evidence or runner."""
+    # Stored records must be inline. The interactive registration parser also
+    # accepts file paths, which are never valid references inside a saved ledger.
+    require(all(type(r) is dict and type(r.get('scope')) is dict for r in state.get('scopeLedger', [])))
+    ledger = _scope_ledger(state, request)
+    require(ledger and all(r['reviewer'] in reviewers and r['scope']['design'] == design for r in ledger))
+    record = ledger[-1]
+    scope = record['scope']
+    require('reviewWitness' in record and 'professional' in scope)
+    inventories = {kind: {e['id']: e for e in scope['professional'][kind]['items']}
+                   for kind in ('requirements', 'coreRisks')}
+    cases = []
+    for item in scope['obligations']:
+        identity = item['id']
+        conditions = scope.get('frozenPlans', {}).get(identity)
+        if not conditions:
+            continue
+        definition = item['definition']
+        # Exclude raw test data, paths, source references, literal oracle values,
+        # user identities, commands and observations. Their digests distinguish
+        # non-equivalent definitions without transferring those fields.
+        fields = ('businessTitle', 'expected', 'purpose', 'priority', 'primaryTestType')
+        case = {key: definition[key] for key in fields}
+        case.update(id=item['case']['id'], objective=item['objective'], risk=item['risk'],
+                    method=item['method'], environment=item['environment'], steps=item['steps'],
+                    requirements=[inventories['requirements'][k]['title'] for k in definition['requirementIds']],
+                    risks=[inventories['coreRisks'][k]['title'] for k in definition['coreRiskIds']],
+                    prerequisites=[p['name'] for p in item['prerequisites']],
+                    evidenceRequirements=item['evidenceRequirements'], **conditions)
+        semantic = session.digest([case, definition['data'], item['oracle'], item['dependencies'],
+                                   definition['requirementIds'], definition['coreRiskIds']])
+        asset = definition.get('executableRef')
+        if asset and (not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', asset)
+                      or any(p.startswith('.') for p in asset.split('/'))):
+            asset = None
+        defects = [dict(title=f['title'], cause=f['cause'], recurrenceCount=len(f.get('recurrences', ())))
+                   for f in scope.get('findings', ()) if f['obligation'] == identity]
+        case.update(version=definition['version'], definitionDigest=semantic, executableRef=asset,
+                    historicalFindings=defects, scopeStatus=item['scopeStatus'])
+        cases.append(case)
+    require(cases)
+    # Free-form text still needs the owner's exact approval. Obvious private
+    # references cannot be shared even if the host confirms the digest.
+    unsafe = (r'(?i)(?:file:|https?://|(?:^|[\s"=(])(?:/|~|[a-z]:\\|\.\./)|'
+              r'\b(?:password|secret|authorization|api[_-]?key|access[_-]?token)\s*[:=]|'
+              r'\b(?:bearer\s+|sk-|ghp_|github_pat_|mission-[0-9a-f]{24})|-----BEGIN |'
+              r'[\w.+-]+@[\w.-]+\.[a-z]{2,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})')
+    require(not re.search(unsafe, session.wire(cases).decode()))
+    return dict(candidate=scope['target']['commit'], scopePin=record['pin'], revision=scope['revision'],
+                registeredAt=record['registeredAt'], cases=cases, omitted=len(scope['obligations'])-len(cases))
+
+
+def library_cases(shares):
+    """Group independently registered definitions. Conflicts have no chosen winner."""
+    groups = {}
+    for ref, share in shares.items():
+        for raw in share['cases']:
+            versions = groups.setdefault(raw['id'].casefold(), {})
+            key = raw['version'], raw['definitionDigest']
+            entry = versions.setdefault(key, dict(raw, sources=[]))
+            entry['sources'].append(dict(source=ref, candidate=share['candidate'], scopePin=share['scopePin'],
+                                         registeredAt=share['registeredAt'], approvedAt=share['approvedAt'],
+                                         executableRef=raw['executableRef'], historicalFindings=raw['historicalFindings'],
+                                         scopeStatus=raw['scopeStatus']))
+    result = []
+    for versions in groups.values():
+        keys = sorted(versions)
+        numbers = [v for v, _ in keys]
+        # Do not infer a valid successor from a skipped parent, a collision, or
+        # a runner-only change passed off as a new definition.
+        conflict = numbers[0] != 1 or any(b != a + 1 or before == after
+                                          for (a, before), (b, after) in zip(keys, keys[1:]))
+        ordered = []
+        for key in keys:
+            row = versions[key]
+            # Assets and defect history belong to their actual source revision.
+            for field in ('executableRef', 'historicalFindings', 'scopeStatus'):
+                row.pop(field)
+            row['sources'].sort(key=lambda r: (r['registeredAt'], r['source']))
+            ordered.append(row)
+        latest = ordered[-1]
+        status = ('NEEDS_REVIEW' if conflict else 'UPDATED' if len(ordered) > 1 else
+                  'REUSED' if len(latest['sources']) > 1 else 'NEW')
+        result.append(dict(id=latest['id'], lifecycle=status, versions=ordered,
+                           selectedVersion=None if status == 'NEEDS_REVIEW' else latest['version'],
+                           applicability='REVIEW_REQUIRED', evidence='NOT_VERIFIED'))
+    return sorted(result, key=lambda c: (('P00', 'P0', 'P1', 'P2').index(c['versions'][-1]['priority']),
+                                         c['id'].casefold()))

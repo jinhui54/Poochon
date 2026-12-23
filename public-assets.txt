@@ -36,6 +36,12 @@ site/preview-3.2/index.html
 site/preview-3.2/poochon-install.py
 site/preview-3.2/poochon-kit.zip
 site/preview-3.2/poochon-preview.zip
+site/preview-3.3-p04.8/SHA256SUMS
+site/preview-3.3-p04.8/index.html
+site/preview-3.3-p04.8/poochon-install.py
+site/preview-3.3-p04.8/poochon-kit.zip
+site/preview-3.3-p04.8/poochon-preview.zip
+site/preview-3.3-p04.8/poochon-release.json
 site/preview-3.3/SHA256SUMS
 site/preview-3.3/index.html
 site/preview-3.3/poochon-install.py
@@ -67,6 +73,7 @@ tests/test_installation.py
 tests/test_lifecycle_report.py
 tests/test_mission_scope.py
 tests/test_professional_scope.py
+tests/test_project_library.py
 tests/test_recoverable_acceptance.py
 tests/test_release_check.py
 tests/test_remote_fallback.py

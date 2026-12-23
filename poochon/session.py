@@ -495,14 +495,8 @@ def project_entry(args):
         require(args.mission and not args.request)
         args.reopen=True
     if args.export_report:
-        export_directory=args.export_report.absolute()
         try:
-            require(export_directory.resolve(strict=True)==export_directory and export_directory.is_dir())
-            info=export_directory.stat()
-            require(info.st_uid==os.getuid() and not info.st_mode&0o077)
-            require(not export_directory.is_relative_to(Path.home()/'.poochon'))
-            require(not any((parent/'.git').exists() or (parent/'.git').is_symlink()
-                            for parent in (export_directory,*export_directory.parents)))
+            export_directory=private_export_directory(args.export_report)
         except (OSError,ValueError,RuntimeError) as error:
             raise ValueError('REPORT_EXPORT_DIRECTORY') from error
         labels=tuple(report_label(label) for label in (args.report_project,args.report_task))
@@ -618,9 +612,13 @@ def project_entry(args):
             handoff=readback.get('missionHandoff')
             if (projection.get('scope') and handoff and not readback.get('attachmentGaps')
                     and readback['status'] in ('AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED')):
-                readback.update(comparisonStatus=readback['status'],comparisonVerdict=readback['verdict'],
-                                status='SCOPE_'+handoff['state'],verdict=readback['missionVerdict'],
-                                next=handoff['nextAction'])
+                # A stand-alone scope needs no second control/variant design.
+                # Keep actual design responses and unresolved comparisons visible.
+                absent = (readback['status'] == 'AWAITING_LOCAL_DESIGN'
+                          and (readback.get('legacyComparison') or {}).get('reason') == 'NO_ORIGINAL_COMPARISON')
+                readback.update(comparisonStatus='NONE' if absent else readback['status'],
+                                comparisonVerdict=readback['verdict'], status='SCOPE_'+handoff['state'],
+                                verdict=readback['missionVerdict'], next=handoff['nextAction'])
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
@@ -808,6 +806,17 @@ def report_label(value):
             or label.lower().startswith(('sk-','ghp-','github-pat-'))):
         raise ValueError('REPORT_EXPORT_LABEL')
     return label
+
+
+def private_export_directory(path):
+    directory = path.absolute()
+    require(directory.resolve(strict=True) == directory and directory.is_dir())
+    info = directory.stat()
+    require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
+    require(not directory.is_relative_to(Path.home()/'.poochon'))
+    require(not any((parent/'.git').exists() or (parent/'.git').is_symlink()
+                    for parent in (directory, *directory.parents)))
+    return directory
 
 
 def export_current_report(folder, doc, report, directory, labels):
@@ -1069,7 +1078,7 @@ def assurance_handoff(result, view, comparison):
             recovery='READ_EXISTING_OPERATION_BEFORE_ANY_EXECUTION')
     return handoff
 
-def revision_at(root, path, ancestor=None, source=None, *, clean=False):
+def revision_at(root, path, ancestor=None, source=None, *, clean=False, project_key=False):
     """Select an explicit registered checkout of the very same repository."""
     env=dict(PATH='/usr/bin:/bin',GIT_NO_LAZY_FETCH='1',GIT_ALLOW_PROTOCOL='',
              GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')
@@ -1096,6 +1105,10 @@ def revision_at(root, path, ancestor=None, source=None, *, clean=False):
         blob=read(file,16*1024*1024)
         require(sha256(blob).hexdigest()==source['sha256'] and
                 git(path,'show',rev['commit']+':'+str(file.relative_to(path)))==blob)
+    if project_key:
+        info = common.stat()
+        require(info.st_uid == os.getuid())
+        return digest([os.getuid(), str(common), info.st_dev, info.st_ino, getattr(info, 'st_birthtime', None)])
     return rev
 
 
@@ -1456,26 +1469,67 @@ def snapshot(path):
     return dict(path=str(p),sha256=sha256(read(p,16*1024*1024)).hexdigest())
 
 
+_THREAD_ID = r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+
+
+def _native_records(thread):
+    """Only the named actor's original and resumed Codex transcripts."""
+    require(re.fullmatch(_THREAD_ID, thread))
+    directory = Path.home()/'.codex'/'sessions'
+    require(directory.resolve() == directory)
+    seen = set()
+    for path in directory.glob('*/*/*/rollout-*-' + thread + '*.jsonl'):
+        match = re.fullmatch(r'rollout-.+-' + thread + r'(?:_(' + _THREAD_ID + r'))?\.jsonl', path.name)
+        if not match:
+            continue
+        segment = match.group(1)
+        require(segment not in seen)
+        seen.add(segment)
+        require(path.resolve(strict=True) == path and path.is_file() and path.stat().st_uid == os.getuid()
+                and not path.stat().st_mode & 0o022)
+        with path.open('rb') as stream:
+            head = stream.readline(65537)
+        require(0 < len(head) <= 65536)
+        row = json.loads(head, object_pairs_hook=unique)
+        require(row['type'] == 'session_meta' and row['payload']['id'] == thread)
+        yield path, row['payload'], sha256(head).hexdigest()
+
+
 def native_session(thread):
-    """Read only the metadata of the actual Codex actor named in this operation."""
-    require(re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',thread))
-    directory=Path.home()/'.codex'/'sessions'
-    require(directory.resolve()==directory)
-    path,=directory.glob('*/*/*/rollout-*'+thread+'*.jsonl')
-    require(path.resolve(strict=True)==path and path.stat().st_uid==os.getuid()
-            and not path.stat().st_mode&0o022)
-    with path.open('rb') as log:
-        head=log.readline(65537)
-    require(0<len(head)<=65536)
-    row=json.loads(head,object_pairs_hook=unique)
-    require(row['type']=='session_meta' and row['payload']['id']==thread)
-    return path,row['payload'],sha256(head).hexdigest()
+    """Child ancestry still requires a single unambiguous native record."""
+    record, = _native_records(thread)
+    return record
+
+
+def _check_review_interpreter(prefix):
+    """Accept a direct Python call, optionally under the exact offline profile."""
+    if prefix[:1] == ['env']:
+        require(prefix[1:2] == ['POOCHON_OFFLINE=1'])
+        prefix = prefix[2:]
+        if prefix[:1] == ['/usr/bin/sandbox-exec']:
+            require(prefix[1:3] == ['-p', '(version 1)(allow default)(deny network*)'])
+            prefix = prefix[3:]
+    require(prefix and Path(prefix[0]).is_absolute() and
+            Path(prefix[0]).resolve(strict=True) == Path(sys.executable).resolve(strict=True) and
+            all(re.fullmatch('-[IBESs]+', x) for x in prefix[1:]))
 
 
 def native_review_call(actor, value, witness):
     """Corroborate a current literal native command, not a claim in its input file."""
     require(witness==snapshot(value)['sha256'])
-    path,_,header=native_session(actor)
+    # Never pick the newest transcript. Require a single live, matching
+    # tool call across all segments of the current native session.
+    matches = []
+    for path, _, header in _native_records(actor):
+        pin = _pending_review(path, header, witness)
+        if pin is not None:
+            matches.append(pin)
+    if len(matches) != 1:
+        raise ValueError('REVIEWER_HOST_UNVERIFIED')
+    return matches[0]
+
+
+def _pending_review(path, header, witness):
     with path.open('rb') as log:
         size=log.seek(0,os.SEEK_END)
         log.seek(max(0,size-524288))
@@ -1483,6 +1537,7 @@ def native_review_call(actor, value, witness):
             log.readline()
         lines=log.read(524288).splitlines()
     completed=set()
+    pending=[]
     for line in reversed(lines):
         if not (b'function_call' in line or b'custom_tool_call' in line):
             continue
@@ -1509,17 +1564,12 @@ def native_review_call(actor, value, witness):
         require(Path(payload['workdir']).resolve(strict=True)==Path.cwd().resolve())
         argv=shlex.split(payload['cmd'])
         require(len(argv)>len(sys.argv) and argv[-len(sys.argv):]==sys.argv)
-        prefix=argv[:-len(sys.argv)]
-        if prefix[:1]==['env']:
-            require(prefix[1:2]==['POOCHON_OFFLINE=1'])
-            prefix=prefix[2:]
-        require(prefix and Path(prefix[0]).is_absolute() and
-                Path(prefix[0]).resolve(strict=True)==Path(sys.executable).resolve(strict=True) and
-                all(re.fullmatch('-[IBEs]+',x) for x in prefix[1:]))
+        _check_review_interpreter(argv[:-len(sys.argv)])
         at=datetime.fromisoformat(event['timestamp'].replace('Z','+00:00'))
-        require(0<=(datetime.now(timezone.utc)-at).total_seconds()<=120)
-        return digest([header,item['call_id'],event['timestamp'],witness])
-    raise ValueError('REVIEWER_HOST_UNVERIFIED')
+        if 0 <= (datetime.now(timezone.utc) - at).total_seconds() <= 120:
+            pending.append(digest([header, item['call_id'], event['timestamp'], witness]))
+    require(len(pending) <= 1)
+    return pending[0] if pending else None
 
 
 def reviewer_history(original, state, doc, reply, request):
@@ -2322,3 +2372,283 @@ def coverage_report(folder, result, report_fields, base_output, coverage, *, wri
         save(output,rendered)
     require(read(output,1048576)==rendered)
     return output
+
+
+_LIBRARY_LIMIT = 4 * 1024 * 1024
+
+
+def _library_private(path):
+    require(path.resolve(strict=True) == path)
+    info = path.stat()
+    require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
+
+
+def _library_source(folder, mission, actor, project):
+    """Called only by the original owner under the original Mission lock."""
+    from obligations import library_projection
+
+    raw = read(folder/'request.json', 1048576)
+    request = sha256(raw).hexdigest()
+    doc = decode(raw, 1048576)
+    require(doc['mission'] == mission and doc['thread'] == actor and doc['project'] == project
+            and mission == 'mission-'+digest([project, actor, sha256(doc['original'].encode()).hexdigest()])[:24]
+            and doc['contractDigest'] == digest([doc['original'], doc['files']]))
+    state = decode(read(folder/'runs.json', 1048576), 1048576)
+    reviewer = read(folder/'reviewer').decode('ascii')
+    if (folder/'local-assignment').exists():
+        assignment = decode(read(folder/'local-assignment'), 4096)
+        require(assignment['request'] == request and assignment['reviewer'] == reviewer)
+        design = digest(assignment)
+        reply = decode(read(folder/'local-design.json'), 65536) if (folder/'local-design.json').exists() else None
+        require(reply is None or reply['assignment'] == design)
+    else:
+        receipt = decode(read(folder/'design.json', 131072), 131072)
+        dispatch = decode(read(folder/'dispatch.json', 131072), 131072)
+        reply = receipt['reply']
+        design = digest(reply)
+        require(dispatch['request'] == request and receipt['dispatch'] == digest(dispatch)
+                and read(folder/'design-pin').decode() == design)
+    _, reviewers, _ = reviewer_history(reviewer, state, doc, reply, request)
+    require(actor not in reviewers)
+    return library_projection(state, request, design, reviewers)
+
+
+def _library_export(directory, binding, rows):
+    directory = private_export_directory(directory)
+    summary = dict(v=1, kind='DEFINITION_REFERENCE_ONLY', binding=binding, cases=rows)
+    raw = wire(dict(summary, sha256=digest(summary)))
+    require(len(raw) <= _LIBRARY_LIMIT)
+    pin = sha256(raw).hexdigest()
+    output = directory / f'Poochon_cases_{pin[:16]}.json'
+    with tempfile.NamedTemporaryFile(dir=directory) as copy:
+        copy.write(raw)
+        copy.flush()
+        os.fsync(copy.fileno())
+        try:
+            os.link(copy.name, output)
+        except FileExistsError:
+            _library_private(output)
+            require(read(output, _LIBRARY_LIMIT) == raw)
+    return dict(path=str(output), sha256=pin, scope='DEFINITIONS_ONLY', originalsIncluded=False)
+
+
+def _library_restore_preview(path, binding, rows):
+    """Compare a portable snapshot without importing content, consent, or any result."""
+    path = path.absolute()
+    private_export_directory(path.parent)
+    _library_private(path)
+    snapshot = decode(read(path, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+    require(type(snapshot) is dict)
+    checksum = snapshot.pop('sha256')
+    require(checksum == digest(snapshot) and snapshot['kind'] == 'DEFINITION_REFERENCE_ONLY'
+            and set(snapshot) == {'v', 'kind', 'binding', 'cases'} and snapshot['binding'] == binding
+            and type(snapshot['cases']) is list)
+    # The library has case-insensitive IDs. One version number can refer to
+    # competing definitions. Snapshot equality never resolves such a conflict.
+    current = {}
+    unresolved = set()
+    for case in rows:
+        identity = case['id'].casefold()
+        if case['lifecycle'] == 'NEEDS_REVIEW':
+            unresolved.add(identity)
+        for row in case['versions']:
+            current.setdefault((identity, row['version']), {})[row['definitionDigest']] = row
+    changes = []
+    visited = set()
+    for case in snapshot['cases']:
+        require(type(case) is dict and re.fullmatch(r'[A-Za-z][A-Za-z0-9_.:-]{0,63}', case['id'])
+                and type(case['versions']) is list and case['versions'])
+        identity = case['id'].casefold()
+        require(identity not in visited)
+        visited.add(identity)
+        seen = set()
+        for version in case['versions']:
+            require(type(version) is dict and type(version['id']) is str)
+            number, pin = version['version'], version['definitionDigest']
+            require(type(number) is int and number > 0 and version['id'].casefold() == identity
+                    and re.fullmatch('[a-f0-9]{64}', pin) and (number, pin) not in seen)
+            seen.add((number, pin))
+            candidates = current.get((identity, number), {})
+            match = candidates.get(pin)
+            status = ('REVIEW_REQUIRED' if not candidates else
+                      'IDENTICAL' if match is not None and wire(match) == wire(version) else 'CONFLICT')
+            changes.append(dict(id=case['id'], version=number, definitionDigest=pin, status=status,
+                                needsReview=identity in unresolved or status != 'IDENTICAL'))
+    return changes
+
+
+def _library_asset_checks(root, cases):
+    """Compare tracked test references on request. No scripts, hooks, filters or network."""
+    git = ['/usr/bin/git', '--no-replace-objects', '-c', 'core.hooksPath=/dev/null',
+           '-c', 'core.fsmonitor=false', '-C', str(root)]
+    env = dict(PATH='/usr/bin:/bin', GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='',
+               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_LITERAL_PATHSPECS='1')
+
+    def run(*args, data=None):
+        return subprocess.check_output([*git, *args], env=env, timeout=8, input=data, stderr=subprocess.DEVNULL)
+
+    def blob(revision, ref):
+        require(re.fullmatch('[a-f0-9]{40}', revision))
+        record = run('ls-tree', '-z', revision, '--', ref)
+        info, name = record.split(b'\t')
+        mode, kind, oid = info.split()
+        require(name == os.fsencode(ref) + b'\0' and mode in (b'100644', b'100755') and kind == b'blob')
+        return mode, oid
+
+    def compare(revision, ref):
+        if not ref:
+            return 'NO_REFERENCE'
+        require(re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', ref)
+                and all(not part.startswith('.') for part in ref.split('/')))
+        path = root / ref
+        require(path.resolve(strict=True) == path)
+        mode, oid = blob(head, ref)
+        if run('hash-object', '--no-filters', '--stdin', data=read(path, 16*1024*1024)).strip() != oid:
+            return 'LOCAL_CHANGE'
+        if bool(path.stat().st_mode & 0o100) != (mode == b'100755'):
+            return 'LOCAL_CHANGE'
+        return 'SAME_FILE' if blob(revision, ref) == (mode, oid) else 'CHANGED'
+
+    head = run('rev-parse', 'HEAD').decode().strip()
+    checks, cache = [], {}
+    for case in cases:
+        for version in case['versions']:
+            for source in version['sources']:
+                key = source['candidate'], source['executableRef']
+                if key not in cache:
+                    try:
+                        cache[key] = compare(*key)
+                    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+                        cache[key] = 'UNAVAILABLE'
+                checks.append(dict(case=case['id'], version=version['version'], source=source['source'],
+                                   ref=key[1], original=key[0], current=head, status=cache[key], executed=False))
+    require(run('rev-parse', 'HEAD').decode().strip() == head)
+    return checks
+
+
+def project_library(args):
+    """Project only opt-in summaries. All reviewer operations stay in project_entry."""
+    from obligations import library_cases, PROFESSIONAL_TYPES
+    from display import render_library, library_terms
+
+    os.umask(0o077)
+    actor = os.getenv('CODEX_THREAD_ID') or os.getenv('CODEX_SESSION_ID')
+    root = Path.cwd().resolve()
+    require(actor and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
+            and (root/'.git').exists() and not (root/'.git').is_symlink())
+    require(re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,39}', args.collection))
+    mission = args.share or args.preview or args.revoke
+    require(not mission or re.fullmatch('mission-[0-9a-f]{24}', mission))
+    require((args.approve is not None) == (args.share is not None))
+    require(len(args.search) <= 240 and (not args.test_type or args.test_type.upper() in PROFESSIONAL_TYPES))
+    require(not (mission or args.restore_preview) or not (args.search or args.priority or args.test_type or args.updated))
+    require(not args.check_assets or not (mission or args.restore_preview or args.export))
+    try:
+        project = revision_at(root, root, project_key=True)
+    except subprocess.SubprocessError as error:
+        raise ValueError('LIBRARY_PROJECT') from error
+    binding = digest([project, args.collection])
+    home = Path.home()/'.poochon'
+    directory = home/'libraries'/binding
+    require(directory.resolve() == directory and not directory.is_relative_to(root))
+    for parent in (home, directory.parent, directory):
+        parent.mkdir(mode=0o700, exist_ok=True)
+        _library_private(parent)
+    result = dict(remote='NOT_CALLED', verdict='NOT_VERIFIED', collection=args.collection,
+                  scope='LOCAL_DEFINITION_REFERENCES_ONLY', project=project, matched=0, cases=[])
+    lock = os.open(directory/'lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(lock, 'r+b') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        index = directory/'approved.json'
+        html = directory/'library.html'
+        require(not index.is_symlink() and not html.is_symlink())
+        catalog = dict(v=1, binding=binding, shares={}, revocations={})
+        if index.exists():
+            _library_private(index)
+            catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+            pin = catalog.pop('sha256')
+            require(pin == digest(catalog) and catalog['binding'] == binding
+                    and set(catalog) == {'v', 'binding', 'shares', 'revocations'})
+        shares = catalog['shares']
+
+        def persist():
+            raw = wire(dict(catalog, sha256=digest(catalog)))
+            require(len(raw) <= _LIBRARY_LIMIT)
+            html.unlink(missing_ok=True)
+            save(index, raw)
+
+        def check_lineage(candidate):
+            try:
+                require(revision_at(root, root, candidate, project_key=True) == project)
+            except subprocess.SubprocessError as error:
+                raise ValueError('LIBRARY_PROJECT') from error
+
+        if mission:
+            owner = digest(str(root))
+            source = digest([binding, owner, actor, mission])
+            if args.revoke:
+                require(source in shares)
+                prior = shares.pop(source)
+                catalog['revocations'][source] = dict(approvedAt=prior['approvedAt'],
+                                                        revokedAt=datetime.now(timezone.utc).isoformat())
+                persist()
+                return dict(result, status='REVOKED', source=source)
+            folder = home/'requests'/owner/digest(actor)/mission
+            for parent in (folder.parents[2], folder.parents[1], folder.parent, folder):
+                _library_private(parent)
+            with os.fdopen(os.open(folder/'lock', os.O_RDONLY | os.O_NOFOLLOW), 'rb') as original:
+                fcntl.flock(original, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                projection = _library_source(folder, mission, actor, owner)
+                check_lineage(projection['candidate'])
+                approval = digest([catalog, source, projection])
+                if args.preview:
+                    return dict(result, status='REVIEW_BEFORE_SHARING', source=source, approvalSha256=approval,
+                                matched=len(projection['cases']), **projection)
+                require(args.approve == approval)
+                if source in shares:
+                    prior = shares[source]
+                    require(prior['revision'] <= projection['revision'] and
+                            (prior['revision'] != projection['revision'] or prior['scopePin'] == projection['scopePin']))
+                shares[source] = dict(projection, approvedAt=datetime.now(timezone.utc).isoformat())
+                persist()
+                return dict(result, status='SHARED', source=source, matched=len(projection['cases']))
+
+        for candidate in {share['candidate'] for share in shares.values()}:
+            check_lineage(candidate)
+        cases = library_cases(shares)
+        if args.restore_preview:
+            changes = _library_restore_preview(args.restore_preview, binding, cases)
+            return dict(result, status='RESTORE_PREVIEW_ONLY', changes=changes, imported=False)
+        selected = []
+        for case in cases:
+            current = case['versions'][-1:] if case['selectedVersion'] else case['versions']
+            if not any((not args.priority or row['priority'] == args.priority or
+                        args.priority == 'critical' and row['priority'] in ('P00', 'P0'))
+                       and (not args.test_type or row['primaryTestType'] == args.test_type.upper())
+                       for row in current):
+                continue
+            if args.updated and case['lifecycle'] != 'UPDATED':
+                continue
+            if args.search.strip().lower() in library_terms(case):
+                selected.append(case)
+        result.update(status='AVAILABLE' if shares else 'EMPTY', cases=selected, matched=len(selected),
+                      visibleTotal=len(cases), approvedSources=len(shares))
+        if args.check_assets:
+            result['assetChecks'] = _library_asset_checks(root, selected)
+        if args.export:
+            require(selected)
+            result['export'] = _library_export(args.export, binding, selected)
+        if shares:
+            # One canonical local view. A filter is a link, never a write to the shared content.
+            revision = digest(cases)
+            raw = render_library(dict(result, cases=cases, viewRevision=revision)).encode()
+            require(len(raw) <= 4 * _LIBRARY_LIMIT)
+            if not html.exists() or read(html, 4 * _LIBRARY_LIMIT) != raw:
+                save(html, raw)
+            view = html.as_uri()
+            if len(selected) != len(cases):
+                chosen = {case['id'] for case in selected}
+                rows = ','.join(str(i) for i, case in enumerate(cases) if case['id'] in chosen)
+                view += '#' + revision + '.' + rows
+            result['html'] = dict(path=str(html), sha256=sha256(raw).hexdigest(), view=view)
+        return result

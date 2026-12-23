@@ -1725,7 +1725,7 @@ def _current_business_cases(projection, zh=False):
         priority, status, kind = _case_dimensions(row)
         classes = " ".join(tokens[i,value] for i,value in enumerate((priority,status,kind)))
         heading = _current_case_title(row) if not row.get("definition") else f"{_case_key(row)} · {_case_name(row)}"
-        cards.append(f'<details class="case {classes}"><summary>{state_label} · {escape(heading)}'
+        cards.append(f'<details class="case {classes}" id="report-case-{len(cards)}"><summary>{state_label} · {escape(heading)}'
                      + f'<small>{escape(priority)} · {escape(kind)}</small></summary>{detail}{conclusion}</details>')
     if not cards:
         return coverage
@@ -2257,6 +2257,7 @@ def render_current_quality(view):
         + _contribution(view, projection, zh)
         + _quality_result_links(view.get("artifactLinks"), current_links, current_legacy, zh)
         + _current_business_cases(projection, zh)
+        + _mission_library(projection, zh)
         + _instructions(projection, zh, view)
         + _current_comparison(view)
         + '<details><summary>' + ("已确认缺陷、历史失败和复验" if zh else "Findings, previous failures and retests") + '</summary>'
@@ -2453,3 +2454,141 @@ h2,h3{break-after:avoid}}
 _QUALITY_TABS = """<h1>Poochon Quality Report</h1>
 <input type="radio" name="view" id="results" checked><label for="results">Test Results</label>
 <input type="radio" name="view" id="process"><label for="process">Quality Process</label>"""
+
+
+def _mission_library(projection, zh):
+    """This static report can show only its own scope, without opting a project in."""
+    if not projection.get('scope'):
+        return ''
+    labels = []
+    for number, case in enumerate(sorted(projection['obligations'], key=_attention)):
+        definition = case.get('definition', {})
+        version = definition.get('version')
+        label = f"v{version}" if version else ("版本未知" if zh else "Version unknown")
+        label += (" · 已冻结" if zh else " · Frozen") if case.get('planFreeze') else (
+            " · 待复核" if zh else " · Review required")
+        labels.append(f'<li><a href="#report-case-{number}">{text(case["case"]["id"])} · '
+                      f'{text(_case_name(case))}</a> · {label}</li>')
+    heading = "查看项目案例库" if zh else "View project test library"
+    note = ("这里只显示本报告的案例。查看同项目已获准的案例和历史，可向宿主提出“$poochon 显示我的测试案例库”。"
+            if zh else "This snapshot shows only this Mission. To search all approved definitions and versions, "
+            "ask your host “$poochon Show my test library.”")
+    return f'<details><summary>{heading}</summary><p>{note}</p><ul>{"".join(labels)}</ul></details>'
+
+
+def library_terms(case):
+    """Only human-readable definition text is searchable, never raw JSON or private bindings."""
+    terms = [case['id'], case['lifecycle'].replace('_', ' ')]
+    for row in case['versions']:
+        terms.extend([f"v{row['version']}", row['priority'], row['primaryTestType'], row['businessTitle'],
+                      row['objective'], row['purpose'], row['risk'], row['environment'], row['method'], row['expected']])
+        for key in ('requirements', 'risks', 'prerequisites', 'steps', 'failWhen', 'blockWhen', 'evidenceRequirements'):
+            terms.extend(row[key])
+        for source in row['sources']:
+            terms.append(source['executableRef'] or '')
+            for finding in source['historicalFindings']:
+                terms.extend((finding['title'], finding['cause']))
+    return '\n'.join(terms).lower()
+
+
+_LIBRARY_FILTER = """const cases = [...document.querySelectorAll('[data-case]')];
+const field = id => document.getElementById(id);
+let selected = null;
+function filter() {
+  const query = field('search').value.toLowerCase().trim();
+  let matches = 0;
+  for (const card of cases) {
+    card.hidden = (selected !== null && !selected.has(card.dataset.row)) ||
+      !card.dataset.terms.includes(query) ||
+      ['priority', 'type', 'state'].some(id => field(id).value && field(id).value !== card.dataset[id]);
+    if (!card.hidden) matches++;
+  }
+  field('count').textContent = matches + ' of ' + cases.length + ' shown';
+}
+function restoreView() {
+  const [stamp, indices] = location.hash.slice(1).split('.');
+  selected = indices !== undefined && stamp === field('count').dataset.revision ?
+    new Set(indices.split(',')) : null;
+  field('reset').hidden = !location.hash;
+  field('notice').textContent = location.hash && !selected ?
+    'The library changed. Showing the current cases. Search again to narrow them.' : '';
+  filter();
+}
+document.querySelector('.filters').addEventListener('input', filter);
+field('reset').addEventListener('click', () => {
+  ['priority','type','state','search'].forEach(id => field(id).value = '');
+  location.hash = '';
+  restoreView();
+});
+window.addEventListener('hashchange', restoreView);
+restoreView();"""
+
+
+def render_library(result):
+    """A private, local view with fixed, CSP-pinned controls. All case text is inert."""
+    script = b64encode(sha256(_LIBRARY_FILTER.encode()).digest()).decode('ascii')
+    head = _QUALITY_DOCUMENT.replace('<html lang="zh-CN">', '<html lang="en">').replace(
+        'Poochon 当前质量报告', 'Poochon project test library').replace(
+        "default-src 'none';", f"default-src 'none'; script-src 'sha256-{script}';", 1)
+    rows = result['cases']
+    labels = {'priority': 'Priority', 'type': 'Type', 'state': 'Activity'}
+    values = {key: set() for key in labels}
+    cards = []
+    for case in rows:
+        current = case['versions'][-1]
+        priority, kind, state = current['priority'], current['primaryTestType'], case['lifecycle']
+        if state == 'NEEDS_REVIEW':
+            priority = 'Review' if len({v['priority'] for v in case['versions']}) > 1 else priority
+            kind = 'Review' if len({v['primaryTestType'] for v in case['versions']}) > 1 else kind
+        for key, value in zip(labels, (priority, kind, state)):
+            values[key].add(value)
+        versions = []
+        for row in reversed(case['versions']):
+            sources = []
+            for entry in row['sources']:
+                findings = [f'{item["title"]} · {item["cause"]} · {item["recurrenceCount"]} recorded recurrences'
+                            for item in entry['historicalFindings']]
+                asset = text(entry['executableRef']) if entry['executableRef'] else "No portable reference"
+                sources.append('<article><h3>Original scope and assets</h3>' + facts(
+                    ('Scope', text(entry['scopeStatus'])), ('Registered', text(entry['registeredAt'])),
+                    ('Approved for reuse', text(entry['approvedAt'])), ('Candidate', text(entry['candidate'][:12])),
+                    ('Test reference', asset), ('Source', text(entry['source'][:16])),
+                    ('Scope pin', text(entry['scopePin'][:16]))) +
+                    ('<h3>Recorded defect history</h3>' + _quality_list(findings) if findings else '') + '</article>')
+            description = facts(
+                ('Objective', text(row['objective'])), ('Purpose', text(row['purpose'])), ('Risk', text(row['risk'])),
+                ('Requirements', _quality_list(row['requirements']) or 'Unknown'),
+                ('Core risks', _quality_list(row['risks']) or 'Unknown'),
+                ('Environment', text(row['environment'])), ('Method', text(row['method'])),
+                ('Prerequisites', _quality_list(row['prerequisites']) or 'None listed'),
+                ('Steps', _quality_list(row['steps'])), ('Expected', text(row['expected'])),
+                ('Fail when', _quality_list(row['failWhen'])), ('Blocked when', _quality_list(row['blockWhen'])),
+                ('Evidence needed', _quality_list(row['evidenceRequirements'])))
+            versions.append(f'<details><summary>v{row["version"]} · {text(row["businessTitle"])} · '
+                            f'{text(row["priority"])} · {text(row["primaryTestType"])}</summary>'
+                            + description + ''.join(sources) + '</details>')
+        title = ('Conflicting or incomplete versions. Review all entries.' if state == 'NEEDS_REVIEW'
+                 else current['businessTitle'])
+        cards.append(f'<details data-case data-row="{len(cards)}" data-terms="{escape(library_terms(case))}" '
+                     f'data-priority="{escape(priority)}" data-type="{escape(kind)}" '
+                     f'data-state="{escape(state)}"><summary>{text(case["id"])} · {text(title)}'
+                     f'<small>{text(priority)} · {text(kind)} · {text(state.replace("_", " ").title())}'
+                     f' · {len(versions)} {"definition" if len(versions) == 1 else "definitions"}</small></summary>{"".join(versions)}</details>')
+    selectors = []
+    for key, label in labels.items():
+        options = ''.join(f'<option value="{escape(v)}">{text(v.replace("_", " ").title() if key == "state" else v)}</option>'
+                          for v in sorted(values[key]))
+        selectors.append(f'<label>{label}<select id="{key}"><option value="">All</option>{options}</select></label>')
+    return (head + '<style>input#search{position:static;clip-path:none;width:14rem;max-width:60vw;height:2.5rem;'
+            'border:1px solid #abbdcd;border-radius:.4rem;padding:.5rem;font:inherit}input#search:focus-visible{outline:2px solid #225899}'
+            '[data-case]>summary small{display:block;padding-left:1rem;font-weight:450}'
+            'details details{padding-inline:.75rem;background:#f5f8fb}article{padding-bottom:1rem}</style>'
+            '<h1>Project test library</h1><section class="summary"><h2>' + text(result['collection']) + '</h2>'
+            f'<p>{len(rows)} approved cases &nbsp; Approved sources · {result["approvedSources"]}</p>'
+            '<p>Check the current requirements, scripts and evidence before reuse. '
+            'Past findings describe earlier candidates. No permission carries over.</p>'
+            '<small>Only approved summaries are visible. Exported copies remain available after revocation.</small></section>'
+            '<section><div class="filters"><label>Search<input type="search" id="search"></label>' + ''.join(selectors)
+            + '<button id="reset" type="button" hidden>Show all cases</button></div><p id="notice"></p>'
+            + f'<p id="count" data-revision="{result["viewRevision"]}" role="status"></p>' + ''.join(cards)
+            + '</section></main><script>' + _LIBRARY_FILTER + '</script></body></html>')

@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.7"
+BUILD = "r2.3-preview.3.3-p04.8"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 STABLE_RELEASE_API = "/repos/jinhui54/Poochon/releases/latest"
 STABLE_MANIFEST = "poochon-release.json"
@@ -464,6 +464,21 @@ def main():
     parser = Parser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("status", help="Check local installation only.")
+    library = commands.add_parser("library", allow_abbrev=False,
+                                  help="View approved local case definitions. No remote call or new test.")
+    library.add_argument("--collection", required=True)
+    selection = library.add_mutually_exclusive_group()
+    for action in ("preview", "share", "revoke"):
+        selection.add_argument("--" + action, metavar="MISSION")
+    selection.add_argument("--export", type=Path, metavar="PRIVATE_DIRECTORY")
+    selection.add_argument("--restore-preview", type=Path, metavar="PRIVATE_JSON")
+    library.add_argument("--approve", metavar="SHA256")
+    library.add_argument("--search", default="")
+    library.add_argument("--priority", choices=("P00", "P0", "P1", "P2", "critical"))
+    library.add_argument("--type", dest="test_type")
+    library.add_argument("--updated", action="store_true")
+    library.add_argument("--check-assets", action="store_true",
+                         help="Compare selected local test files with their source revisions. Never run them.")
     usage = commands.add_parser("usage", allow_abbrev=False, help="Manage optional project activity sharing. Off by default.")
     usage.add_argument("mode", choices=("on", "off", "status"), nargs="?", default="status")
     diagnostics = commands.add_parser("doctor", allow_abbrev=False, help="Check this local installation and Git project.")
@@ -529,6 +544,17 @@ def main():
     run.add_argument('--show',metavar='MISSION')
     trial.add_argument('--related',metavar='MISSION')
     args = parser.parse_args()
+    if args.command == "library":
+        if (args.approve is not None) != (args.share is not None):
+            parser.error("Sharing requires an approved preview")
+        try:
+            import session
+            result = session.project_library(args)
+            print(json.dumps(dict(result, clientVersion=BUILD), ensure_ascii=False, allow_nan=False))
+            return 0
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError):
+            print("Could not open the requested local library. Check this project, the selected collection and the owner's approval. The original check stays unchanged.", file=sys.stderr)
+            return 2
     if args.command == "usage":
         try:
             import session

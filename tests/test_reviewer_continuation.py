@@ -260,8 +260,15 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertNotIn('assuranceSnapshot', old)
         self.assertEqual(mission_files(), originals)
 
-        candidate_installer = product / 'site' / 'preview-3.3' / 'poochon-install.py'
-        self.assertIn('Upgraded', install(candidate_installer, '--upgrade'))
+        # The website intentionally stays on the published client during development.
+        stable = product / 'site' / 'preview-3.3' / 'poochon-install.py'
+        self.assertIn('Upgraded', install(stable, '--upgrade'))
+        stable_view = read_installed()
+        self.assertEqual(stable_view['clientVersion'], 'r2.3-preview.3.3-p04.7')
+        self.assertEqual(stable_view['businessObligations']['scope']['pin'], current_pin)
+        self.assertEqual(stable_view['missionVerdict'], 'PARTIAL')
+        self.assertEqual(mission_files(), originals)
+        self.assertIn('Upgraded', install(product / 'install.py', '--upgrade'))
         recovered = read_installed()
         self.assertEqual(recovered['clientVersion'], successor['clientVersion'])
         self.assertEqual((recovered['missionVerdict'], recovered['acceptance']), ('PARTIAL', 'OPEN'))
@@ -363,6 +370,89 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertEqual(compared["scope"], "REVIEWED_OBSERVATIONS_ONLY")
         self.assertEqual(compared["acceptance"], "OPEN")
         self.assertEqual(self.cli(OWNER, "--continue", "--mission", self.mission), compared)
+
+
+
+class NativeReviewFrameTest(unittest.TestCase):
+    def test_associated_rollouts_are_not_the_current_actor(self):
+        from unittest.mock import patch
+        import test_business_obligations as product
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d).resolve()
+            sessions = home / '.codex/sessions/2026/01/02'
+            sessions.mkdir(parents=True)
+            current = sessions / ('rollout-one-' + OWNER + '.jsonl')
+            extra = sessions / ('rollout-one-' + OWNER + '_unrelated.jsonl')
+            extra.write_text('unrelated context, never read')
+            current.write_text(json.dumps(dict(type='session_meta', payload=dict(id=OWNER))) + '\n')
+            with patch.object(Path, 'home', return_value=home):
+                native = product.session.native_session
+                self.assertEqual(current, native(OWNER)[0])
+                duplicate = sessions / ('rollout-two-' + OWNER + '.jsonl')
+                duplicate.write_bytes(current.read_bytes())
+                with self.assertRaises(ValueError):
+                    native(OWNER)
+                current.unlink()
+                duplicate.write_text(json.dumps(dict(type='session_meta', payload=dict(id=OTHER))))
+                with self.assertRaises(ValueError):
+                    native(OWNER)
+
+    def test_only_a_unique_pending_frame_can_select_a_resumed_transcript(self):
+        from unittest.mock import patch
+        from datetime import datetime, timedelta, timezone
+        import shlex
+        import test_business_obligations as product
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            sessions = root / '.codex/sessions/2026/02/02'
+            sessions.mkdir(parents=True)
+            first = sessions / ('rollout-one-' + OWNER + '.jsonl')
+            resumed = sessions / ('rollout-two-' + OWNER + '_' + OTHER + '.jsonl')
+            header = json.dumps(dict(type='session_meta', payload=dict(id=OWNER))) + '\n'
+            proof = root / 'request.dat'
+            proof.write_text('isolated test')
+            pin = product.session.snapshot(proof)['sha256']
+            argv = [str(base.CLI), '--host-witness', pin]
+            payload = dict(name='exec_command', type='function_call', call_id='frame', arguments=json.dumps(
+                dict(workdir=str(Path.cwd()), cmd=shlex.join([sys.executable, '-ISB'] + argv))))
+            current = datetime.now(timezone.utc)
+            def frame(when, item):
+                return json.dumps(dict(type='response_item', timestamp=when.isoformat(), payload=item)) + '\n'
+            pending = frame(current, payload)
+            closed = frame(current, dict(type='function_call_output', call_id='frame'))
+            with patch.object(Path, 'home', return_value=root), patch.object(sys, 'argv', argv):
+                witness = product.session.native_review_call
+                first.write_text(header + pending + closed)
+                resumed.write_text(header + pending)
+                self.assertEqual(len(witness(OWNER, proof, pin)), 64)
+                resumed.write_text(header + pending + frame(current, dict(payload, call_id='concurrent')))
+                with self.assertRaises(ValueError):
+                    witness(OWNER, proof, pin)
+                resumed.write_text(header + pending)
+                first.write_text(header + pending)
+                with self.assertRaises(ValueError):
+                    witness(OWNER, proof, pin)
+                first.write_text(header + frame(current - timedelta(minutes=4), payload))
+                resumed.write_text(header + pending + closed)
+                with self.assertRaises(ValueError):
+                    witness(OWNER, proof, pin)
+                resumed.write_text(header.replace(OWNER, ORIGINAL) + pending)
+                with self.assertRaises(ValueError):
+                    witness(OWNER, proof, pin)
+
+    def test_literal_offline_sandbox_keeps_native_interpreter_checks(self):
+        import test_business_obligations as product
+        python = [str(Path(sys.executable).resolve()), '-ISB']
+        bound = ['env', 'POOCHON_OFFLINE=1']
+        profile = ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']
+        check = product.session._check_review_interpreter
+        for prefix in (python, bound + python, bound + profile + python):
+            check(prefix)
+        for prefix in (profile + python, bound + profile[:-1] + ['(version 1)(allow default)'] + python,
+                       bound + profile + ['sh', '-c'] + python, bound + ['HOME=other'] + python,
+                       bound + profile + python + ['-c'], ['env', 'POOCHON_OFFLINE=0'] + python):
+            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+                check(prefix)
 
 
 if __name__ == "__main__":
