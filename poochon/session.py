@@ -2422,7 +2422,7 @@ def _library_restore_preview(path, binding, rows):
 def project_library(args):
     """Project only opt-in summaries. All reviewer operations stay in project_entry."""
     from obligations import library_cases, PROFESSIONAL_TYPES
-    from display import render_library
+    from display import render_library, library_terms
 
     os.umask(0o077)
     actor = os.getenv('CODEX_THREAD_ID') or os.getenv('CODEX_SESSION_ID')
@@ -2521,7 +2521,7 @@ def project_library(args):
                 continue
             if args.updated and case['lifecycle'] != 'UPDATED':
                 continue
-            if args.search.strip().casefold() in wire(case).decode().casefold():
+            if args.search.strip().lower() in library_terms(case):
                 selected.append(case)
         result.update(status='AVAILABLE' if shares else 'EMPTY', cases=selected, matched=len(selected),
                       visibleTotal=len(cases), approvedSources=len(shares))
@@ -2529,8 +2529,16 @@ def project_library(args):
             require(selected)
             result['export'] = _library_export(args.export, binding, selected)
         if shares:
-            raw = render_library(result).encode()
+            # One canonical local view. A filter is a link, never a write to the shared content.
+            revision = digest(cases)
+            raw = render_library(dict(result, cases=cases, viewRevision=revision)).encode()
             require(len(raw) <= 4 * _LIBRARY_LIMIT)
-            save(html, raw)
-            result['html'] = dict(path=str(html), sha256=sha256(raw).hexdigest())
+            if not html.exists() or read(html, 4 * _LIBRARY_LIMIT) != raw:
+                save(html, raw)
+            view = html.as_uri()
+            if len(selected) != len(cases):
+                chosen = {case['id'] for case in selected}
+                rows = ','.join(str(i) for i, case in enumerate(cases) if case['id'] in chosen)
+                view += '#' + revision + '.' + rows
+            result['html'] = dict(path=str(html), sha256=sha256(raw).hexdigest(), view=view)
         return result

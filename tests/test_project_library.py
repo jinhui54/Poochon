@@ -132,6 +132,25 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual(original, self.state.read_bytes())
         self.library('--share', self.mission, '--approve', preview['approvalSha256'], blocked=True)
 
+    def test_queries_match_visible_text_and_leave_original_view_unchanged(self):
+        self.publish()
+        full = self.library()
+        path = Path(full['html']['path'])
+        original = path.read_bytes(), path.stat().st_ino
+        for term in ('scopePin', 'definitionDigest', 'REVIEW_REQUIRED'):
+            filtered = self.library('--search', term)
+            self.assertEqual(0, filtered['matched'])
+            self.assertEqual(original, (path.read_bytes(), path.stat().st_ino))
+            self.assertEqual(full['html']['path'], filtered['html']['path'])
+            self.assertIn('#', filtered['html']['view'])
+            self.assertNotIn(term, filtered['html']['view'])
+        for term in ('Sealed parcels', 'P00', 'tests/pickup.py', 'unsealed parcel', 'C01'):
+            self.assertEqual(1, self.library('--search', term)['matched'], term)
+        self.assertEqual(original, (path.read_bytes(), path.stat().st_ino))
+        self.assertEqual(path.as_uri(), full['html']['view'])
+        self.library('--revoke', self.mission)
+        self.assertFalse(path.exists())
+
     def test_full_version_history_no_inherited_result_and_no_winner_for_conflicts(self):
         self.publish()
         self.publish(host.OTHER)

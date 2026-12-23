@@ -260,8 +260,15 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertNotIn('assuranceSnapshot', old)
         self.assertEqual(mission_files(), originals)
 
-        candidate_installer = product / 'site' / 'preview-3.3' / 'poochon-install.py'
-        self.assertIn('Upgraded', install(candidate_installer, '--upgrade'))
+        # The website intentionally stays on the published client during development.
+        stable = product / 'site' / 'preview-3.3' / 'poochon-install.py'
+        self.assertIn('Upgraded', install(stable, '--upgrade'))
+        stable_view = read_installed()
+        self.assertEqual(stable_view['clientVersion'], 'r2.3-preview.3.3-p04.7')
+        self.assertEqual(stable_view['businessObligations']['scope']['pin'], current_pin)
+        self.assertEqual(stable_view['missionVerdict'], 'PARTIAL')
+        self.assertEqual(mission_files(), originals)
+        self.assertIn('Upgraded', install(product / 'install.py', '--upgrade'))
         recovered = read_installed()
         self.assertEqual(recovered['clientVersion'], successor['clientVersion'])
         self.assertEqual((recovered['missionVerdict'], recovered['acceptance']), ('PARTIAL', 'OPEN'))

@@ -2476,20 +2476,52 @@ def _mission_library(projection, zh):
     return f'<details><summary>{heading}</summary><p>{note}</p><ul>{"".join(labels)}</ul></details>'
 
 
+def library_terms(case):
+    """Only human-readable definition text is searchable, never raw JSON or private bindings."""
+    terms = [case['id'], case['lifecycle'].replace('_', ' ')]
+    for row in case['versions']:
+        terms.extend([f"v{row['version']}", row['priority'], row['primaryTestType'], row['businessTitle'],
+                      row['objective'], row['purpose'], row['risk'], row['environment'], row['method'], row['expected']])
+        for key in ('requirements', 'risks', 'prerequisites', 'steps', 'failWhen', 'blockWhen', 'evidenceRequirements'):
+            terms.extend(row[key])
+        for source in row['sources']:
+            terms.append(source['executableRef'] or '')
+            for finding in source['historicalFindings']:
+                terms.extend((finding['title'], finding['cause']))
+    return '\n'.join(terms).lower()
+
+
 _LIBRARY_FILTER = """const cases = [...document.querySelectorAll('[data-case]')];
 const field = id => document.getElementById(id);
+let selected = null;
 function filter() {
   const query = field('search').value.toLowerCase().trim();
   let matches = 0;
   for (const card of cases) {
-    card.hidden = !card.textContent.toLowerCase().includes(query) ||
+    card.hidden = (selected !== null && !selected.has(card.dataset.row)) ||
+      !card.dataset.terms.includes(query) ||
       ['priority', 'type', 'state'].some(id => field(id).value && field(id).value !== card.dataset[id]);
     if (!card.hidden) matches++;
   }
   field('count').textContent = matches + ' of ' + cases.length + ' shown';
 }
+function restoreView() {
+  const [stamp, indices] = location.hash.slice(1).split('.');
+  selected = indices !== undefined && stamp === field('count').dataset.revision ?
+    new Set(indices.split(',')) : null;
+  field('reset').hidden = !location.hash;
+  field('notice').textContent = location.hash && !selected ?
+    'The library changed. Showing the current cases. Search again to narrow them.' : '';
+  filter();
+}
 document.querySelector('.filters').addEventListener('input', filter);
-filter();"""
+field('reset').addEventListener('click', () => {
+  ['priority','type','state','search'].forEach(id => field(id).value = '');
+  location.hash = '';
+  restoreView();
+});
+window.addEventListener('hashchange', restoreView);
+restoreView();"""
 
 
 def render_library(result):
@@ -2537,7 +2569,8 @@ def render_library(result):
                             + description + ''.join(sources) + '</details>')
         title = ('Conflicting or incomplete versions. Review all entries.' if state == 'NEEDS_REVIEW'
                  else current['businessTitle'])
-        cards.append(f'<details data-case data-priority="{escape(priority)}" data-type="{escape(kind)}" '
+        cards.append(f'<details data-case data-row="{len(cards)}" data-terms="{escape(library_terms(case))}" '
+                     f'data-priority="{escape(priority)}" data-type="{escape(kind)}" '
                      f'data-state="{escape(state)}"><summary>{text(case["id"])} · {text(title)}'
                      f'<small>{text(priority)} · {text(kind)} · {text(state.replace("_", " ").title())}'
                      f' · {len(versions)} {"definition" if len(versions) == 1 else "definitions"}</small></summary>{"".join(versions)}</details>')
@@ -2551,10 +2584,11 @@ def render_library(result):
             '[data-case]>summary small{display:block;padding-left:1rem;font-weight:450}'
             'details details{padding-inline:.75rem;background:#f5f8fb}article{padding-bottom:1rem}</style>'
             '<h1>Project test library</h1><section class="summary"><h2>' + text(result['collection']) + '</h2>'
-            f'<p>Visible cases · {result["matched"]} of {result["visibleTotal"]} &nbsp; Approved sources · {result["approvedSources"]}</p>'
+            f'<p>{len(rows)} approved cases &nbsp; Approved sources · {result["approvedSources"]}</p>'
             '<p>Check the current requirements, scripts and evidence before reuse. '
             'Past findings describe earlier candidates. No permission carries over.</p>'
             '<small>Only approved summaries are visible. Exported copies remain available after revocation.</small></section>'
             '<section><div class="filters"><label>Search<input type="search" id="search"></label>' + ''.join(selectors)
-            + '</div><p id="count" role="status"></p>' + ''.join(cards)
+            + '<button id="reset" type="button" hidden>Show all cases</button></div><p id="notice"></p>'
+            + f'<p id="count" data-revision="{result["viewRevision"]}" role="status"></p>' + ''.join(cards)
             + '</section></main><script>' + _LIBRARY_FILTER + '</script></body></html>')
