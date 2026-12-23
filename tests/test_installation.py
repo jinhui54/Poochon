@@ -46,6 +46,32 @@ class InstallationTest(unittest.TestCase):
             for filename in INSTALLER.PREVIEW_32:
                 (target / filename).write_bytes(archive.read(f"poochon/{filename}"))
 
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
+    def test_previous_stable_upgrade_checks_receipt_and_preserves_project_history(self):
+        folder = ROOT / "site/preview-3.3-p04.10"
+        published = json.loads((folder / "poochon-release.json").read_bytes())
+        for args, base in ((("--user",), self.home), (("--project", str(self.project)), self.project)):
+            with self.subTest(args=args):
+                skill = base / ".agents/skills/poochon"
+                skill.mkdir(parents=True)
+                with zipfile.ZipFile(folder / "poochon-preview.zip") as archive:
+                    for name in INSTALLER.FILES:
+                        (skill / name).write_bytes(archive.read("poochon/" + name))
+                receipt = skill / INSTALLER.RECEIPT
+                contents = dict(v=1, version=published["version"], files=published["payload"])
+                expected = json.dumps(contents, sort_keys=True) + "\n"
+                receipt.write_text(expected)
+                self.assertTrue(INSTALLER.matching(skill, INSTALLER.PREVIEW_P04_10))
+                receipt.write_text("{}")
+                self.assertEqual(self.invoke(*args, "--upgrade").returncode, 2)
+                self.assertEqual(receipt.read_text(), "{}")
+                receipt.write_text(expected)
+                result = self.invoke(*args, "--upgrade")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(receipt.read_text())["version"], INSTALLER.VERSION)
+                self.assertEqual(self.evidence.read_text(), "Prior report")
+                self.assertEqual(self.invoke(*args, "--remove").returncode, 0)
+
     def test_fresh_install_repeat_and_exact_remove(self):
         invocation = ("--project", str(self.project))
         for expected in ("Installed", "Already installed"):
