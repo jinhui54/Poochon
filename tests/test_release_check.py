@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "poochon"))
 import room
 
 
-TAG = "r2.3-preview.3.3-p04.8"
+TAG = "r2.3-preview.3.3-p04.9"
 URL = f"https://github.com/jinhui54/Poochon/releases/download/{TAG}/poochon-release.json"
 
 

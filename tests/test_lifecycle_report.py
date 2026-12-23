@@ -21,6 +21,32 @@ class LifecycleReportTest(unittest.TestCase):
             businessObligations=view, status='DESIGN_RECEIVED', acceptance='OPEN', verdict=view['verdict']
         )).split('<div id="work">', 1)
 
+    def test_reviewed_impact_and_time_limit_stay_distinct_from_execution(self):
+        from datetime import timedelta
+        w = self.work
+        item = w.defined()
+        item['reason'] = 'A shared rule affects both pickup channels.'
+        scope = w.scope([item], professional=w.professional())
+        scope['reason'] = 'Release rules changed. Exclude unrelated address editing. <unsafe>'
+        w.project(register_scope=scope, review_witness='a'*64)
+        _, passed = w.verify_pass(w.plan('pickup'))
+        results, process = self.render(passed)
+        self.assertIn('Release rules changed. Exclude unrelated address editing.', process)
+        self.assertNotIn('<unsafe>', process)
+        self.assertIn(item['reason'], process)
+        self.assertIn('60 s', process)
+        self.assertIn('Current evidence', process)
+        w.clock += timedelta(seconds=61)
+        expired = w.project()[0]
+        self.assertEqual(expired['verdict'], 'NOT_VERIFIED')
+        self.assertIn('Evidence expired', self.render(expired)[1])
+        w.candidate = dict(commit='8'*40, tree='9'*40)
+        later = w.project()[0]
+        later_process = self.render(later)[1]
+        self.assertIn('Earlier scope only', later_process)
+        self.assertNotIn('Current evidence · C01', later_process)
+        self.assertNotIn('Release rules changed. Exclude unrelated address editing.', later_process.split('Earlier scope only')[0])
+
     def test_one_requirement_can_fail_while_both_are_verified(self):
         w = self.work
         shipping = w.defined()

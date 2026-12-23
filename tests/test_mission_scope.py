@@ -55,6 +55,35 @@ class MissionScopeTest(unittest.TestCase):
         self.assertEqual(('NOT_VERIFIED', 'EVIDENCE_EXPIRED'),
                          (expired['status'], expired['reason']))
 
+    def test_scoped_future_observation_preserves_gate_and_failure(self):
+        from datetime import timedelta
+        self.project(register_scope=self.scope([self.entry('pickup', 'C01'),
+                                                self.entry('parcel', 'C02', 'OPTIONAL')]))
+        plan = self.plan('pickup')
+        challenge = self.project(freeze=plan)[0]['action']
+        proof = self.evidence(plan, challenge, good=True)
+        admitted = self.project(verify=proof)[0]
+        pin = admitted['obligations'][0]['receipts'][0]['pin']
+        self.clock -= timedelta(seconds=2)
+        skewed = self.project()[0]
+        row = skewed['obligations'][0]
+        self.assertEqual(('NOT_VERIFIED', 'EVIDENCE_CLOCK_SKEW', 'CLOCK_SKEW', 0),
+                         (row['status'], row['reason'], row['receipts'][0]['evidenceState'],
+                          skewed['admittedCount']))
+        self.assertEqual(pin, row['receipts'][0]['pin'])
+        self.clock += timedelta(seconds=2)
+        self.assertEqual(('PASS', pin), (self.project()[0]['verdict'],
+                                       self.project()[0]['obligations'][0]['receipts'][0]['pin']))
+
+        # A recorded independent failure remains a failure across the same clock shift.
+        failed_plan = self.plan('parcel', required=False)
+        failure_challenge = self.project(freeze=failed_plan)[0]['action']
+        self.project(verify=self.evidence(failed_plan, failure_challenge, good=False))
+        self.clock -= timedelta(seconds=2)
+        failure = next(row for row in self.project()[0]['obligations'] if row['id'] == 'parcel')
+        self.assertEqual(('FAIL', 'ADMITTED_FAILURE', 'CLOCK_SKEW'),
+                         (failure['status'], failure['reason'], failure['receipts'][0]['evidenceState']))
+
     def test_production_plan_freezes_before_execution_and_remains_blocked(self):
         entry=self.entry('pickup','C01',environment='PRODUCTION',method='SINGLE_EXECUTION',
                          prerequisites=[],dependencies=[],steps=['Read the current authorized result.'],

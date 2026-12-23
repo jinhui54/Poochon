@@ -57,6 +57,27 @@ class FindingValidityTest(unittest.TestCase):
                          (changed["state"], changed["currentApplicability"], changed["repairReceipt"]))
         self.assertEqual("SCOPE_CANDIDATE_CHANGED", changed["currentApplicabilityReason"])
 
+    def test_future_repair_observation_keeps_history_without_claiming_expiry(self):
+        finding = self.failed_pickup()
+        self.candidate = dict(commit="8" * 40, tree="9" * 40)
+        plan = self.plan("pickup", method="CONTROLLED_COMPARISON")
+        challenge = self.project(freeze=plan)[0]["action"]
+        passed = self.project(verify=self.evidence(plan, challenge, good=True))[0]
+        pin = passed["obligations"][0]["receipts"][0]["pin"]
+        self.register_finding(finding, reuse=dict(
+            challenge=challenge["challenge"], planDigest=passed["obligations"][0]["planDigest"]))
+        self.clock -= timedelta(seconds=2)
+        skewed = self.project()[0]["findings"][0]
+        self.assertEqual(("RESOLVED", "CLOCK_SKEW", "UNKNOWN", "REPAIR_EVIDENCE_CLOCK_SKEW", pin),
+                         (skewed["state"], skewed["repairEvidenceValidity"],
+                          skewed["currentApplicability"], skewed["currentApplicabilityReason"],
+                          skewed["repairReceipt"]))
+        self.clock += timedelta(seconds=2)
+        restored = self.project()[0]["findings"][0]
+        self.assertEqual(("VALID", "APPLICABLE", pin),
+                         (restored["repairEvidenceValidity"], restored["currentApplicability"],
+                          restored["repairReceipt"]))
+
     def test_unrelated_case_does_not_resolve_finding(self):
         finding = self.failed_pickup()
         self.candidate = dict(commit="8" * 40, tree="9" * 40)

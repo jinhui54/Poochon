@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3-p04.8"
+VERSION = "r2.3-preview.3.3-p04.9"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 
@@ -122,6 +122,18 @@ PREVIEW_P04_7 = {
 }
 
 
+PREVIEW_P04_8 = {
+    "ASSURANCE.md": "1b494803f9cfb421cbfcad0489debb179cc384996f98e33ed7ce7cb6ddc07082",
+    "SKILL.md": "096ed9aae7e98d8e44c965800a9ed9ec074b5024757f63c9215c3b0dacb57021",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+    "display.py": "72cbb1ac1dd0022dfe53f19b2d407c497a46e1ec68d378aacbeffa1714ae2a91",
+    "obligations.py": "ba07afb413b36d261a1d820c97e3eb82ca573a70f74d55e6bce790736b946cfc",
+    "room.py": "a606fb4b04f50a4d84ec98614d466a9d730968d95befc4cc0ca10e7cd575befc",
+    "session.py": "1eac921a183e15ae0fde1f68317bd020d1fc526731964258f7ad4ca7c564a1f9",
+    RECEIPT: "ba87cdcfc171c4116ad4b0ec4276fc1c49e02c810769c20cb8e67712763edf5d",
+}
+
+
 def no_links(path: Path) -> None:
     for part in (path, *path.parents):
         if part.is_symlink():
@@ -217,7 +229,8 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
                 ("Preview 3.3 P04.3 candidate", PREVIEW_P04_3), ("Preview 3.3 P04.4 candidate", PREVIEW_P04_4),
                 ("Preview 3.3 P04.5 candidate", PREVIEW_P04_5),
                 ("Preview 3.3 P04.6 candidate", PREVIEW_P04_6),
-                ("P04.7 stable", PREVIEW_P04_7)
+                ("P04.7 stable", PREVIEW_P04_7),
+                ("P04.8 stable", PREVIEW_P04_8)
             ) if matching(target, hashes)), None)
             if previous is None and matching(target, COVERAGE_PREVIEW, preserve_python_cache=True):
                 previous = "Coverage Extension preview f4060d7", COVERAGE_PREVIEW

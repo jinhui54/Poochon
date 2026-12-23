@@ -349,6 +349,7 @@ _QUALITY_STATES = {
     "REVIEWER_SUPERSEDED": ("已接续独立复核", "pending"),
     "ADMITTED": ("证据已纳入", "pass"),
     "EXPIRED": ("证据已过期", "pending"),
+    "CLOCK_SKEW": ("观察时间晚于当前设备时间，待核对时钟", "pending"),
     "INVALIDATED": ("证据已失效", "pending"),
     "HISTORICAL": ("历史证据", "pending"),
     "APPLICABLE": ("适用", "pass"),
@@ -490,6 +491,7 @@ def _current_state(value, *, code=False):
         "PASS": "Pass", "FAIL": "Fail", "PARTIAL": "Partial", "NOT_VERIFIED": "Not verified",
         "OPEN": "Awaiting business acceptance", "ACCEPTED": "Accepted by the business",
         "COMPLETED": "Execution complete", "INDEPENDENT_COMPARISON": "Independent comparison recorded",
+        "CLOCK_SKEW": "Observation later than this device's current time",
     }.get(value) or _current_label(value)
     if code and value in _QUALITY_STATES:
         label += f' <span class="code">{escape(value)}</span>'
@@ -888,9 +890,12 @@ def _quality_findings(projection):
                     ("Repair verification", _current_value(row.get("repairObservedAt"))),
                     ("Recurrence", _current_label(row.get("recurrenceStatus"))),
                     ("Prior repair awaiting original evidence", _current_value(row.get("unverifiedRepairReceipt"))),
-                    ("Current evidence validity", _current_value(row.get("repairEvidenceValidity"))),
+                    ("Current evidence validity", "Observation later than this device's current time. Check clocks"
+                     if row.get("repairEvidenceValidity") == "CLOCK_SKEW" else _current_value(row.get("repairEvidenceValidity"))),
                     ("Applies to this version", _current_value(row.get("currentApplicability"))),
-                    ("Current evidence assessment", _current_value(row.get("currentApplicabilityReason"))),
+                    ("Current evidence assessment", "Check clocks, then reread the original repair receipt"
+                     if row.get("currentApplicabilityReason") == "REPAIR_EVIDENCE_CLOCK_SKEW"
+                     else _current_value(row.get("currentApplicabilityReason"))),
                     ("Repair receipt", _current_value(row.get("repairReceipt"))),
                     ("Candidate with the original failure", _current_text(candidate.get("commit"))),
                     ("Independent receipt digest", _current_text(row.get("receipt"))))
@@ -959,6 +964,7 @@ _QUALITY_OBLIGATION_LABELS = {
     "DEPENDENCIES_OPEN": "依赖义务待完成",
     "EVIDENCE_INVALIDATED": "证据发生变化，已撤回当前认可",
     "EVIDENCE_EXPIRED": "证据已过期，待复核",
+    "EVIDENCE_CLOCK_SKEW": "观察时间晚于当前设备时间，待核对时钟",
     "CONTROLLED_COMPARISON": "有对照的比对",
     "STATE_INVARIANT": "状态不变量检查",
     "BUSINESS_JOURNEY": "业务流程验证",
@@ -1020,6 +1026,7 @@ def _current_obligation_label(value):
         "DEPENDENCIES_OPEN": "Dependencies outstanding",
         "EVIDENCE_INVALIDATED": "Changed evidence was withdrawn",
         "EVIDENCE_EXPIRED": "Evidence expired and awaits review",
+        "EVIDENCE_CLOCK_SKEW": "Observation is later than this device's current time. Check the clocks",
         "INDEPENDENT_READBACK": "Independent readback",
         "REPAIR_AND_RETEST": "Fix and retest against the original criteria",
         "RETAIN_CURRENT_RECEIPT": "Retain the current valid receipt",
@@ -1274,9 +1281,20 @@ def _reason_and_next(view, projection, context, zh):
                 "Poochon · 核对当前改动与影响，重新绑定适用案例。" if zh else
                 "Poochon · Review the changes and bind the relevant cases to this revision.")
     if pending:
+        clock = sum(r.get("reason") == "EVIDENCE_CLOCK_SKEW" for r in pending)
         stale = sum(r.get("reason") in ("EVIDENCE_EXPIRED", "EVIDENCE_INVALIDATED") for r in pending)
         production = [r for r in pending if r.get("reason") == "PRODUCTION_AUTHORITY_UNVERIFIED"]
         subject = _short(_case_name(pending[0])).rstrip("。.")
+        if clock:
+            other = len(pending) - clock - stale
+            note = ((f"另有 {stale} 项旧证据需复核。" if stale else "")
+                    + (f"另有 {other} 项待处理。" if other else "")) if zh else (
+                (f" {stale} other checks need evidence review." if stale else "")
+                + (f" {other} other checks remain open." if other else ""))
+            return ((f"{clock} 项观察时间晚于当前设备时间，暂不能认定过期或通过。原回执保留。{note}" if zh else
+                     f"{clock} {'observation is' if clock == 1 else 'observations are'} later than this device's current time. This does not establish expiry or a current pass. Original receipts remain.{note}"),
+                    "Poochon · 核对设备与证据来源的 UTC 时钟和原始时间戳。校正时钟后重新读取原回执。仍在原有效期内则无需重跑，超时才补独立验证。" if zh else
+                    "Poochon · Check the device and source UTC clocks and original timestamps. Reread the receipt after correcting the clock. If it is within the original age limit, no rerun is needed. Otherwise renew independent verification.")
         if stale and production:
             blocked = sum(r["status"] == "BLOCKED" for r in pending)
             return ((f"{blocked} 项必验受阻，其中 {len(production)} 项缺少生产执行授权或独立读回依据。另有 {stale} 项证据需要复核，尚无依据认定缺陷复发。" if zh else
@@ -1561,6 +1579,56 @@ def _instructions(projection, zh, view=None):
     return '<section><h2>' + ("谁来处理" if zh else "Who acts next") + '</h2><p class="case-meta">' + hint + '</p>' + "".join(work) + '</section>'
 
 
+def _selection_reasons(projection, zh):
+    """Explain the registered scope and current evidence without re-deciding it."""
+    scope = projection.get("scope") or {}
+    if not scope:
+        return ""
+    if scope.get("candidateBound") is not True:
+        return "<p>" + ("仅有旧范围。请先核对本次变化并绑定新候选。" if zh else
+                        "Earlier scope only. Review the change and bind the current revision first.") + "</p>"
+    lines = ["<h3>" + ("本次影响与回归选择" if zh else "Change impact and regression choices") + "</h3>",
+             "<p>" + _current_text(scope.get("reason")) + "</p>"]
+    reasons = []
+    for row in projection.get("obligations", []):
+        label = {"DEFERRED": ("已延期", "Deferred"), "NOT_APPLICABLE": ("不适用", "Not applicable"),
+                 "OPTIONAL": ("可选", "Optional")}.get(row.get("scopeStatus"), ("必验", "Required"))
+        if row.get("scopeReason"):
+            reasons.append(" · ".join((label[not zh], _case_key(row), row["scopeReason"])))
+    if reasons:
+        lines.append("<details><summary>" + ("选测与排除依据" if zh else "Reasons for inclusion or exclusion")
+                     + "</summary>" + _quality_list(reasons) + "</details>")
+    return "".join(lines)
+
+
+def _evidence_limits(projection, zh):
+    lines = []
+    for row in projection.get("obligations", []):
+        if not row.get("challenge"):
+            continue
+        age = (row.get("evidencePolicy") or {}).get("maxAgeSeconds")
+        if not age:
+            continue
+        if _quality_admitted(row):
+            state = "本轮有效证据" if zh else "Current evidence"
+        elif row.get("reason") == "EVIDENCE_EXPIRED":
+            state = "证据过期，需重新验证" if zh else "Evidence expired. Verify again"
+        elif row.get("reason") == "EVIDENCE_CLOCK_SKEW":
+            state = "观察时间在当前设备时间之后，先核时钟" if zh else "Observation is in the future on this device. Check clocks first"
+        elif row.get("reason") == "EVIDENCE_INVALIDATED":
+            state = "原件无法核对，先恢复证据" if zh else "Evidence invalidated. Recover originals first"
+        else:
+            state = "没有当前接纳证据" if zh else "No current evidence"
+        limit = f"证据时限 {age} 秒" if zh else f"Evidence limit {age} s"
+        lines.append(f"{state} · {_case_key(row)} · {limit}")
+    if not lines:
+        return ""
+    return ("<details><summary>" + ("证据有效范围" if zh else "Evidence limits") + "</summary><p>"
+            + ("时限从实际观察起算。测试脚本不变也不能证明新版本或新环境有效。" if zh else
+               "Age starts at observation. An unchanged test file cannot verify a new build or environment.")
+            + "</p>" + _quality_list(lines) + "</details>")
+
+
 def _professional_process(projection, zh):
     profile = projection.get("professional", {})
     rows = projection.get("obligations", [])
@@ -1568,6 +1636,7 @@ def _professional_process(projection, zh):
             "RELEASE":("发布验收","Release assurance")}.get(profile.get("strategy"), ("未记录","Unknown"))[not zh]
     title = "风险与测试策略" if zh else "Risk and test strategy"
     lines = [f'<section><h2>{title} · {mode}</h2>']
+    lines.append(_selection_reasons(projection, zh))
     for kind, label in (("requirements","需求" if zh else "Requirements"),("coreRisks","核心风险" if zh else "Critical risks")):
         inventory = profile.get(kind, {})
         status = _metric(inventory, "verificationCoverage")
@@ -1591,6 +1660,7 @@ def _professional_process(projection, zh):
             chosen.append(f'{_case_key(row)} · {method["name"].replace("_", " ").title()} · {method["reason"]} · {row["status"]}')
     if chosen:
         lines.append('<details><summary>' + ("选择依据及结果" if zh else "Methods, rationale and outcome") + '</summary>' + _quality_list(chosen) + '</details>')
+    lines.append(_evidence_limits(projection, zh))
     if rows:
         frozen = sum(bool(row.get("challenge") or row.get("planFreeze")) for row in rows)
         admitted = sum(bool(_quality_admitted(row)) for row in rows)

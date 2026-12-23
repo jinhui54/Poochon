@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'poochon'))
 import obligations
 import session
-from display import render_current_quality
+from display import render_current_quality, render_obligation_artifact
 
 
 class ObligationTest(unittest.TestCase):
@@ -243,6 +243,57 @@ class ObligationTest(unittest.TestCase):
         self.assertEqual(('PASS', 1, False), (view['verdict'], view['admittedCount'], view['openScope']))
         self.assertEqual(['EXPIRED', 'ADMITTED'], [row['evidenceState']
                                                  for row in view['obligations'][0]['receipts']])
+
+    def test_future_observation_is_not_called_expired_and_recovers_by_cold_read(self):
+        plan = self.plan('pickup', scope=['pickup'])
+        challenge = self.run_project(freeze=plan)[0]['action']
+        proof = self.evidence(plan, challenge, good=True)
+        accepted = self.run_project(verify=proof)[0]
+        original = accepted['obligations'][0]['receipts'][0]
+        self.clock -= timedelta(seconds=2)
+        skewed = self.run_project()[0]
+        row = skewed['obligations'][0]
+        self.assertEqual(('NOT_VERIFIED', 'NOT_VERIFIED', 'EVIDENCE_CLOCK_SKEW', 'CLOCK_SKEW'),
+                         (skewed['verdict'], row['status'], row['reason'], row['receipts'][0]['evidenceState']))
+        self.assertEqual((original['pin'], original['observedAt']),
+                         (row['receipts'][0]['pin'], row['receipts'][0]['observedAt']))
+        report = render_current_quality(dict(status='DESIGN_RECEIVED', verdict='NOT_VERIFIED',
+                                             businessObligations=skewed))
+        self.assertIn("later than this device's current time", report)
+        self.assertIn('Reread the receipt', report)
+        self.assertIn('no rerun is needed', report)
+        self.assertNotIn('1 observations', report)
+        self.assertIn('Observation later than this device', report)
+        chinese = copy.deepcopy(skewed)
+        chinese['obligations'][0]['objective'] = '确认图书馆借阅台在工作时间内放行已预约的物品。'
+        localized = render_current_quality(dict(status='DESIGN_RECEIVED', verdict='NOT_VERIFIED',
+                                                businessObligations=chinese))
+        self.assertIn('观察时间晚于当前设备时间', localized)
+        self.assertIn('仍在原有效期内则无需重跑', localized)
+        evidence = render_obligation_artifact(dict(businessObligations=skewed,
+                                                   verdict=skewed['verdict']), 'EXECUTION_EVIDENCE')
+        self.assertIn('观察时间晚于当前设备时间', evidence)
+        self.assertNotIn('证据已过期', evidence)
+        self.clock += timedelta(seconds=2)
+        recovered = self.run_project()[0]
+        self.assertEqual(('PASS', 'ADMITTED', original['pin']),
+                         (recovered['verdict'], recovered['obligations'][0]['receipts'][0]['evidenceState'],
+                          recovered['obligations'][0]['receipts'][0]['pin']))
+        self.clock += timedelta(seconds=61)
+        expired = self.run_project()[0]['obligations'][0]
+        self.assertEqual(('EVIDENCE_EXPIRED', 'EXPIRED'),
+                         (expired['reason'], expired['receipts'][0]['evidenceState']))
+
+    def test_future_failed_observation_does_not_hide_conflict(self):
+        plan = self.plan('pickup', method='CONTROLLED_COMPARISON')
+        challenge = self.run_project(freeze=plan)[0]['action']
+        self.run_project(verify=self.evidence(plan, challenge, good=True))
+        self.run_project(verify=self.evidence(plan, challenge, good=False))
+        self.clock -= timedelta(seconds=2)
+        row = self.run_project()[0]['obligations'][0]
+        self.assertEqual(('FAIL', 'CONFLICT', ['ADMITTED', 'CLOCK_SKEW']),
+                         (row['status'], row['reason'],
+                          [receipt['evidenceState'] for receipt in row['receipts']]))
 
 
 if __name__ == '__main__':

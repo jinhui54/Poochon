@@ -132,6 +132,24 @@ class InstallationTest(unittest.TestCase):
         self.assertEqual(json.loads((self.target / INSTALLER.RECEIPT).read_text())["version"], INSTALLER.VERSION)
 
     @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
+    def test_exact_p048_upgrade_keeps_reports_and_checks_the_previous_receipt(self):
+        self.target.mkdir(parents=True)
+        with zipfile.ZipFile(ROOT / "site/preview-3.3-p04.8/poochon-preview.zip") as archive:
+            for name in INSTALLER.FILES:
+                (self.target / name).write_bytes(archive.read("poochon/" + name))
+        receipt = dict(v=1, version="r2.3-preview.3.3-p04.8",
+                       files=INSTALLER.content_hashes({name: (self.target / name).read_bytes() for name in INSTALLER.FILES}))
+        record = self.target / INSTALLER.RECEIPT
+        record.write_text("not a receipt")
+        self.assertEqual(self.invoke("--project", str(self.project), "--upgrade").returncode, 2)
+        self.assertEqual(record.read_text(), "not a receipt")
+        record.write_text(json.dumps(receipt, sort_keys=True) + "\n")
+        self.assertTrue(INSTALLER.matching(self.target, INSTALLER.PREVIEW_P04_8))
+        self.assertEqual(self.invoke("--project", str(self.project), "--upgrade").returncode, 0)
+        self.assertEqual(json.loads(record.read_bytes())["version"], INSTALLER.VERSION)
+        self.assertEqual(self.evidence.read_text(), "Prior report")
+
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
     def test_exact_p047_upgrade_preserves_history_and_rejects_edits(self):
         self.target.mkdir(parents=True)
         for name in INSTALLER.FILES:
