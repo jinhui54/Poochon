@@ -67,6 +67,72 @@ class CurrentQualityRendererTest(unittest.TestCase):
                                 href="file:///tmp/approved-evidence.html")],
         )
 
+    def test_completed_scope_progress_does_not_repeat_the_pre_scope_design_stage(self):
+        for verdict in ("PASS", "FAIL"):
+            view = self.model()
+            view.update(status="AWAITING_LOCAL_DESIGN", executionStatus="COMPLETED", verdict=verdict)
+            view["missionHandoff"].update(state="COMPLETED")
+            view["businessObligations"]["obligations"] = view["businessObligations"]["obligations"][:1]
+            page = render_current_quality(view)
+            self.assertNotIn("Awaiting local design", page)
+            self.assertIn("<dt>Progress</dt><dd><span", page)
+            self.assertIn("Execution complete", page.split("<dt>Progress</dt>", 1)[1].split("</dd>")[0])
+        view.update(status="EVIDENCE_UNAVAILABLE")
+        unavailable = render_current_quality(view)
+        self.assertIn("Evidence unavailable", unavailable)
+        self.assertIn("Check the unavailable evidence originals", unavailable)
+        self.assertNotIn("Confirm authority before reading C-02.", unavailable)
+        # A pre-scope design really can still be pending.
+        view = dict(status="AWAITING_LOCAL_DESIGN", verdict="NOT_VERIFIED", request="Check delivery.")
+        self.assertIn("Awaiting local design", render_current_quality(view))
+
+    def test_missing_receipt_does_not_establish_absence_of_host_execution(self):
+        import session
+        view = self.model()
+        projection = view["businessObligations"]
+        frozen = dict(projection["obligations"][0], status="NOT_RUN", reason="READY_NOT_ATTEMPTED",
+                      admittedPins=[], receipts=[])
+        projection.update(obligations=[frozen], declaredRequired=[frozen["id"]], verdict="NOT_VERIFIED")
+        view.update(status="AWAITING_LOCAL_DESIGN", missionVerdict="NOT_VERIFIED", verdict="NOT_VERIFIED")
+        handoff = session.assurance_handoff(view, projection, dict(status="NONE"))
+        self.assertEqual(handoff["tasks"][0]["recovery"], "RECOVER_EXISTING_EVIDENCE_FIRST")
+        self.assertEqual(handoff["state"], "NOT_STARTED")
+        view.update(missionHandoff=handoff, executionStatus=handoff["state"])
+        for request in ("Check the workflow.", "核验用户流程。"):
+            view.update(request=request, historicalContext=dict(observed=["Unverified host notes."]))
+            page = render_current_quality(view)
+            for phrase in ("RUN_FROZEN_CASE", "Not started", "未执行 1", "Ready not attempted", "Not run", "NOT_STARTED", "NOT_RUN"):
+                self.assertNotIn(phrase, page)
+            self.assertIn("No execution receipt", page)
+            self.assertIn("Check existing", page)
+            self.assertEqual(frozen["status"], "NOT_RUN")
+            self.assertEqual(frozen["admittedPins"], [])
+
+    def test_recorded_through_uses_formal_events_without_promoting_historical_evidence(self):
+        import session
+        scope = dict(registeredAt="2026-01-01T08:00:00Z")
+        row = dict(frozenAt="2026-01-01T10:01:15+02:00", admittedPins=[], receipts=[])
+        projection = dict(scope=scope, obligations=[row])
+        result = dict(businessObligations=projection)
+        self.assertEqual(session.quality_process(result)[2], row["frozenAt"])
+        old = dict(pin="z", checkedAt="2026-01-01T08:02:00Z", observedAt="2030-01-01T00:00:00Z")
+        projection.update(history=[dict(row, receipts=[old])], obligations=[])
+        facts, timing, cutoff = session.quality_process(result)
+        self.assertEqual(cutoff, old["checkedAt"])
+        self.assertFalse(any(f["role"] == "HOST" for f in facts))
+        self.assertFalse(timing)
+        projection["obligations"] = [dict(planFreeze=dict(frozenAt="2026-01-01T08:03:20Z"))]
+        self.assertEqual(session.quality_process(result)[2], "2026-01-01T08:03:20Z")
+        self.assertIsNone(session.quality_process({})[2])
+
+    def test_paired_check_needs_evidence_lookup_in_both_languages(self):
+        for request, prompt in (("Check delivery.", "Check existing host runs"),
+                                ("检查送达状态。", "先核对宿主")):
+            page = render_current_quality(dict(request=request, status="AWAITING_EVIDENCE",
+                                               verdict="NOT_VERIFIED", acceptance="OPEN", attachmentGaps=[]))
+            self.assertIn(prompt, page.split('<div id="work">')[0])
+            self.assertNotIn("Run the frozen tests", page)
+
     def test_summary_uses_only_current_receipts_and_keeps_historical_failure(self):
         page = render_current_quality(self.model())
         results, process = page.split('<div id="work">', 1)
@@ -381,6 +447,9 @@ class CurrentQualityReportTest(unittest.TestCase):
         page = Path(before["currentReport"]["path"]).read_text()
         self.assertIn(reference.as_uri(), page)
         self.assertIn("Historical intake only", page)
+        self.assertIn("Supplemental material dated", page)
+        self.assertIn("2026-01-01T12:00:00", page)
+        self.assertNotIn("Records through 2026-01-01", page)
         reference.write_text("These bytes have changed.")
         invalid = self.current("--report-material", str(file))
         stale = Path(invalid["currentReport"]["path"]).read_text()

@@ -102,11 +102,10 @@ def _freeze(value, target, request, design, reviewer, operator, current, now):
     require(_id(obligation['id']) and type(obligation['revision']) is int and obligation['revision'] > 0
             and type(obligation['required']) is bool
             and all(_text(obligation[key], 4) for key in ('objective', 'risk', 'scope')))
-    require(_refs(obligation['sourceRefs']))
+    _input_fields(obligation, 'obligation', complete=True)
     applies = obligation['applicability']
     require(set(applies) == {'status', 'reason'} and _text(applies['reason'], 4)
             and applies['status'] in ('APPLICABLE', 'NOT_APPLICABLE', 'UNKNOWN'))
-    require(_prerequisites(obligation['prerequisites']) and _dependencies(obligation['dependencies']))
 
     policy = obligation['evidencePolicy']
     require(set(policy) == {'environment', 'evidence', 'maxAgeSeconds'}
@@ -226,6 +225,37 @@ def _professional_input(scope):
             require(definition['requirementIds'])
 
 
+INPUT_FORMAT = {
+    'prerequisites': 'Each entry needs name, status (MET, BLOCKED or UNKNOWN) and reason (4+ characters). List environment and tool requirements here.',
+    'dependencies': 'Use [] when independent. Otherwise link another registered obligation by id and kind (BUSINESS, EVIDENCE or ORDER). Files and tools are not obligation IDs.',
+    'steps': 'Use up to 16 plain strings of 4–500 characters each.',
+    'evidenceRequirements': 'Use up to 16 plain strings of 4–500 characters each.',
+    'oracle': 'Each map needs 1–12 keys, lowercase snake_case, 2–64 characters, starting with a letter. Rerun control and variant must use identical keys with boolean expectations. Use values for readback or claims for semantics.',
+    'sourceRefs': 'Give 1–16 distinct source strings of up to 500 characters.',
+}
+
+
+def _input_fields(item, index, *, complete=False):
+    """Validate common fields once. Point at the form, not the user's input."""
+    problems=[]
+    for field, validator in (('prerequisites',_prerequisites),('dependencies',_dependencies),
+                            ('steps',_steps),('evidenceRequirements',_steps),('sourceRefs',_refs)):
+        if (field in item or field=='sourceRefs' or complete and field in ('prerequisites','dependencies')):
+            try:
+                ok=validator(item.get(field))
+            except (ValueError, TypeError, KeyError):
+                ok=False
+            if not ok:
+                problems.append(field)
+    if 'oracle' in item:
+        oracle=item['oracle']
+        if not (type(oracle) is dict and 1<=len(oracle)<=4 and
+                all(_id(key) and _fields(values,_primitive) for key,values in oracle.items())):
+            problems.append('oracle')
+    if problems:
+        raise session.ReviewInputError(index + ' ' + ' '.join(key + ' ' + INPUT_FORMAT[key] for key in problems))
+
+
 def _scope_input(value):
     scope = _load(value)
     keys = {'v', 'target', 'request', 'design', 'revision', 'previous', 'reason', 'obligations'}
@@ -248,21 +278,30 @@ def _scope_input(value):
     optional = {'environment', 'method', 'prerequisites', 'dependencies', 'steps', 'oracle', 'evidenceRequirements',
                 'reuse', 'definition'}
     require(type(obligations) is list and 1 <= len(obligations) <= 64)
-    for item in obligations:
-        require(type(item) is dict and fields <= item.keys() <= fields | optional)
+    for index,item in enumerate(obligations):
+        if not (type(item) is dict and fields <= item.keys() <= fields | optional):
+            raise session.ReviewInputError(f'obligations[{index}] Check required keys and remove extra fields. Use project --guide scope.')
+        _input_fields(item,f'obligations[{index}]')
+        # Give actionable guidance on an incomplete submitted plan without
+        # requiring optional design fields for a draft or an older record.
+        plan_ids = scope.get('frozenPlans')
+        missing = set()
+        if isinstance(plan_ids,dict) and isinstance(item['id'],str) and item['id'] in plan_ids:
+            missing = {'environment','method','prerequisites','dependencies','steps','oracle',
+                       'evidenceRequirements'} - item.keys()
+        if 'professional' in scope and 'definition' not in item:
+            missing.add('definition')
+        if missing:
+            raise session.ReviewInputError(f'obligations[{index}] Missing ' + ', '.join(sorted(missing))
+                                           + '. Use project --guide scope for field rules.')
         case = item['case']
         require(_id(item['id']) and all(_text(item[key], 4) for key in ('objective', 'risk', 'reason'))
-                and item['scopeStatus'] in SCOPE_STATUSES and _refs(item['sourceRefs'])
+                and item['scopeStatus'] in SCOPE_STATUSES
                 and type(case) is dict and set(case) == {'id', 'type'}
                 and isinstance(case['id'], str) and re.fullmatch('[A-Za-z][A-Za-z0-9_.:-]{0,63}', case['id'])
                 and case['type'] in CASE_TYPES)
         require(item.get('environment', 'ISOLATED') in ('ISOLATED', 'PRODUCTION')
-                and item.get('method', 'SINGLE_EXECUTION') in METHODS
-                and _prerequisites(item.get('prerequisites', [])) and _dependencies(item.get('dependencies', []))
-                and _steps(item.get('steps', [])) and _steps(item.get('evidenceRequirements', [])))
-        if 'oracle' in item:
-            require(type(item['oracle']) is dict and 1 <= len(item['oracle']) <= 4
-                    and all(_id(key) and _fields(values, _primitive) for key, values in item['oracle'].items()))
+                and item.get('method', 'SINGLE_EXECUTION') in METHODS)
         if 'reuse' in item:
             reuse = item['reuse']
             require(type(reuse) is dict and set(reuse) == {'challenge', 'planDigest'}
@@ -387,6 +426,10 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
         require(reviewer == ledger[-1]['reviewer'])
         return ledger[-1], False
     _scope_successor(scope, ledger)
+    # Enforce the existing required-case rule on new registrations only.
+    # Keep historical snapshots readable, including older scope revisions.
+    if ledger and (ledger[-1]['scope'].get('legacyDisposition') or {}).get('status') == 'REQUIRED':
+        require((scope.get('legacyDisposition') or {}).get('status') == 'REQUIRED')
     if scope.get('frozenPlans') or scope.get('findings') or 'professional' in scope:
         require(_digest(review_witness))
     required = {item['id'] for item in scope['obligations'] if item['scopeStatus'] == 'REQUIRED'}
@@ -834,6 +877,11 @@ def _professional_view(scope, states, bound):
     return result
 
 
+def _current_receipts(receipts, latest):
+    """A revision filters positive evidence without erasing earlier failures."""
+    return [receipt for receipt in receipts if receipt['revision'] == latest['revision']]
+
+
 def _scoped_project(rows, ledger, target, design, current, now, action=None, *, legacy_failed=False):
     if not ledger:
         return _project(rows, target, current, now, action)
@@ -879,7 +927,7 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
         versions = active.get(key, [])
         frozen = versions[-1] if versions else {}
         receipts = [receipt for version in versions for receipt in version['receipts']]
-        eligible = [receipt for receipt in receipts if receipt['revision'] == frozen['revision']]
+        eligible = _current_receipts(receipts, frozen)
         admitted = [receipt for receipt in eligible if receipt['evidenceState'] == 'ADMITTED']
         failures = [receipt for receipt in receipts if receipt['decision'] == 'FAIL'] + previous_failures.get(key, [])
         valid_failure = any(receipt['evidenceState'] in ('ADMITTED', 'EXPIRED', 'CLOCK_SKEW') or

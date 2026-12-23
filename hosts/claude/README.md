@@ -31,13 +31,13 @@ Finish a running check before an update. Removing the plugin keeps your Missions
 
 ## What the hook stores
 
-For Poochon review commands only, it stores the session ID, subagent ID, tool call ID, working directory, exact command and time in `~/.poochon/hosts/claude-code`. The folder is private to your account. It does not store your request, test output or other commands, and it sends nothing.
+For Poochon review commands only, it stores the session ID, subagent ID and type, tool call ID, time and a fingerprint of the interpreter, directory and arguments in `~/.poochon/hosts/claude-code`. The folder is private to your account. It does not store the command text, a path, your request, test output or other commands, and it sends nothing.
 
 These records trust your computer account. They cannot detect someone who edits them by hand.
 
 ## If a review stays unverified
 
 - **HOST_IDENTITY_MISSING**: run the check through the Skill in Claude Code, not in a separate terminal.
-- **REVIEWER_IS_DEVELOPER**: the development session cannot review its own work. Ask Poochon to start a separate reviewer.
+- **REVIEWER_IS_OWNER**: the development session cannot review its own work. Ask Poochon to start a separate reviewer.
 - **REVIEWER_HOST_UNVERIFIED**: check that the plugin is enabled, then let the reviewer run the same command again.
 - **Bash sandboxing is on**: allow writes to `~/.poochon` in your sandbox settings.

@@ -152,7 +152,7 @@ class ClaudeHostTest(unittest.TestCase):
         self.assertEqual(set(report["obligationArtifacts"]), {"TEST_PLAN", "EXECUTION_EVIDENCE"})
 
     def test_only_the_assigned_clean_subagent_can_review(self):
-        self.assertIn("REVIEWER_IS_DEVELOPER", self.assign(OWNER, expected=2))
+        self.assertIn("REVIEWER_IS_OWNER", self.assign(OWNER, expected=2))
         self.assign()
         freeze = self.frozen(plan=base.PLAN)
         cases = {
@@ -195,6 +195,21 @@ class ClaudeHostTest(unittest.TestCase):
     def test_missing_host_has_a_specific_message(self):
         env = {k: v for k, v in self.env.items() if not k.startswith("CLAUDE")}
         self.assertIn("HOST_IDENTITY_MISSING", self.cli("--continue", "--mission", self.mission, env=env, expected=2))
+
+    def test_child_id_is_enough_to_assign_a_started_reviewer(self):
+        self.assertIn("REVIEWER_HOST_UNVERIFIED", self.assign(AGENT, expected=2))
+        self.hook("SubagentStart", agent_id=AGENT, agent_type=KIND)
+        self.assertEqual(self.assign(AGENT)["reviewer"], REVIEWER)
+        self.review("--freeze", self.frozen(plan=base.PLAN), command=lambda text: "env POOCHON_OFFLINE=1 " + text)
+
+    def test_record_holds_a_fingerprint_and_no_command_or_path(self):
+        self.assign()
+        self.review("--freeze", self.frozen(plan=base.PLAN))
+        record, = (self.home / ".poochon/hosts").rglob("call-*.json")
+        text = record.read_text()
+        self.assertEqual(set(json.loads(text)), {"v", "session", "agent", "agentType", "call", "binding", "at"})
+        for private in (str(self.repo), "room.py", self.mission):
+            self.assertNotIn(private, text)
 
     def test_hook_keeps_only_review_commands(self):
         folder = self.home / ".poochon/hosts"

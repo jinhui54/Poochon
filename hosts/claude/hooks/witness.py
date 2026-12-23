@@ -3,13 +3,16 @@
 
 Claude Code passes the session, the subagent and the exact command to this hook
 before the command starts. The record stays in the user's private Poochon folder.
-Only literal room.py review commands are kept. Never the original request, output,
-or any other command. It grants no permission and never blocks the user's work.
+For a literal room.py review command it keeps the IDs, the time and a fingerprint of
+the interpreter, directory and arguments. It never keeps the command text, a path, the
+request or the output. It grants no permission and never blocks the user's work.
 """
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -42,6 +45,18 @@ def write(path, value):
     os.replace(name, path)
 
 
+def fingerprint(command, cwd):
+    """The value room.py computes from its own interpreter, directory and arguments."""
+    words = shlex.split(command)
+    if words[:2] == ["env", "POOCHON_OFFLINE=1"]:
+        words = words[2:]
+    script = next(i for i, word in enumerate(words) if i and not word.startswith("-"))
+    if not os.path.isabs(words[0]) or not os.path.isabs(words[script]):
+        raise ValueError("Absolute interpreter and room.py paths required")
+    value = [str(Path(words[0]).resolve(strict=True)), str(Path(cwd).resolve(strict=True)), words[script:]]
+    return sha256(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
 def record(event):
     session = event["session_id"]
     agent = event.get("agent_id")
@@ -64,8 +79,8 @@ def record(event):
     folder = store(session)
     if name == "PreToolUse":
         write(folder / ("call-" + call + ".json"),
-              dict(v=1, session=session, agent=agent, agentType=kind, call=call,
-                   cwd=event["cwd"], command=command, at=now))
+              dict(v=2, session=session, agent=agent, agentType=kind, call=call,
+                   binding=fingerprint(command, event["cwd"]), at=now))
     else:
         write(folder / ("done-" + call + ".json"), dict(v=1, call=call, at=now))
 
@@ -74,7 +89,7 @@ def main():
     os.umask(0o077)
     try:
         record(json.loads(sys.stdin.buffer.read(4 * 1024 * 1024)))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, StopIteration):
         # A missing record leaves the review unverified. Do not interrupt other work.
         pass
     return 0

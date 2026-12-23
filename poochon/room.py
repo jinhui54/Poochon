@@ -14,8 +14,19 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.9"
+BUILD = "r2.3-preview.3.3-p04.11"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
+CLAUDE_PLUGIN_FILES = (
+    ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",
+    "hosts/claude/agents/poochon-reviewer.md", "hosts/claude/hooks/hooks.json",
+    "hosts/claude/hooks/witness.py", "hosts/claude/README.md",
+)
+# The directory bundle carries its own privacy notice and Local QA hooks.
+CLAUDE_LISTING_FILES = CLAUDE_PLUGIN_FILES + (
+    "hosts/claude/hooks/local-only.json", "hosts/claude/hooks/local_only.py",
+    "README.md", "PRIVACY.md", "LICENSE", "poochon/README.md",
+)
+CLAUDE_CANDIDATE = ".claude-plugin/poochon-candidate.json"
 STABLE_RELEASE_API = "/repos/jinhui54/Poochon/releases/latest"
 STABLE_MANIFEST = "poochon-release.json"
 
@@ -192,7 +203,7 @@ def activity_key(mode="status"):
 def activity_event(args, result):
     # A restored report never counts as a fresh comparison.
     if result.get("attachmentGaps") or result.get("status") in {"REMOTE_UNAVAILABLE", "BUDGET_GUARD_TRIGGERED", "RESPONSE_UNKNOWN",
-            "INPUT_CHANGED", "HISTORICAL_ONLY", "REVIEW_OUTDATED"}:
+            "INPUT_CHANGED", "HISTORICAL_ONLY", "REVIEW_OUTDATED", "REVIEWER_UNVERIFIED", "REVIEWER_CONTINUATION_BLOCKED"}:
         return "blocked"
     if args.reopen:
         return "resumed"
@@ -214,7 +225,7 @@ def activity_event(args, result):
 
 def share_activity(args, result):
     """Optional stage signals. Reporting is separate from proof and service metering."""
-    if (args.current_report or args.export_report or args.report_project is not None or args.report_task is not None
+    if (getattr(args,"discover",False) or getattr(args,"guide",None) or args.current_report or args.export_report or args.report_project is not None or args.report_task is not None
             or args.recover or args.local_review or not args.share_usage
             or os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE")):
         return
@@ -293,6 +304,91 @@ def doctor_installation():
             result["status"] = "INSTALL_RECEIPT_MISMATCH"
         else:
             result.update(status="MATCHED_INSTALL_RECEIPT", installedVersion=BUILD)
+    return result
+
+
+def claude_plugin_snapshot(root):
+    """Read the seven client files and Claude plugin bytes without following symlinks."""
+    root = root.resolve(strict=True)
+    raw_files = {}
+    for name in ("poochon/" + item for item in SKILL_FILES):
+        path = root / name
+        require(path.is_file() and path.resolve(strict=True) == path and path.stat().st_size <= 2_000_000)
+        raw_files[name] = path.read_bytes()
+    plugin_files = {}
+    listing = (root / "hosts/claude/hooks/local-only.json").exists()
+    for name in CLAUDE_LISTING_FILES if listing else CLAUDE_PLUGIN_FILES:
+        path = root / name
+        require(path.is_file() and path.resolve(strict=True) == path and path.stat().st_size <= 2_000_000)
+        raw_files[name] = path.read_bytes()
+        plugin_files[name] = hashlib.sha256(raw_files[name]).hexdigest()
+    metadata = json.loads(raw_files[".claude-plugin/plugin.json"].decode("utf-8"), object_pairs_hook=unique)
+    marketplace = json.loads(raw_files[".claude-plugin/marketplace.json"].decode("utf-8"), object_pairs_hook=unique)
+    require(type(metadata) is dict and metadata.get("name") == "poochon"
+            and type(metadata.get("version")) is str
+            and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", metadata["version"])
+            and metadata.get("skills") == ["./poochon/"]
+            and metadata.get("agents") == ["./hosts/claude/agents/poochon-reviewer.md"]
+            and metadata.get("hooks") == (["./hosts/claude/hooks/hooks.json",
+                "./hosts/claude/hooks/local-only.json"] if listing else "./hosts/claude/hooks/hooks.json")
+            and type(marketplace) is dict and marketplace.get("name") == "poochon"
+            and marketplace.get("plugins") == [{"name": "poochon", "source": "./",
+                "description": metadata.get("description")}])
+    if listing:
+        origin = metadata.get("metadata")
+        require(metadata.get("network") == {"hosts": []}
+                and type(origin) is dict and type(origin.get("sourceCommit")) is str
+                and re.fullmatch("[a-f0-9]{40}", origin["sourceCommit"]))
+        allowed = set(raw_files) | {CLAUDE_CANDIDATE}
+        for entry in root.rglob("*"):
+            require(not entry.is_symlink() and (entry.is_dir()
+                    or entry.relative_to(root).as_posix() in allowed))
+    return ({name: hashlib.sha256(raw_files["poochon/" + name]).hexdigest()
+             for name in SKILL_FILES},
+            {"pluginVersion": metadata["version"], "files": plugin_files})
+
+
+def doctor_claude_plugin(release=None):
+    root = Path(__file__).resolve().parent.parent
+    marker = root / ".claude-plugin/plugin.json"
+    if not marker.exists() and not marker.is_symlink() and not (root / CLAUDE_CANDIDATE).exists():
+        return dict(status="UNMANAGED", runningVersion=BUILD)
+    result = dict(status="UNVERIFIED", runningVersion=BUILD, pluginVersion=None,
+                  manifestSha256=None)
+    try:
+        payload, plugin = claude_plugin_snapshot(root)
+        result["pluginVersion"] = plugin["pluginVersion"]
+    except (OSError, ValueError, UnicodeError):
+        result["status"] = "USER_MODIFIED"
+        return result
+    official = release.get("claudePlugin") if type(release) is dict else None
+    if (type(release) is dict and release.get("status") == "CURRENT" and type(official) is dict
+            and official.get("version") == BUILD and official.get("payload") == payload
+            and official.get("plugin") == plugin):
+        result.update(status="OFFICIAL_RELEASE", manifestSha256=release.get("manifestSha256"))
+        return result
+    path = root / CLAUDE_CANDIDATE
+    if path.is_symlink() or path.resolve() != path:
+        result["status"] = "USER_MODIFIED"
+        return result
+    if not path.exists():
+        return result
+    try:
+        require(path.is_file() and path.stat().st_size <= 32_768)
+        raw = path.read_bytes()
+        candidate = decode(raw, 32_768)
+        require(set(candidate) == {"v", "version", "tag", "channel", "protocol", "payload", "claudePlugin"}
+                and candidate["channel"] == "candidate" and candidate["protocol"] == 1
+                and candidate["tag"] == candidate["version"])
+        result["manifestSha256"] = hashlib.sha256(raw).hexdigest()
+        if candidate["version"] != BUILD:
+            result["status"] = "VERSION_INCOMPATIBLE"
+        elif candidate["payload"] != payload or candidate["claudePlugin"] != plugin:
+            result["status"] = "USER_MODIFIED"
+        else:
+            result["status"] = "CANDIDATE_UNRELEASED"
+    except (OSError, ValueError, UnicodeError):
+        result["status"] = "USER_MODIFIED"
     return result
 
 
@@ -405,6 +501,18 @@ def doctor_release():
         require(type(payload) is dict and set(payload) == set(SKILL_FILES))
         require(all(type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
                     for value in payload.values()))
+        if "claudePlugin" in manifest:
+            plugin = manifest["claudePlugin"]
+            require(asset_digest == f"sha256:{manifest_sha}"
+                    and type(plugin) is dict and set(plugin) == {"pluginVersion", "files"}
+                    and type(plugin["pluginVersion"]) is str
+                    and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?",
+                                     plugin["pluginVersion"])
+                    and type(plugin["files"]) is dict
+                    and set(plugin["files"]) in (set(CLAUDE_PLUGIN_FILES), set(CLAUDE_LISTING_FILES))
+                    and all(type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
+                            for value in plugin["files"].values()))
+            result["claudePlugin"] = dict(version=tag, payload=payload, plugin=plugin)
         result.update(status="CURRENT" if tag == BUILD else "DIFFERENT_STABLE_RELEASE",
                       stableVersion=tag, tag=tag, protocol=1, manifestSha256=manifest_sha,
                       kitSha256=manifest["sha256"])
@@ -443,13 +551,21 @@ def doctor(online, check_release=False):
                    else doctor_release())
         if local_ok and release["status"] == "DIFFERENT_STABLE_RELEASE":
             next_action = "REVIEW_OFFICIAL_STABLE_KIT_AND_EXPLICIT_UPGRADE"
+    claude_plugin = doctor_claude_plugin(release)
+    if os.environ.get("CLAUDECODE") == "1":
+        plugin_status = claude_plugin["status"]
+        if plugin_status not in ("CANDIDATE_UNRELEASED", "OFFICIAL_RELEASE"):
+            local_ok = False
+            next_action = "CHECK_CLAUDE_PLUGIN_AND_RELEASE_KEEP_ORIGINALS"
+        elif plugin_status == "CANDIDATE_UNRELEASED" and local_ok:
+            next_action = "LOCAL_CANDIDATE_ONLY_VERIFY_WITH_RELEASE_BEFORE_DISTRIBUTION"
     return dict(
         status="ACCESS_CHECK" if online else "LOCAL_ONLY", verdict="NOT_VERIFIED",
         installation=installation, python=dict(version=sys.version.split()[0], supported=python_ok),
         git=git, cliInvocation="OBSERVED", hostDiscovery="NOT_CHECKED",
         isolation="NOT_CHECKED", reviewer="NOT_CHECKED", tests="NOT_RUN",
         replayAvailable=None, protocol=remote.get("protocol"), remoteScope=remote["status"],
-        service=remote, releaseCheck=release,
+        service=remote, releaseCheck=release, claudePlugin=claude_plugin,
         nextAction=next_action,
     ), 0 if (local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "REACHABLE"}
              and release["status"] in {"UNCHECKED", "SUPPRESSED", "CURRENT", "DIFFERENT_STABLE_RELEASE"}) else 2
@@ -504,6 +620,9 @@ def main():
     project = commands.add_parser("project", allow_abbrev=False, help="Free project check using the independent host reviewer.")
     project.add_argument('--share-usage', action='store_true', help='Send a minimal event only for an opted-in project')
     op = project.add_mutually_exclusive_group(required=True)
+    op.add_argument('--guide',choices=('start','scope','freeze','run','admit','report','recovery'),
+                    help='Show local input shapes with no answers. Add --mission for the current owner binding.')
+    op.add_argument('--discover',action='store_true',help='Read bounded history metadata for this exact local project')
     op.add_argument('--begin', action='store_true', help='Read the actual request on stdin')
     op.add_argument('--continue', dest='reopen', action='store_true')
     op.add_argument('--current-report', action='store_true', help='Read this Mission into a private quality report')
@@ -517,7 +636,7 @@ def main():
     op.add_argument('--recover',action='store_true',help='Fetch a lost response by ID without a second dispatch')
     op.add_argument('--design',action='store_true',help='Request one authorized plan from an abstract brief on stdin')
     project.add_argument('--design-strategy',action='store_true',
-                         help='Opt in to versioned non-pair strategy advice with an authorized remote design')
+                         help=argparse.SUPPRESS)
     op.add_argument('--scope',action='store_true',help='Check approved words and access offline')
     op.add_argument('--assign',help='Bind the actual independent host thread')
     op.add_argument('--continue-reviewer',type=Path,help='Owner authorizes a new native reviewer for this Mission')
@@ -544,6 +663,17 @@ def main():
     run.add_argument('--show',metavar='MISSION')
     trial.add_argument('--related',metavar='MISSION')
     args = parser.parse_args()
+    claude = os.getenv("CLAUDECODE") == "1"
+    if claude:
+        # Applies even to sessions started before plugin installation. This can
+        # only remove capabilities, never establish identity or allow a request.
+        os.environ["POOCHON_OFFLINE"] = "1"
+        if ((args.command == "usage" and args.mode == "on")
+                or (args.command == "project" and (args.share_usage or args.allow_remote
+                    or args.brief or args.recover or args.design))):
+            print("CLAUDE_LOCAL_ONLY. Use a local independent reviewer. Keep the original request. "
+                  "Remote design and usage sharing are unavailable. No user authorization is needed for this local route.", file=sys.stderr)
+            return 2
     if args.command == "library":
         if (args.approve is not None) != (args.share is not None):
             parser.error("Sharing requires an approved preview")
@@ -581,15 +711,31 @@ def main():
             result = session.project_entry(args)
             result["clientVersion"] = BUILD
             print(json.dumps(result, ensure_ascii=False), flush=True)
-            share_activity(args, result)
+            if not (args.discover or args.guide):
+                share_activity(args, result)
             return 0
         except Exception as exc:
-            share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
+            if not (args.discover or args.guide):
+                share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
+            if isinstance(exc, session.ReviewInputError):
+                print("NOT_VERIFIED. REVIEW_INPUT_INVALID. " + str(exc)
+                      + " The reviewer should correct the input format, keep the original expectations and check the receipt before resubmitting. No new run or user approval is needed.", file=sys.stderr)
+                return 2
             if isinstance(exc, ValueError):
+                guidance = {
+                    "HOST_IDENTITY_AMBIGUOUS": "The host must reopen the project in one original session. No new permission is needed.",
+                    "REVIEWER_HOST_UNVERIFIED": "The independent reviewer must check the installed host hook and submit the exact review command once. Preserve existing output. No new execution or user authorization is needed.",
+                    "HOST_IDENTITY_MISSING": "Open the original project in a supported host session. A terminal alone cannot confirm its identity.",
+                    "REVIEWER_IS_OWNER": "Keep your own tests as local evidence. Ask a separate native reviewer to check them.",
+                    "REVIEWER_NOT_ASSIGNED": "Use the assigned reviewer or resume through the original owner's reviewer handoff.",
+                    "ORIGINAL_SESSION_REQUIRED": "This session does not own the requested check. Use project --discover for read-only summaries. Resume in the original project session or ask its owner for the exported report. Do not repeat the operation.",
+                    "MISSION_HOST_MISMATCH": "Reopen this Mission in its original host. Project access does not transfer review authority.",
+                    "CLIENT_VERSION_UNSUPPORTED": "Keep the original reports. Ask the owner to update the Claude Code plugin between checks using the plugin manager." if claude else "This Mission uses a newer format. Ask the coding host to run doctor --check-release. Confirm the official upgrade before installing it. Keep all original records.",
+                }.get(str(exc))
+                if guidance:
+                    print(f"NOT_VERIFIED. {exc}. {guidance}", file=sys.stderr)
+                    return 2
                 message = {
-                    "HOST_IDENTITY_MISSING": "The coding host did not provide a session identity. Run this from Codex or Claude Code through the installed Skill, not from a separate terminal.",
-                    "REVIEWER_IS_DEVELOPER": "The development session cannot review its own work. Start a separate Poochon reviewer and assign its identity.",
-                    "REVIEWER_HOST_UNVERIFIED": "The host did not confirm which reviewer ran this command. Check that the Poochon plugin is enabled, then have the assigned reviewer run the exact command once, alone, from the project root with the absolute Python path and --host-witness.",
                     "COVERAGE_READBACK_CONFLICT": "Preserve both runs and review the difference. The current comparison is unchanged.",
                     "COVERAGE_EXTENSION_BLOCKED": "This candidate needs its original independent comparison. Keep new observations as unadmitted evidence.",
                     "FROZEN_DESIGN_SCOPE_MISMATCH": "These checks differ from the original design. Keep its expectations and verdict. Review the new scope separately.",
@@ -603,6 +749,13 @@ def main():
                     print(f"{exc}. {message}", file=sys.stderr)
                     if str(exc).startswith("REPORT_EXPORT_"):
                         return 2
+            if args.request and (args.register_scope or args.freeze_obligation or args.verify_obligation):
+                stage = "scope" if args.register_scope else "freeze" if args.freeze_obligation else "admit"
+                print(f"NOT_VERIFIED. The reviewer must check the original request.json path, candidate, live host witness and {stage} input against project --guide {stage}. Ask the owner for the current binding if needed. Preserve original evidence. Do not repeat execution.", file=sys.stderr)
+                return 2
+            if claude:
+                print("NOT_VERIFIED. Check the original Claude Code session, project revision and reviewer record. Use local Doctor. Keep the original evidence and do not repeat the operation.", file=sys.stderr)
+                return 2
             print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend. If this client cannot read newer history, use doctor --check-release and review the official stable upgrade with the coding host; keep the original Mission and report.",file=sys.stderr)
             return 2
     if args.command in ('activate','start','continue','verify'):
@@ -622,7 +775,8 @@ def main():
             print("Review unavailable for this revision. No current verdict.", file=sys.stderr)
             return 2
     if args.command != "design":
-        print("Skill installed. Use $poochon in your project. No signup or Poochon fee. QA not run.")
+        command = "/poochon:poochon" if claude else "$poochon"
+        print(f"Skill installed. Use {command} in your project. No signup or Poochon fee. QA not run.")
         return 0
     try:
         print(json.dumps(design(args.packet, args.sha256), allow_nan=False))

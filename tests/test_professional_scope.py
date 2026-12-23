@@ -128,6 +128,19 @@ class ProfessionalScopeTest(unittest.TestCase):
         self.assertEqual('FAIL', p['coreRisks']['items'][0]['status'])
         self.assertEqual(50.0, p['cases']['adjudicatedPass']['percent'])
 
+    def test_missing_frozen_plan_fields_are_named_without_dropping_the_plan(self):
+        item = self.defined()
+        item.update(environment='ISOLATED',method='SINGLE_EXECUTION',prerequisites=[],dependencies=[],
+                    steps=['Read the actual recorded state.'],evidenceRequirements=['Independent saved-state read.'],
+                    oracle={'values': {'released': True}})
+        for field in ('prerequisites','dependencies','steps','oracle','definition','method','environment','evidenceRequirements'):
+            entry = copy.deepcopy(item)
+            del entry[field]
+            value = self.scope([entry], professional=self.professional(),frozenPlans={
+                item['id']:dict(failWhen=['Result conflicts with policy.'],blockWhen=['Missing original record.'])})
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError,field):
+                self.project(register_scope=value,review_witness='b'*64)
+
     def test_design_coverage_requires_reviewed_executable_plan(self):
         item = self.defined()
         item.update(environment='ISOLATED', method='SINGLE_EXECUTION', prerequisites=[], dependencies=[],

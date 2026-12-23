@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-  <title>Poochon QA · release P04.9</title>
+  <title>Poochon QA · release P04.11</title>
   <style>
     :root { color-scheme: light; font: 17px/1.55 system-ui, sans-serif; color: #20243a; background: #f8f8fd; }
     * { box-sizing: border-box; }
@@ -28,9 +28,9 @@
 </head>
 <body>
   <header>
-    <p>Poochon · Free Alpha P04.9 for Codex</p>
+    <p>Poochon · Free Alpha P04.11 for Codex</p>
     <h1>Start here</h1>
-    <p>Use the <a href="https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.9/SHA256SUMS">official P04.9 checksums</a> from the published GitHub release. Stop if the release is missing or a file differs.</p>
+    <p>Use the <a href="https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.11/SHA256SUMS">official P04.11 checksums</a> from the published GitHub release. Stop if the release is missing or a file differs.</p>
     <p>Use macOS, Python 3.10 or newer and signed-in Codex with Skills. Installation for your user can start before you open a Git project. To check a feature, open the local Git project that contains it. Poochon is free to try with no Poochon account. Your Codex usage still applies.</p>
   </header>
   <main>
@@ -38,7 +38,7 @@
       <h2 id="drop-heading">Start in Codex</h2>
       <p>If your Codex lets you attach the kit ZIP, drop it into a Codex conversation. If attachments aren’t available, point Codex to the ZIP you downloaded. Then paste this request.</p>
       <label for="short-install-text">A short install request</label>
-      <textarea id="short-install-text" rows="2" readonly spellcheck="false">Install Poochon from the official P04.9 release for this user. Verify the kit first and confirm which Skill is available.</textarea>
+      <textarea id="short-install-text" rows="2" readonly spellcheck="false">Install Poochon from the official P04.11 release for this user. Verify the kit first and confirm which Skill is available.</textarea>
       <button type="button" data-copy="short-install-text" hidden>Copy install request</button><span class="status" id="short-install-text-status" role="status"></span>
       <p>Follow your usual Codex permission prompts. If Codex can’t read the archive, use the steps below. Check that <strong>$poochon</strong> actually appears before starting your first verification.</p>
     </section>
@@ -63,7 +63,7 @@
     <section aria-labelledby="install-heading">
       <h2 id="install-heading">3. Copy for Codex</h2>
       <label for="install-text">For a project-only install, paste this request into that project’s conversation.</label>
-      <textarea id="install-text" rows="6" readonly spellcheck="false">Install Poochon P04.9 in this project from the kit I just downloaded and unzipped. Find the project’s Git root and the two kit files in Downloads. Match them to the separate trusted SHA256SUMS for P04.9, check macOS and Python 3.10+, and run the matching installer in this project after any required permission prompt. Leave app code and existing Poochon history untouched. Tell me whether $poochon is available here. If a step fails, tell me exactly what to do next.</textarea>
+      <textarea id="install-text" rows="6" readonly spellcheck="false">Install Poochon P04.11 in this project from the kit I just downloaded and unzipped. Find the project’s Git root and the two kit files in Downloads. Match them to the separate trusted SHA256SUMS for P04.11, check macOS and Python 3.10+, and run the matching installer in this project after any required permission prompt. Leave app code and existing Poochon history untouched. Tell me whether $poochon is available here. If a step fails, tell me exactly what to do next.</textarea>
       <button type="button" data-copy="install-text" hidden>Copy install prompt</button><span class="status" id="install-text-status" role="status"></span>
       <p>When Codex says the Skill is available, open the Skill picker and check that it offers <strong>$poochon</strong>. If it’s missing, refresh or reopen the same project and check again. If it still doesn’t appear, ask Codex where it installed the Skill and which step failed.</p>
     </section>
@@ -81,12 +81,12 @@
     </section>
     <details>
       <summary>Release checksums and support</summary>
-      <p>This guide matches client build <code>r2.3-preview.3.3-p04.9</code>. Use the separate trusted manifest for this build. If those checksums are unavailable or do not match, stop and <a href="https://poochon.lynxworks.ai/#install">get the currently published kit</a>.</p>
+      <p>This guide matches client build <code>r2.3-preview.3.3-p04.11</code>. Use the separate trusted manifest for this build. If those checksums are unavailable or do not match, stop and <a href="https://poochon.lynxworks.ai/#install">get the currently published kit</a>.</p>
       <dl>
         <dt><code>poochon-install.py</code> SHA-256</dt>
-        <dd><code>bf12835ac2508d37578be3fcbfec8b814be0733e1cb39d04e90da55ab3958c8e</code></dd>
+        <dd><code>b6a4d351fe56d091faece3bcf7b953babb79913f9c786f6badfcf9057a66bcce</code></dd>
         <dt><code>poochon-preview.zip</code> SHA-256</dt>
-        <dd><code>df3274e7e367e68b08b65ffe95da3b8537afde81ce7f2afc375a7265d5ca2ef8</code></dd>
+        <dd><code>d604e17eb533d43285f6880d629242d30700b86a371de3cb35bff45d1755f72b</code></dd>
       </dl>
       <p><a href="https://poochon.lynxworks.ai/access.html#feedback">Get help with a blocked step</a> without sending source code or logs.</p>
     </details>

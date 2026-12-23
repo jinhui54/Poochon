@@ -100,7 +100,9 @@ class LifecycleReportTest(unittest.TestCase):
         _, view = w.verify_pass(w.plan('pickup'))
         topic = '[$poochon](/home/synthetic/.agents/skills/poochon/SKILL.md)&#x20;\nVerify release eligibility.'
         outcome, work = self.render(view, topic)
-        self.assertIn('Verify release eligibility.',outcome)
+        self.assertIn('Check sealed pickup',outcome)
+        self.assertNotIn('Verify release eligibility.',outcome)
+        self.assertIn('Verify release eligibility.',work)
         self.assertNotIn('/home/synthetic',outcome)
         self.assertIn('/home/synthetic',work)
         self.assertIn('This focused check passed',outcome)

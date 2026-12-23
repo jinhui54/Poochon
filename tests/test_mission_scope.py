@@ -229,6 +229,37 @@ class MissionScopeTest(unittest.TestCase):
         self.assertEqual(('PASS', 1, self.candidate),
                          (view['verdict'], view['admittedCount'], view['obligations'][0]['receipts'][0]['candidate']))
 
+    def test_explicit_required_comparison_survives_scope_revision(self):
+        def disposition(status):
+            return dict(status=status, reason='Reviewed original comparison.', sourceRefs=['request:pickup'])
+        entries = [self.entry('pickup', 'C01')]
+        first = self.project(register_scope=self.scope(entries, legacyDisposition=disposition('REQUIRED')))[0]['scope']
+        before = copy.deepcopy(self.state)
+        for value in (None, disposition('NOT_APPLICABLE'), disposition('DEFERRED')):
+            successor = self.scope(entries, revision=2, previous=first['pin'], legacyDisposition=value)
+            with self.subTest(disposition=value), self.assertRaises(ValueError):
+                self.project(register_scope=successor)
+            self.assertEqual(before, self.state)
+        successor = self.scope(entries, revision=2, previous=first['pin'], legacyDisposition=disposition('REQUIRED'))
+        self.assertTrue(self.project(register_scope=successor)[1])
+
+    def test_missing_plan_is_only_satisfied_if_no_explicit_comparison_is_required(self):
+        import session
+        disposition = dict(status='REQUIRED', reason='Original comparison remains required.', sourceRefs=['request:pickup'])
+        self.project(register_scope=self.scope([self.entry('pickup', 'C01')], legacyDisposition=disposition))
+        _, view = self.verify_pass(self.plan('pickup'))
+        for status, outcome, complete in [('NONE', 'PARTIAL', False), ('OPEN', 'PARTIAL', False),
+                                          ('FAIL', 'FAIL', True), ('PASS', 'PASS', True)]:
+            comparison = dict(status=status)
+            decision = session.assurance_verdict(view, comparison)
+            handoff = session.assurance_handoff(dict(candidate=self.candidate, missionVerdict=decision), view, comparison)
+            self.assertEqual((outcome, complete), (decision, handoff['state'] == 'COMPLETED'))
+            if not complete:
+                self.assertIn('original comparison', handoff['nextAction'])
+        standalone = copy.deepcopy(view)
+        standalone['scope']['legacyDisposition'] = None
+        self.assertEqual('PASS', session.assurance_verdict(standalone, dict(status='NONE')))
+
     def test_known_legacy_failure_dominates_explicit_disposition(self):
         disposition = dict(status='NOT_APPLICABLE', reason='The old comparison is no longer in intended scope.',
                            sourceRefs=['request:pickup'])

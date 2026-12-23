@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://poochon.lynxworks.ai/</loc></url>
+  <url><loc>https://poochon.lynxworks.ai/install/</loc></url>
   <url><loc>https://poochon.lynxworks.ai/access.html</loc></url>
   <url><loc>https://poochon.lynxworks.ai/checkout.html</loc></url>
   <url><loc>https://poochon.lynxworks.ai/work.html</loc></url>
@@ -11,4 +12,6 @@
   <url><loc>https://poochon.lynxworks.ai/preview-3.3/</loc></url>
   <url><loc>https://poochon.lynxworks.ai/preview-3.3-p04.8/</loc></url>
   <url><loc>https://poochon.lynxworks.ai/preview-3.3-p04.9/</loc></url>
+  <url><loc>https://poochon.lynxworks.ai/preview-3.3-p04.10/</loc></url>
+  <url><loc>https://poochon.lynxworks.ai/preview-3.3-p04.11/</loc></url>
 </urlset>

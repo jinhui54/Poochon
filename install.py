@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3-p04.9"
+VERSION = "r2.3-preview.3.3-p04.11"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 
@@ -134,6 +134,32 @@ PREVIEW_P04_8 = {
 }
 
 
+# P04.9 stable, including the original installation receipt.
+PREVIEW_P04_9 = {
+    "ASSURANCE.md": "cb8940d7fa8c9389a498d351c9a5419aba402262f32e563d5df650e64569c246",
+    "SKILL.md": "365fdfc4c71bd6bc7467af5bc53b58789ee30ce16dc7d58abbdd2bbf9b51df9a",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+    "display.py": "3929d2d0e333c020be8f5fd0270489ae3b2dc41f8afb122e1bb2fd55a670726a",
+    "obligations.py": "21020dc8790e5f9c33a9772ce2f294cb529175e473ce2969b1fae20f6b725076",
+    "room.py": "40824bb2ba3a91aff2d8e8ce3233d5ce963379060786364ec547c0242620abf2",
+    "session.py": "4cb2aaeb7b83db0cd463da1ded50c34d33893c49e64fb6a3356d2eb765782776",
+    RECEIPT: "111d3095a2b75e5a05491053cfac2ac09243c64a52a13e7b634e9e58a452fb89",
+}
+
+
+# P04.10 stable with the exact installed receipt.
+PREVIEW_P04_10 = {
+    ".poochon-install.json": "2c0c4dd8da435080a805df8443372b3c381944615d73656ed7e5eea77748c8a6",
+    "ASSURANCE.md": "1b3c31ab1c60bbee41653c9264df90cd0d74137ab844b8cc8087416396192194",
+    "SKILL.md": "3529e533695d0939628a703e4bfa0dae8b7000675224fe838add89b304ad09d2",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+    "display.py": "9539998298ad5b3beb79a965e5916b31a703b88d577739f219a06954b81961bb",
+    "obligations.py": "4b5717515b2ca84539ee733d6b78598cebfddcf3fe2423bb678fe3db97d50961",
+    "room.py": "09df9d57dd7ffb2a71d56c2133748c985360f7b93fa6eccc06f57cd38e965730",
+    "session.py": "5700e02d05b65de017b40ae0e6eea94ecf9855d036e41af19f58df0dac2ccb2a"
+}
+
+
 def no_links(path: Path) -> None:
     for part in (path, *path.parents):
         if part.is_symlink():
@@ -230,7 +256,8 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
                 ("Preview 3.3 P04.5 candidate", PREVIEW_P04_5),
                 ("Preview 3.3 P04.6 candidate", PREVIEW_P04_6),
                 ("P04.7 stable", PREVIEW_P04_7),
-                ("P04.8 stable", PREVIEW_P04_8)
+                ("P04.8 stable", PREVIEW_P04_8),
+                ("P04.9 stable", PREVIEW_P04_9), ("P04.10 stable", PREVIEW_P04_10)
             ) if matching(target, hashes)), None)
             if previous is None and matching(target, COVERAGE_PREVIEW, preserve_python_cache=True):
                 previous = "Coverage Extension preview f4060d7", COVERAGE_PREVIEW
