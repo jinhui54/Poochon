@@ -80,7 +80,7 @@ if hasattr(room, "claude_plugin_snapshot"):
         release = json.loads(a.release_manifest.read_text("utf-8"))
         if release["version"] != room.BUILD or release["payload"] != payload:
             sys.exit("The release manifest does not describe this runtime.")
-        # Publish this same file as the release's poochon-release.json.
+        # Doctor checks this copy offline. The published release stays as it is.
         (a.out / room.CLAUDE_BUNDLED).write_text(
             json.dumps(dict(release, claudePlugin=plugin), indent=2, sort_keys=True) + "\n", "utf-8")
     status = room.doctor_claude_plugin()["status"]

@@ -14,7 +14,7 @@ Packaging for the Poochon plugin. The runtime in `poochon/` and the host adapter
 python3 distribution/claude/build.py --repo . --commit FULL_COMMIT --version 1.0.0 --effective-date YYYY-MM-DD --release-manifest /path/to/poochon-release.json --out /new/folder
 ```
 
-`--release-manifest` adds the plugin's file hashes to a copy of that manifest inside the build. The GitHub release must publish that same file. Use `--prerelease` instead for a test or review build.
+`--release-manifest` adds the plugin's file hashes to a copy of that manifest inside the build. Use the manifest from the GitHub release of the same Runtime. That release does not need to change, because this edition checks only the copy inside the plugin. Use `--prerelease` instead for a test or review build.
 
 The build also writes `<out>.SHA256SUMS`. The printed package digest is the SHA-256 of that file.
 
