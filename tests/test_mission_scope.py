@@ -29,6 +29,32 @@ class MissionScopeTest(unittest.TestCase):
         result, _ = self.project(verify=self.evidence(plan, challenge, good=True))
         return challenge, result
 
+    def test_required_verdict_discloses_optional_failure_without_absorbing_it(self):
+        entries = [self.entry('pickup', 'C01'), self.entry('parcel', 'C02'),
+                   self.entry('labels', 'C03', 'OPTIONAL')]
+        self.project(register_scope=self.scope(entries))
+        self.verify_pass(self.plan('pickup'))
+        self.verify_pass(self.plan('parcel'))
+        optional = self.plan('labels', required=False)
+        challenge = self.project(freeze=optional)[0]['action']
+        view = self.project(verify=self.evidence(optional, challenge, good=False))[0]
+        self.assertEqual('PASS', view['verdict'])
+        self.assertEqual('FAIL', next(row for row in view['obligations'] if row['id'] == 'labels')['status'])
+        self.assertEqual('FAIL', self.project(legacy_failed=True)[0]['verdict'])
+
+    def test_ready_unstarted_differs_from_attempted_expired(self):
+        self.project(register_scope=self.scope([self.entry('pickup', 'C01')]))
+        plan = self.plan('pickup')
+        frozen = self.project(freeze=plan)[0]
+        self.assertEqual(('NOT_RUN', 'READY_NOT_ATTEMPTED'),
+                         (frozen['obligations'][0]['status'], frozen['obligations'][0]['reason']))
+        self.verify_pass(plan)
+        from datetime import timedelta
+        self.clock += timedelta(seconds=61)
+        expired = self.project()[0]['obligations'][0]
+        self.assertEqual(('NOT_VERIFIED', 'EVIDENCE_EXPIRED'),
+                         (expired['status'], expired['reason']))
+
     def test_production_plan_freezes_before_execution_and_remains_blocked(self):
         entry=self.entry('pickup','C01',environment='PRODUCTION',method='SINGLE_EXECUTION',
                          prerequisites=[],dependencies=[],steps=['Read the current authorized result.'],

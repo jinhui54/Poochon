@@ -72,7 +72,7 @@ class ProfessionalScopeTest(unittest.TestCase):
         _, view = self.verify_pass(self.plan('pickup'))
         self.assertEqual('PARTIAL', view['verdict'])
         self.assertEqual('NOT_VERIFIED', view['professional']['requirements']['items'][1]['status'])
-        self.assertEqual((1, 2), (view['professional']['requirements']['designCoverage']['numerator'],
+        self.assertEqual((0, 2), (view['professional']['requirements']['designCoverage']['numerator'],
                                   view['professional']['requirements']['designCoverage']['denominator']))
         first = view['scope']['pin']
         incomplete = self.scope([item], revision=2, previous=first,
@@ -118,7 +118,7 @@ class ProfessionalScopeTest(unittest.TestCase):
         failed = self.project(verify=self.evidence(plan, challenge, good=False))[0]
         p = failed['professional']
         self.assertEqual('FAIL', failed['verdict'])
-        self.assertEqual((2, 2), (p['requirements']['designCoverage']['numerator'],
+        self.assertEqual((0, 2), (p['requirements']['designCoverage']['numerator'],
                                   p['requirements']['designCoverage']['denominator']))
         self.assertEqual((2, 2), (p['requirements']['verificationCoverage']['numerator'],
                                   p['requirements']['verificationCoverage']['denominator']))
@@ -127,6 +127,24 @@ class ProfessionalScopeTest(unittest.TestCase):
         self.assertEqual(['FAIL', 'PASS'], [row['status'] for row in p['requirements']['items']])
         self.assertEqual('FAIL', p['coreRisks']['items'][0]['status'])
         self.assertEqual(50.0, p['cases']['adjudicatedPass']['percent'])
+
+    def test_design_coverage_requires_reviewed_executable_plan(self):
+        item = self.defined()
+        item.update(environment='ISOLATED', method='SINGLE_EXECUTION', prerequisites=[], dependencies=[],
+                    steps=['Execute the named release and read the saved object.'],
+                    evidenceRequirements=['Use the original output and an independent readback.'],
+                    oracle={'values': {'released': True}})
+        draft = self.project(register_scope=self.scope([item], professional=self.professional()),
+                             review_witness='a' * 64)[0]
+        self.assertEqual(0, draft['professional']['requirements']['designCoverage']['numerator'])
+        reviewed = self.scope([item], revision=2, previous=draft['scope']['pin'],
+                              professional=self.professional(),
+                              frozenPlans={'pickup': dict(failWhen=['The saved release is unsealed.'],
+                                                              blockWhen=['Independent readback is unavailable.'])})
+        view = self.project(register_scope=reviewed, review_witness='b' * 64)[0]
+        self.assertEqual((1, 1), (view['professional']['requirements']['designCoverage']['numerator'],
+                                  view['professional']['requirements']['designCoverage']['denominator']))
+        self.assertEqual('NOT_VERIFIED', view['professional']['requirements']['items'][0]['status'])
 
     def test_expiry_and_changed_candidate_do_not_count_prior_coverage(self):
         self.project(register_scope=self.scope([self.defined()], professional=self.professional()),

@@ -85,7 +85,7 @@ class FindingValidityTest(unittest.TestCase):
         finding = self.failed_pickup()
         self.assertEqual("OPEN", self.register_finding(finding)["state"])
 
-    def test_conflicting_repair_candidate_does_not_resolve(self):
+    def test_later_same_candidate_conflict_preserves_repair_and_requires_attribution(self):
         finding = self.failed_pickup()
         self.candidate = dict(commit="8" * 40, tree="9" * 40)
         plan = self.plan("pickup", method="CONTROLLED_COMPARISON")
@@ -93,7 +93,12 @@ class FindingValidityTest(unittest.TestCase):
         self.project(verify=self.evidence(plan, challenge, good=True))
         self.project(verify=self.evidence(plan, challenge, good=False))
         projected = self.register_finding(finding)
-        self.assertEqual(("OPEN", None), (projected["state"], projected["repairReceipt"]))
+        self.assertEqual("RESOLVED", projected["state"])
+        self.assertIsNotNone(projected["repairReceipt"])
+        self.assertEqual("NEEDS_REVIEW", projected["recurrenceStatus"])
+        self.assertEqual(1, len(projected["pendingFailurePins"]))
+        self.assertEqual("UNKNOWN", projected["currentApplicability"])
+        self.assertEqual("LATER_CONFLICT_PENDING_ATTRIBUTION", projected["currentApplicabilityReason"])
 
     def test_new_failure_does_not_infer_recurrence_without_linkage(self):
         finding = self.failed_pickup()
@@ -134,6 +139,18 @@ class FindingValidityTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.project(register_scope=self.scope([self.entry("pickup", "C01")],
                          revision=4,previous=recurred["scope"]["pin"],findings=[finding]),review_witness="d"*64)
+        self.candidate = dict(commit="c" * 40, tree="d" * 40)
+        linked = dict(finding, recurrences=[dict(repair=projected["repairReceipt"], failure=new_failure,
+                                                basis="Independent replay confirmed the same unsealed release.")])
+        continued = self.project(register_scope=self.scope([self.entry("pickup", "C01")],
+                                 revision=4, previous=recurred["scope"]["pin"],
+                                 findings=[linked]), review_witness="d" * 64)[0]
+        self.assertEqual("CONFIRMED", continued["findings"][0]["recurrenceStatus"])
+        self.verify_pass(self.plan("pickup", method="CONTROLLED_COMPARISON"))
+        repaired_again = self.project()[0]["findings"][0]
+        self.assertEqual("RESOLVED", repaired_again["state"])
+        self.assertEqual("CONFIRMED", repaired_again["recurrenceStatus"])
+        self.assertEqual(1, len(repaired_again["recurrences"]))
 
     def test_missing_repair_originals_are_not_a_new_failure(self):
         finding = self.failed_pickup()

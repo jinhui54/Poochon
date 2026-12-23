@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
-VERSION = "r2.3-preview.3.3-p04.6"
+VERSION = "r2.3-preview.3.3-p04.7"
 RECEIPT = ".poochon-install.json"
 MAX_FILE_BYTES = 2_000_000
 
@@ -95,6 +95,18 @@ PREVIEW_P04_5 = {
     "session.py": "3b788111b8e33d975b5fd3d6980598902690b91502bffdbd614b0c4c59bb310e",
     "display.py": "237944595dd84775558a2c44c5febe2409e2e806f4544d31ac42a83e437b8cf4",
     RECEIPT: "45b3f4c9a38af58a1d605f9f21c2d633d9c35f9c86dd51467555851d9ba14f10",
+}
+
+# Exact P04.6 public payload from 67cd726, including its install receipt.
+PREVIEW_P04_6 = {
+    "SKILL.md": "f926da970fded801ca42930f5be639d9a595018de8ebc20b4a5aa8cee2ffaf22",
+    "ASSURANCE.md": "2bff033847014bd4535db50260a4970617cd36c5f422ff799799ab411edd361d",
+    "room.py": "b9c992ad7ee86ae6aceaf5327b1067001459a290310ab4c64beafd875358e43b",
+    "session.py": "ba624d8f3d054612a4b37911baca5335e673e26c35bb5fd5fd732c6be55949de",
+    "display.py": "6f4e36bfe94fb3a0744bfb9ea715b435a0a9597af2090b5d59b0d898aba466e8",
+    "check.py": "d1b63a397ab4b7cc95c4696b4f68045ce7e01dfe62961ef040ba757642e0300c",
+    "obligations.py": "45909a6ecf07cbcd84e61ed4c7a842d9728ba6825a8d7a1a7e45c5cf54364e55",
+    RECEIPT: "5323d3177c15c15091ab9b7d15b60adfea670102c90a28b5dcfce03394305baf",
 }
 
 
@@ -191,7 +203,8 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
                 ("Preview 3.2", PREVIEW_32), ("Preview 3.3 candidate", PREVIEW_33),
                 ("Preview 3.3 P04.1 candidate", PREVIEW_P04_1), ("Preview 3.3 P04.2 candidate", PREVIEW_P04_2),
                 ("Preview 3.3 P04.3 candidate", PREVIEW_P04_3), ("Preview 3.3 P04.4 candidate", PREVIEW_P04_4),
-                ("Preview 3.3 P04.5 candidate", PREVIEW_P04_5)
+                ("Preview 3.3 P04.5 candidate", PREVIEW_P04_5),
+                ("Preview 3.3 P04.6 candidate", PREVIEW_P04_6)
             ) if matching(target, hashes)), None)
             if previous is None and matching(target, COVERAGE_PREVIEW, preserve_python_cache=True):
                 previous = "Coverage Extension preview f4060d7", COVERAGE_PREVIEW
@@ -224,7 +237,9 @@ def apply_installation(target: Path, files: dict[str, bytes], *, remove: bool, u
                 raise ValueError(f"Existing {label} Skill changed during upgrade and was restored")
             preserve_stage = preserve_previous
             backup = f" Original installation preserved at {stage}." if preserve_previous else ""
-            return f"Upgraded matching {label} Skill at {target}.{backup} Skill discovery still needs host confirmation."
+            return (f"Upgraded matching {label} Skill at {target}.{backup} "
+                    "Restart the coding host before using this Skill; existing running sessions remain pinned to their loaded client. "
+                    "Skill discovery still needs host confirmation.")
         if target.exists() or target.is_symlink():
             raise ValueError("Installation path appeared during staging")
         os.rename(stage, target)

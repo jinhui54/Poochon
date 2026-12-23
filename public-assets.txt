@@ -40,6 +40,7 @@ site/preview-3.3/index.html
 site/preview-3.3/poochon-install.py
 site/preview-3.3/poochon-kit.zip
 site/preview-3.3/poochon-preview.zip
+site/preview-3.3/poochon-release.json
 site/qa-evidence.json
 site/qa-report.html
 site/rebate-evidence.html
@@ -54,6 +55,7 @@ site/task-qa.html
 site/work.html
 tests/fixtures/preview-3.3/poochon-install.py
 tests/fixtures/preview-3.3/poochon-preview.zip
+tests/test_action_handoff.py
 tests/test_business_obligations.py
 tests/test_coverage_extension.py
 tests/test_current_quality_report.py
@@ -65,6 +67,7 @@ tests/test_lifecycle_report.py
 tests/test_mission_scope.py
 tests/test_professional_scope.py
 tests/test_recoverable_acceptance.py
+tests/test_release_check.py
 tests/test_remote_fallback.py
 tests/test_report_export.py
 tests/test_reviewer_continuation.py

@@ -11,11 +11,13 @@ from pathlib import Path
 import re
 import sys
 import subprocess
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.6"
+BUILD = "r2.3-preview.3.3-p04.7"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
+STABLE_RELEASE_API = "/repos/jinhui54/Poochon/releases/latest"
+STABLE_MANIFEST = "poochon-release.json"
 
 
 def require(ok):
@@ -338,7 +340,82 @@ def doctor_remote():
     return dict(status="REACHABLE", protocol="free-1", version=answer["version"])
 
 
-def doctor(online):
+def _release_get(host, path, *, accept, limit):
+    """Read a bounded public GitHub response; never send client identity or credentials."""
+    connection = http.client.HTTPSConnection(host, timeout=5)
+    try:
+        connection.request("GET", path, headers={"Accept": accept,
+                                                   "User-Agent": "Poochon-release-check"})
+        response = connection.getresponse()
+        raw = response.read(limit + 1)
+        require(len(raw) <= limit)
+        return response.status, response.getheader("Location"), raw
+    finally:
+        connection.close()
+
+
+def doctor_release():
+    """Opt-in, read-only check of the official stable GitHub release manifest."""
+    result = dict(status="UNAVAILABLE", runningVersion=BUILD, stableVersion=None,
+                  tag=None, protocol=None, manifestSha256=None, kitSha256=None)
+    try:
+        status, _, raw = _release_get("api.github.com", STABLE_RELEASE_API,
+                                      accept="application/vnd.github+json", limit=200_000)
+        require(status == 200)
+        release = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        require(type(release) is dict and release.get("draft") is False
+                and release.get("prerelease") is False)
+        tag = release.get("tag_name")
+        require(type(tag) is str and re.fullmatch(r"r[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?", tag))
+        assets = release.get("assets")
+        require(type(assets) is list)
+        selected = [asset for asset in assets if type(asset) is dict
+                    and asset.get("name") == STABLE_MANIFEST]
+        require(len(selected) == 1)
+        url = f"https://github.com/jinhui54/Poochon/releases/download/{quote(tag, safe='')}/{STABLE_MANIFEST}"
+        require(selected[0].get("browser_download_url") == url)
+        path = urlsplit(url).path
+        status, location, raw = _release_get("github.com", path,
+                                              accept="application/json", limit=32_768)
+        if status in (301, 302, 303, 307, 308):
+            redirect = urlsplit(location or "")
+            require(redirect.scheme == "https" and redirect.hostname in {
+                "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+            } and redirect.port is None and redirect.username is None
+                    and redirect.password is None and not redirect.fragment
+                    and len(location) <= 8192)
+            status, _, raw = _release_get(redirect.hostname,
+                                          redirect.path + ("?" + redirect.query if redirect.query else ""),
+                                          accept="application/json", limit=32_768)
+        require(status == 200)
+        manifest_sha = hashlib.sha256(raw).hexdigest()
+        asset_digest = selected[0].get("digest")
+        if asset_digest is not None:
+            require(asset_digest == f"sha256:{manifest_sha}")
+        manifest = decode(raw, 32_768)
+        required = {"v", "version", "tag", "channel", "protocol", "kit", "sha256",
+                    "installerSha256", "archiveSha256", "payload"}
+        require(required <= set(manifest) and manifest["v"] == 1
+                and manifest["tag"] == tag and manifest["version"] == tag
+                and manifest["channel"] == "stable" and manifest["protocol"] == 1
+                and manifest["kit"] == "poochon-kit.zip")
+        for name in ("sha256", "installerSha256", "archiveSha256"):
+            require(type(manifest[name]) is str and re.fullmatch("[0-9a-f]{64}", manifest[name]))
+        payload = manifest["payload"]
+        require(type(payload) is dict and set(payload) == set(SKILL_FILES))
+        require(all(type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
+                    for value in payload.values()))
+        result.update(status="CURRENT" if tag == BUILD else "DIFFERENT_STABLE_RELEASE",
+                      stableVersion=tag, tag=tag, protocol=1, manifestSha256=manifest_sha,
+                      kitSha256=manifest["sha256"])
+    except (OSError, http.client.HTTPException):
+        pass
+    except (ValueError, UnicodeError):
+        result["status"] = "INVALID_RELEASE"
+    return result
+
+
+def doctor(online, check_release=False):
     installation = doctor_installation()
     git = doctor_project()
     python_ok = sys.version_info >= (3, 10)
@@ -359,15 +436,23 @@ def doctor(online):
             remote = dict(status="LOCAL_CHECK_FAILED")
         else:
             remote = doctor_remote()
+    release = dict(status="UNCHECKED", runningVersion=BUILD)
+    if check_release:
+        release = (dict(status="SUPPRESSED", runningVersion=BUILD)
+                   if os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE")
+                   else doctor_release())
+        if local_ok and release["status"] == "DIFFERENT_STABLE_RELEASE":
+            next_action = "REVIEW_OFFICIAL_STABLE_KIT_AND_EXPLICIT_UPGRADE"
     return dict(
         status="ACCESS_CHECK" if online else "LOCAL_ONLY", verdict="NOT_VERIFIED",
         installation=installation, python=dict(version=sys.version.split()[0], supported=python_ok),
         git=git, cliInvocation="OBSERVED", hostDiscovery="NOT_CHECKED",
         isolation="NOT_CHECKED", reviewer="NOT_CHECKED", tests="NOT_RUN",
         replayAvailable=None, protocol=remote.get("protocol"), remoteScope=remote["status"],
-        service=remote,
+        service=remote, releaseCheck=release,
         nextAction=next_action,
-    ), 0 if local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "REACHABLE"} else 2
+    ), 0 if (local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "REACHABLE"}
+             and release["status"] in {"UNCHECKED", "SUPPRESSED", "CURRENT", "DIFFERENT_STABLE_RELEASE"}) else 2
 
 
 class Parser(argparse.ArgumentParser):
@@ -384,6 +469,8 @@ def main():
     diagnostics = commands.add_parser("doctor", allow_abbrev=False, help="Check this local installation and Git project.")
     diagnostics.add_argument("--online", action="store_true",
                              help="Optionally check the public version endpoint without an identity.")
+    diagnostics.add_argument("--check-release", action="store_true",
+                             help="Opt in to a read-only check of the official stable GitHub release manifest.")
     request = commands.add_parser("design", allow_abbrev=False,
                                   help="Submit an approved packet for a proposal only.")
     request.add_argument("--packet", type=Path, required=True)
@@ -456,7 +543,7 @@ def main():
         import check
         return check.main(args)
     if args.command == "doctor":
-        result, code = doctor(args.online)
+        result, code = doctor(args.online, args.check_release)
         print(json.dumps(result, allow_nan=False))
         return code
     if args.command in ('activate','design','start'):
@@ -487,7 +574,7 @@ def main():
                     print(f"{exc}. {message}", file=sys.stderr)
                     if str(exc).startswith("REPORT_EXPORT_"):
                         return 2
-            print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend.",file=sys.stderr)
+            print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend. If this client cannot read newer history, use doctor --check-release and review the official stable upgrade with the coding host; keep the original Mission and report.",file=sys.stderr)
             return 2
     if args.command in ('activate','start','continue','verify'):
         try:

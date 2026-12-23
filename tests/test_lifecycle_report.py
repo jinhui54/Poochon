@@ -43,7 +43,14 @@ class LifecycleReportTest(unittest.TestCase):
         self.assertIn('Release requires a sealed box.',work)
         self.assertIn('State needs separate readback.', work)
         self.assertIn('Quality Process',work)
-        self.assertNotIn('<script', outcome+work)
+        from display import _COPY_TASK
+        from base64 import b64encode
+        from hashlib import sha256
+        pin = b64encode(sha256(_COPY_TASK.encode()).digest()).decode('ascii')
+        self.assertEqual((outcome+work).count('<script'), 1)
+        self.assertIn('<script>'+_COPY_TASK+'</script>', work)
+        self.assertIn("script-src 'sha256-"+pin+"'", outcome)
+        self.assertNotIn("script-src 'unsafe-inline'", outcome)
 
     def test_scope_gap_never_becomes_delivery_recommendation(self):
         w = self.work
@@ -95,3 +102,21 @@ class LifecycleReportTest(unittest.TestCase):
         w.project(register_scope=w.scope([w.defined()], professional=w.professional()),review_witness='a'*64)
         with self.assertRaises(ValueError):
             w.project(freeze=w.plan('pickup',method='CONTROLLED_COMPARISON'))
+
+    def test_optional_risk_can_hold_release_without_reversing_required_pass(self):
+        w = self.work
+        item = w.defined()
+        extra = w.defined("parcel")
+        extra["case"]["id"] = "C02"
+        extra["scopeStatus"] = "OPTIONAL"
+        extra["definition"].update(priority="P00", businessTitle="A second collector")
+        w.project(register_scope=w.scope([item, extra],professional=w.professional()), review_witness="a"*64)
+        w.verify_pass(w.plan("pickup"))
+        plan = w.plan("parcel", required=False)
+        challenge = w.project(freeze=plan)[0]["action"]
+        view = w.project(verify=w.evidence(plan, challenge, good=False))[0]
+        self.assertEqual(view["verdict"], "PASS")
+        outcome, _ = self.render(view)
+        for phrase in ("Optional checks failed", "P00 C02", "Hold release", "1/1 (100.0%)"):
+            self.assertIn(phrase, outcome)
+        self.assertNotIn('data-handoff-role="codex"', outcome)

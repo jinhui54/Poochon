@@ -1,5 +1,12 @@
 # Changelog
 
+## R2.3 Preview 3.3 · P04.7
+
+- Separate required decisions, optional failures and release advice. Count reviewed designs, unattempted cases and uncertain evidence separately.
+- Preserve earlier repairs alongside conflicting evidence. Confirm recurrence only from independently linked failures.
+- Copy scoped repairs or follow-up QA tasks from a local report. Print a concise decision record and retain the complete evidence in HTML.
+- Check the official stable manifest on request. Upgrade verified installations between checks without changing saved Missions.
+
 ## R2.3 Preview 3.3
 
 - Install with a Codex instruction or the versioned kit. Check the local setup with Doctor and explicitly upgrade a matching Preview 3.2 installation.

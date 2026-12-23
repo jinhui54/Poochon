@@ -786,6 +786,12 @@ def _professional_view(scope, states, bound):
                  adjudicatedPass=_professional_metric(sum(_professional_decision(row) == 'PASS' for row in completed),
                                                       len(completed), known=bound))
     result = dict(strategy=professional['strategy'], cases=cases)
+    def reviewed_design(row):
+        # A definition link is an index, not an executable, reviewed test design.
+        plan = row.get('planFreeze')
+        return bool(plan and plan.get('reviewer') and plan.get('pin')
+                    and row.get('steps') and row.get('evidenceRequirements')
+                    and row.get('oracle') and plan.get('failWhen') and plan.get('blockWhen'))
     for kind in ('requirements', 'coreRisks'):
         inventory = professional[kind]
         entries = []
@@ -799,7 +805,7 @@ def _professional_view(scope, states, bound):
                 elif all(_professional_decision(row) == 'PASS' for row in linked):
                     status = 'PASS'
             entries.append(dict(entry, caseIds=sorted(row['case']['id'] for row in linked), status=status,
-                                designCovered=bool(linked)))
+                                designCovered=any(reviewed_design(row) for row in linked)))
         complete = inventory['confirmedComplete']
         eligible = complete and bound
         count = len(entries)
@@ -901,6 +907,8 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
         elif eligible:
             why = ('EVIDENCE_INVALIDATED' if any(receipt['evidenceState'] == 'INVALIDATED' for receipt in eligible)
                    else 'EVIDENCE_EXPIRED')
+        elif frozen and not receipts:
+            status, why = 'NOT_RUN', 'READY_NOT_ATTEMPTED'
         states[key] = dict(frozen, **item)
         _scope_row_metadata(states[key], record)
         states[key].update(target=target, status=status, reason=why, environment=environment,
@@ -915,12 +923,14 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
         history.extend(versions[:-1])
 
     required = sorted(key for key, item in states.items() if item['required'])
-    statuses = {item['status'] for item in states.values()}
-    earlier = [receipt for failures in previous_failures.values() for receipt in failures]
+    required_states = [states[key] for key in required]
+    statuses = {item['status'] for item in required_states}
+    earlier = [receipt for key, failures in previous_failures.items() if key in required
+               for receipt in failures]
     if legacy_failed or 'FAIL' in statuses or any('checks' in receipt for receipt in earlier):
         verdict = 'FAIL'
     elif bound and required and not earlier and all(states[key]['status'] == 'PASS' for key in required) and not any(
-            item['reason'] == 'UNRESOLVED_HISTORICAL_FAILURE' for item in states.values()):
+            item['reason'] == 'UNRESOLVED_HISTORICAL_FAILURE' for item in required_states):
         verdict = 'PASS'
     else:
         verdict = 'PARTIAL' if 'PASS' in statuses else 'NOT_VERIFIED'
@@ -962,27 +972,30 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                               and compatible(origins[receipt["pin"]])]
                 candidates.sort(key=lambda receipt: (_instant(receipt["observedAt"]), receipt["pin"]), reverse=True)
                 for candidate in candidates:
-                    conflicts = [receipt for receipt in receipts.values()
-                                 if receipt["decision"] == "FAIL" and receipt["candidate"] == candidate["candidate"]
-                                 and compatible(origins[receipt["pin"]])]
-                    if not conflicts:
-                        if not candidate.get("checks"):
-                            missing = candidate
-                            break
-                        repair = candidate
+                    # A later conflict does not erase an earlier repair. A pass
+                    # after failure on the very same revision cannot establish one.
+                    if any(r["decision"] == "FAIL" and r["candidate"] == candidate["candidate"]
+                           and _instant(r["observedAt"]) <= _instant(candidate["observedAt"])
+                           and compatible(origins[r["pin"]]) for r in receipts.values()):
+                        continue
+                    if not candidate.get("checks"):
+                        missing = candidate
                         break
+                    repair = candidate
+                    break
             if repair:
                 policy = origins[repair["pin"]]["plan"]["obligation"]["evidencePolicy"]
                 age = (now - _instant(repair["observedAt"])).total_seconds()
-                pending = [r["pin"] for r in case["receipts"] if r["pin"] in case["admittedPins"]
+                pending = [r["pin"] for r in receipts.values() if r["candidate"] == target
                            and r["decision"] == "FAIL" and r.get("checks")
                            and _instant(r["observedAt"]) > _instant(repair["observedAt"])
                            and compatible(origins[r["pin"]])]
                 validity = ("STALE" if not 0 <= age <= policy["maxAgeSeconds"] else
                             "SUPERSEDED" if repair["candidate"] != target else "VALID")
-                applies = bound and repair["candidate"] == target and validity == "VALID" and (
+                applies = bound and repair["candidate"] == target and validity == "VALID" and not pending and (
                     repair["pin"] in case["admittedPins"])
-                reason = ("ADMITTED_REPAIR" if applies else "SCOPE_CANDIDATE_CHANGED" if not bound or
+                reason = ("ADMITTED_REPAIR" if applies else "LATER_CONFLICT_PENDING_ATTRIBUTION" if pending else
+                          "SCOPE_CANDIDATE_CHANGED" if not bound or
                           repair["candidate"] != target else "REPAIR_NOT_ADOPTED" if validity == "VALID"
                           else "REPAIR_EVIDENCE_" + validity)
             elif missing:
@@ -993,7 +1006,7 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                 finding, caseId=case["case"]["id"], candidate=original["candidate"],
                 state="RESOLVED" if repair else "OPEN" if reviewed and not missing else "REVIEW_REQUIRED",
                 pendingFailurePins=pending, unverifiedRepairReceipt=missing["pin"] if missing else None,
-                recurrenceStatus=("CONFIRMED" if links and not repair and not missing and reviewed else
+                recurrenceStatus=("CONFIRMED" if links else
                                   "NEEDS_REVIEW" if pending else "NO_CONFIRMED_RECURRENCE"),
                 repairReceipt=repair["pin"] if repair else None,
                 repairCandidate=repair["candidate"] if repair else None,

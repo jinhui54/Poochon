@@ -612,6 +612,15 @@ def project_entry(args):
                             folder,doc,readback['currentReport'],export_directory,labels)
                     except OSError as error:
                         raise ValueError('REPORT_EXPORT_IO') from error
+            # Keep the original comparison fields intact for evidence validation.
+            # A scoped Mission can finish independently of that optional comparison.
+            projection=readback.get('businessObligations') or {}
+            handoff=readback.get('missionHandoff')
+            if (projection.get('scope') and handoff and not readback.get('attachmentGaps')
+                    and readback['status'] in ('AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED')):
+                readback.update(comparisonStatus=readback['status'],comparisonVerdict=readback['verdict'],
+                                status='SCOPE_'+handoff['state'],verdict=readback['missionVerdict'],
+                                next=handoff['nextAction'])
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
@@ -758,7 +767,7 @@ def current_quality(folder, doc, result, material):
     if legacy:
         history=Path(legacy)
         require(history.parent==folder and re.fullmatch(r'[a-f0-9]{64}\.html', history.name))
-    view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],
+    view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],projectRef=doc.get('project'),
               status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations else 'NOT_VERIFIED',
               scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
               reviewer=result.get('reviewer'),cutoff=recorded_until or (execution or {}).get('verifiedAt') or as_of,
@@ -993,6 +1002,8 @@ def assurance_handoff(result, view, comparison):
         policy=row.get('evidencePolicy') or {}
         if row.get('scopeStatus') in ('DEFERRED','NOT_APPLICABLE'):
             phase,role,recovery='DEFERRED','REVIEWER',reason
+        elif status=='FAIL' and reason!='ADMITTED_FAILURE':
+            phase,role,recovery='BLOCKED','REVIEWER','REVIEW_PRESERVED_FAILURE'
         elif status in ('PASS','FAIL','NOT_APPLICABLE'):
             phase,role,recovery='ADMITTED','REVIEWER',(
                 'REPAIR_AND_RETEST' if status=='FAIL' else 'RETAIN_CURRENT_RECEIPT')
@@ -1002,14 +1013,17 @@ def assurance_handoff(result, view, comparison):
             phase,role,recovery='BLOCKED','REVIEWER','RESOLVE_DEPENDENCIES'
         elif not row.get('challenge'):
             phase,role,recovery='AWAITING_FREEZE','REVIEWER','FREEZE_CASE'
+        elif status=='NOT_RUN':
+            phase,role,recovery='AWAITING_EVIDENCE','HOST_AND_REVIEWER','RUN_FROZEN_CASE'
         else:
             phase,role,recovery='AWAITING_EVIDENCE','HOST_AND_REVIEWER','RECOVER_EXISTING_EVIDENCE_FIRST'
         tasks.append(dict(id=row['id'],caseId=(row.get('case') or {}).get('id'),obligationId=row['id'],
             candidate=result['candidate'],role=role,authority='INDEPENDENT_REVIEW' if phase!='BLOCKED'
             else 'VERIFY_CURRENT_AUTHORITY',dependsOn=row.get('blockedBy',[]),expected=row['objective'],
             phase=phase,reason=reason,recovery=recovery,receiptPins=row.get('admittedPins',[])))
-    pending=next((task for task in tasks if task['phase'] in ('AWAITING_FREEZE','AWAITING_EVIDENCE')),None)
-    blocked=next((task for task in tasks if task['phase']=='BLOCKED'),None)
+    required=[task for row,task in zip(view['obligations'],tasks) if row.get('required')]
+    pending=next((task for task in required if task['phase'] in ('AWAITING_FREEZE','AWAITING_EVIDENCE')),None)
+    blocked=next((task for task in required if task['phase']=='BLOCKED'),None)
     admitted=any(task['phase']=='ADMITTED' for task in tasks) or comparison['status'] in ('PASS','FAIL')
     required_pending=any(task['phase'] not in ('ADMITTED','DEFERRED')
                          for row,task in zip(view['obligations'],tasks) if row.get('required'))
@@ -1025,12 +1039,16 @@ def assurance_handoff(result, view, comparison):
     state='COMPLETED' if complete else 'PARTIALLY_EXECUTED' if admitted else 'BLOCKED' if blocked else 'NOT_STARTED'
     if result.get('status')=='RESPONSE_UNKNOWN':
         action='Recover the existing design response by request ID before any new dispatch.'
+    elif any(t['recovery']=='REVIEW_PRESERVED_FAILURE' for t in required):
+        action='Review the retained failure and conflicting evidence before assigning a repair.'
     elif result['missionVerdict']=='FAIL':
         action='Send the recorded failure to the original owner. Retest the committed repair against the same expectations.'
     elif pending:
         action=f"{pending['recovery']}: {pending['expected']}"
     elif blocked:
         action=f"{blocked['recovery']}: {blocked['expected']}"
+    elif any(r.get('scopeStatus')=='OPTIONAL' and r.get('status')=='FAIL' for r in view['obligations']):
+        action='Review optional failures separately before deciding release readiness.'
     elif view['openScope']:
         action='Have the independent reviewer register the complete acceptance scope.'
     elif incomplete:
