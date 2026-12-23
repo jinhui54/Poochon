@@ -18,6 +18,9 @@ SITE = ROOT / "site"
 REPO = "jinhui54/Poochon"
 GITHUB = f"https://github.com/{REPO}/releases"
 WEB = "https://poochon.lynxworks.ai/"
+INSTALL = WEB + "install/"
+DISCOVERY = WEB + "agent.json"
+LATEST_MANIFEST = GITHUB + "/latest/download/poochon-release.json"
 FILES = {"poochon-kit.zip", "poochon-install.py", "poochon-preview.zip",
          "poochon-release.json", "SHA256SUMS"}
 
@@ -73,6 +76,33 @@ def check_installers(files, manifest):
                 require(sha(data) == manifest["payload"][name.split("/")[1]], name)
 
 
+def check_discovery(manifest, live):
+    install = (SITE / "install/index.html").read_bytes()
+    raw = (SITE / "agent.json").read_bytes()
+    discovery = json.loads(raw)
+    entry = discovery["distribution"]
+    require(discovery["schemaVersion"] == 1 and entry["install"] == INSTALL
+            and entry["releasePage"] == GITHUB + "/latest"
+            and entry["releaseManifest"] == LATEST_MANIFEST, "Discovery entry points disagree.")
+    require(fetch(LATEST_MANIFEST) == manifest, "Rolling manifest differs from the exact release.")
+    require(f'rel="canonical" href="{INSTALL}"'.encode() in install
+            and b'href="../access.html#install"' in install
+            and f'href="{LATEST_MANIFEST}"'.encode() in install, "Stable installation links disagree.")
+    home = (SITE / "index.html").read_text()
+    for button in ("head-access", "button button-primary"):
+        require(f'<a class="{button}" href="./install/">' in home,
+                "Primary installation buttons must use the stable entry.")
+    for page in ("install/index.html", "index.html"):
+        require('type="application/json" href="/agent.json"' in (SITE / page).read_text(),
+                f"Discovery description is not linked from {page}.")
+    for path in (ROOT / "README.md", ROOT / "INSTALL.md", SITE / "llms.txt", SITE / "sitemap.xml"):
+        require(INSTALL in path.read_text(), f"Stable install URL is missing from {path.name}.")
+    require(DISCOVERY in (SITE / "llms.txt").read_text(), "Discovery URL is missing from llms.txt.")
+    if live:
+        # The normal page check above covers the stable URL and matching prompt.
+        require(fetch(DISCOVERY) == raw, "Public drift at discovery URL.")
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--live", action="store_true", help="Also check the anonymous public site.")
@@ -109,7 +139,7 @@ def main():
             "The previous release must point to the stable installation.")
     if options.live:
         require(fetch(WEB + archive.removesuffix("index.html")) == old.encode(), "Stale archive.")
-    pages = ["index.html", "access.html", "llms.txt", "sitemap.xml", folder + "/index.html"]
+    pages = ["index.html", "access.html", "install/index.html", "llms.txt", "sitemap.xml", folder + "/index.html"]
     prompts = set()
     for name in pages + [folder + "/" + n for n in sorted(FILES)]:
         data = (SITE / name).read_bytes()
@@ -120,7 +150,7 @@ def main():
         else:
             text = data.decode()
             require(tag in text, f"Stale version in {name}")
-            if name in ("index.html", "access.html", "llms.txt"):
+            if name in ("index.html", "access.html", "install/index.html", "llms.txt"):
                 require(folder + "/poochon-kit.zip" in text, f"Missing download in {name}")
             if name == "access.html":
                 check_displayed_hashes(text, meta)
@@ -137,6 +167,7 @@ def main():
             require(fetch(url) == data, f"Public drift at {url}")
     require(len(prompts) == 1 and next(iter(prompts)) in (ROOT / "INSTALL.md").read_text(),
             "Install instructions disagree.")
+    check_discovery(remote["poochon-release.json"], options.live)
     print(json.dumps(dict(version=tag, kit=meta["sha256"], payload=len(meta["payload"]),
                           checkedFiles=len(remote), live=options.live,
                           scope="Distribution bytes and entry points only")))
