@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from room import decode, unique
-from session import digest, host_session, wire, save, read, revision_at
+from session import digest, project_host, wire, save, read, revision_at
 from display import _HEAD
 
 
@@ -324,7 +324,7 @@ def run(args):
     need(not args.related or args.local,'Only a new local rule can refer to a previous mission.')
     store,project=owner(root)
     try:
-        actor=host_session()[1]
+        actor=project_host()[1]
     except ValueError:
         actor=None
     if args.local:

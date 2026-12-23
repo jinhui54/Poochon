@@ -6,8 +6,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/local_only.py\"",
-            "timeout": 10
+            "command": "python3",
+            "timeout": 10,
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/local_only.py"
+            ]
           }
         ]
       }
@@ -18,8 +22,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *room.py*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/local_only.py\";; esac",
-            "timeout": 10
+            "command": "python3",
+            "timeout": 10,
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/local_only.py"
+            ]
           }
         ]
       }

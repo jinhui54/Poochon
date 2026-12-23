@@ -8,7 +8,12 @@ This policy covers the Poochon by LynxWorks.AI plugin for Claude Code. It is ope
 
 ## 1. What Poochon processes on your computer
 
-Poochon reads your original request, the Git commit being checked, and the test output and evidence for that check. Its hooks look at each Bash command to find Poochon review commands. For those commands only, they save the session ID, subagent ID, tool call ID, working directory, exact command and time.
+Poochon reads your original request, the Git commit being checked, and the test output and evidence for that check. Its hooks look at Bash commands on your computer to find Poochon commands. They save records in two cases:
+
+- **When the Poochon reviewer starts:** the Claude Code session ID, the reviewer's ID and type, and the time.
+- **When a Poochon review command or reviewer handoff runs:** the session ID, the reviewer's ID and type if a reviewer runs it, the tool call ID, the start and finish times, and a fingerprint (SHA-256) of the interpreter path, working directory and arguments.
+
+These records show which agent ran a review. The hooks do not save the command text, the folder path, the output or other commands. The records are in `~/.poochon/hosts/claude-code`. This edition does not send them.
 
 ## 2. What Claude Code processes in the cloud
 
@@ -17,6 +22,8 @@ Claude Code runs the review. Your conversation, and the code, files and command 
 ## 3. Test cases, evidence and reports
 
 Poochon stores these in `~/.poochon` in your user account. They contain your original request and can contain file paths, test data and output. Poochon also creates a random installation ID and key there. This edition does not send them.
+
+A new Claude Code session in the same project can list short summaries of earlier checks and any test cases you approved for that project. It stays on your computer, but Claude reads what it lists.
 
 The files stay until you delete them, including after you remove the plugin. Anyone with access to your user account or its backups may be able to read them. If you export or share a report, you decide who gets it.
 

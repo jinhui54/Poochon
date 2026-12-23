@@ -1,0 +1,14 @@
+{
+  "name": "poochon",
+  "owner": {
+    "name": "Poochon by LynxWorks.AI"
+  },
+  "description": "Poochon for Claude Code",
+  "plugins": [
+    {
+      "name": "poochon",
+      "source": "./",
+      "description": "Professional QA for your AI coding projects. Independently test what Claude Code built against your original request, retest fixes on the same record, and get a QA report with real test evidence."
+    }
+  ]
+}
