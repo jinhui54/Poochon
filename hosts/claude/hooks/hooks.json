@@ -1,0 +1,72 @@
+{
+  "description": "Bind Poochon review commands to the Claude Code session or subagent that runs them.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*room.py *)",
+            "command": "python3",
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*room.py *)",
+            "command": "python3",
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*room.py *)",
+            "command": "python3",
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "matcher": "poochon-reviewer$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
