@@ -16,7 +16,7 @@ In an anonymized isolated review, a green CI run coexisted with a missing owner 
 
 ## Start in Codex
 
-1. [Install P04.7 with Codex](https://poochon.lynxworks.ai/preview-3.3/#install) or [download the official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.7/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
+1. [Install P04.8 with Codex](https://poochon.lynxworks.ai/preview-3.3-p04.8/#install) or [download the official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.8/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
 2. Open a trusted local Git project in Codex on macOS with Python 3.10+. Ask Codex to install or upgrade Poochon from the official release, verify the package before running it and check which Skill was loaded. Confirm normal permission prompts.
 3. Say `$poochon Verify my work.` and look for a result with evidence and a report link. For a repair say `$poochon Verify the fix.` in the same conversation.
 
@@ -57,3 +57,9 @@ Ask for a local check using the project’s existing tools. Review any informati
 Activity sharing is off by default. [See what it sends and how to turn it off](INSTALL.md#optional-activity-sharing). Poochon is free to use with Codex. Client usage sharing can be turned on or off without affecting normal quality work. A random installation ID is reused across projects. Service authentication uses a separate revocable credential. Code, paths, raw inputs and evidence remain local. Only necessary request safety and ledger data are sent by the service. Optional website statistics use a separate browser ID and, after consent, may send a coarse channel from an allowlisted `?src` value without the page address.
 
 To exit, follow [removal instructions](INSTALL.md). Review saved evidence separately. You can [copy a local feedback note](https://poochon.lynxworks.ai/access.html#feedback) without attaching code or raw logs.
+
+## Reuse a local test plan
+
+Ask Codex to “Show my test library” in the same project. To add a plan, ask the original session to preview the reviewed cases you want to share. Check the text before approving it. A separate collection keeps each work context distinct. A different local clone has its own library.
+
+A later session can check a saved test reference against the current file. It still needs to check the requirements, run relevant tests and verify the outcome independently. Original sessions, private logs and permissions stay separate. Ask the original session to withdraw the shared definitions at any time. Copies already exported are outside that control.
