@@ -1,0 +1,25 @@
+{
+  "name": "poochon",
+  "displayName": "Poochon",
+  "version": "0.1.0-dev",
+  "description": "Independent acceptance checks with real evidence for your AI coding projects.",
+  "author": {
+    "name": "Poochon",
+    "url": "https://poochon.lynxworks.ai/"
+  },
+  "homepage": "https://poochon.lynxworks.ai/",
+  "repository": "https://github.com/jinhui54/Poochon",
+  "license": "Apache-2.0",
+  "keywords": [
+    "qa",
+    "testing",
+    "review"
+  ],
+  "skills": [
+    "./poochon/"
+  ],
+  "agents": [
+    "./hosts/claude/agents/poochon-reviewer.md"
+  ],
+  "hooks": "./hosts/claude/hooks/hooks.json"
+}

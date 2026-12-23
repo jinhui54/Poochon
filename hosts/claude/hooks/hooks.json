@@ -1,0 +1,52 @@
+{
+  "description": "Bind Poochon review commands to the Claude Code session or subagent that runs them.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *room.py*|*SubagentStart*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py\";; esac",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *room.py*|*SubagentStart*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py\";; esac",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *room.py*|*SubagentStart*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py\";; esac",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *room.py*|*SubagentStart*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py\";; esac",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "poochon",
+  "owner": {
+    "name": "Poochon"
+  },
+  "description": "Poochon for Claude Code",
+  "plugins": [
+    {
+      "name": "poochon",
+      "source": "./",
+      "description": "Independent acceptance checks with real evidence for your AI coding projects."
+    }
+  ]
+}
