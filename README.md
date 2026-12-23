@@ -10,7 +10,7 @@
 
 You define what you need. Codex builds it. Poochon verifies it.
 
-[See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a local independent Poochon comparison on the same app revision. The additional checks passed and found no new bugs.
+[See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a historical Poochon comparison on the same app revision. Preview 3.2 did not verify reviewer identity for that comparison. The additional checks passed and found no new bugs.
 
 In an anonymized isolated review, a green CI run coexisted with a missing owner action in a supported view. Independent browser checks recorded the failure and subsequently verified the fix in the tested views. [View the full sample QA report](https://poochon.lynxworks.ai/qa-report.html) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/).
 

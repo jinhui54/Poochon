@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Codex self-test and independent task-manager QA | Poochon</title>
-  <meta name="description" content="A scoped comparison of Codex self-tests and independent Poochon Preview 3.2 review on the same local task-manager prototype.">
+  <title>Codex self-test and recorded task-manager QA | Poochon</title>
+  <meta name="description" content="A scoped comparison of Codex self-tests and historical Poochon Preview 3.2 review on the same local task-manager prototype.">
   <link rel="canonical" href="https://poochon.lynxworks.ai/task-qa.html">
   <link rel="stylesheet" href="./cases.css">
   <script defer src="./start.js"></script>
@@ -59,10 +59,12 @@
   </header>
   <main class="wrap">
     <div class="report-header">
-      <h1>Codex self-test and independent task-manager QA</h1>
+      <h1>Codex self-test and recorded task-manager QA</h1>
       <p class="lead">Two testing passes on one local task-manager prototype. Both started from the same requirement and ran against the same frozen candidate.</p>
       <p class="report-caption">Daylist prototype. Local browser and API tests with synthetic demo accounts.</p>
     </div>
+
+    <p class="report-caption"><strong>Historical comparison.</strong> Preview 3.2 recorded the original observations and a separate rerun. It did not verify reviewer identity at freeze and admission. The figures below describe those runs and do not establish independently verified acceptance under the current release.</p>
 
     <div class="preview-tabs report-tabs" role="tablist" aria-label="QA comparison report" hidden>
       <button type="button" id="results-tab" role="tab" aria-controls="test-results" aria-selected="true">Test Results</button>
@@ -118,12 +120,12 @@
           <dt>Codex builder</dt><dd>Built the synthetic prototype from the original request, chose the tests and left them in the candidate. Eight Python tests and one Chromium workflow passed. The standard Chrome executable failed to start in this environment, then the installed Chromium headless shell completed the workflow.</dd>
           <dt>Public Preview 3.2 client</dt><dd>The public kit was installed into a clean profile. The installed client opened the Mission and read back the formal result after admission.</dd>
           <dt>Local Poochon Host</dt><dd>The host ran the primary two-role API comparison and the supplemental Chromium workflow against the frozen candidate using local synthetic data.</dd>
-          <dt>Independent Reviewer</dt><dd>The Reviewer froze the expectations from the requirement before seeing the implementation or builder results. The Reviewer separately reran the API comparison for formal verification, then reran all five supplemental Chromium checks. The Chromium checks remain outside the formal comparison.</dd>
+          <dt>Recorded reviewer role</dt><dd>The Reviewer froze the expectations from the requirement before seeing the implementation or builder results. The Reviewer separately reran the API comparison for formal verification, then reran all five supplemental Chromium checks. The Chromium checks remain outside the formal comparison.</dd>
           <dt>Remote QI</dt><dd>Poochon accepted a local review design. No remote design request was sent and no Remote QI call ran.</dd>
         </dl>
       </section>
       <section class="panel report-process" aria-labelledby="pair-title">
-        <h3 id="pair-title">What the formal Poochon verdict covers</h3>
+        <h3 id="pair-title">What the archived comparison covers</h3>
         <p>The formal comparison covers four expected outcomes for each of two roles. It checks listing, renaming, completion changes and deletion against each actor’s authority. The Reviewer ran a separate readback against fresh test data. All eight observations matched the frozen expectations. The Mission verdict remained PARTIAL.</p>
         <p>Supplemental checks covered restart and deletion durability, signed-out access, account switching and local startup. Initial harness setup failed before the role observations could run. The recovered execution retained that evidence and used the same candidate and frozen expectations.</p>
       </section>

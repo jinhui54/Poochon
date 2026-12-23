@@ -141,6 +141,18 @@ class RecoverableAcceptanceTest(unittest.TestCase):
         return self.write(name, json.dumps(value))
 
     def cli(self, actor, *args, input_text=None, expected=0):
+        # Explicit host fixture for workflow tests. The native-gate tests use
+        # the unmodified CLI without this fixture as well.
+        if "--request" in args:
+            import test_reviewer_continuation as native
+            value = next(args[i+1] for i, key in enumerate(args)
+                         if key in ("--freeze", "--retry-execution", "--verify", "--extend"))
+            harness = native.SYNTHETIC_HOST.replace("PRODUCT_PATH", repr(str(Path(__file__).resolve().parents[1] / "poochon")))
+            if "FIXTURE_CLOCK_OFFSET_SECONDS" in self.env:
+                harness = CLI.read_text().split("raise SystemExit")[0] + harness
+            self.host = self.write("fixture-review.py", harness.replace("REPLACEMENT_ID", repr(native.REPLACEMENT)))
+            return native.ReviewerContinuationTest.cli(
+                self, actor, *args, "--host-witness", sha256(Path(value)), expected=expected, host_actor=actor)
         process = subprocess.run(
             [sys.executable, "-EsB", str(CLI), "project", *map(str, args)],
             cwd=self.repo, env={**self.env, "CODEX_THREAD_ID": actor}, input=input_text,

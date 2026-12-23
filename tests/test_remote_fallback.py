@@ -133,7 +133,14 @@ class RemoteFallbackTest(unittest.TestCase):
         env = dict(self.env, CODEX_THREAD_ID=actor)
         if offline:
             env["POOCHON_OFFLINE"] = "1"
-        process = subprocess.run([sys.executable, "-EsB", str(self.entry), "project", *map(str, args), *mission],
+        entry = self.entry
+        if "--request" in args:
+            import test_reviewer_continuation as native
+            entry = self.write("review.py", native.SYNTHETIC_HOST.replace("PRODUCT_PATH", repr(str(base.CLI.parent)))
+                               .replace("REPLACEMENT_ID", repr(native.REPLACEMENT)))
+            env.update(FIXTURE_NATIVE_ACTOR=actor)
+            args = (*args, "--host-witness", base.sha256(args[1]))
+        process = subprocess.run([sys.executable, "-EsB", str(entry), "project", *map(str, args), *mission],
                                  cwd=self.repo, env=env, input=raw, text=True, capture_output=True, timeout=10)
         self.assertEqual(process.returncode, code, process.stdout + process.stderr)
         if code:

@@ -12,6 +12,12 @@ Use `$poochon` in the original Codex project after confirming the Skill is avail
 
 Ask `$poochon` to open the current quality report in the same conversation. It shows the status and any missing evidence, even while checks are pending. The report stays on your machine. An independent reviewer can freeze and approve evidence for individual obligations. The report links the test plan and evidence, and keeps any remaining obligations visible.
 
+### Reviewer identity and earlier comparisons
+
+In P04.9 and earlier affected clients a paired comparison could count toward a required scope without proof of the assigned reviewer's live host calls. This could also affect the overall quality verdict. The new client requires a distinct reviewer and native witnesses for freezing, retries, added checks and admission. Assignment alone does not verify identity. This check trusts the local account and its host records.
+
+Upgrade between checks and open the current report. Older unwitnessed comparisons are kept as observations. Review their evidence before relying on them. Already admitted business obligations are checked separately. Do not repeat a production action or overwrite a report to fill a historical gap. The current remote service uses the existing paired protocol. When a meaningful comparison is unavailable, use a local independent obligation.
+
 ## R2.3 Preview 3.2
 
 The Poochon Codex client is available from the [public website](https://poochon.lynxworks.ai/). See the [GitHub repository](https://github.com/jinhui54/Poochon) and [Preview 3.2 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.2). Install this earlier client in one trusted Git project using the [archived Preview 3.2 guide](https://poochon.lynxworks.ai/preview-3.2/).

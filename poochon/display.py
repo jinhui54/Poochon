@@ -334,6 +334,7 @@ _QUALITY_STATES = {
     "INPUT_CHANGED": ("原始输入已变化", "pending"),
     "EVIDENCE_UNAVAILABLE": ("证据不可用", "pending"),
     "REVIEWER_CONTINUATION_BLOCKED": ("独立复核接续受阻", "pending"),
+    "REVIEWER_UNVERIFIED": ("评审身份尚未核实", "pending"),
     "REMOTE_UNAVAILABLE": ("远程设计不可用", "pending"),
     "RESPONSE_UNKNOWN": ("服务回执未确认", "pending"),
     "BUDGET_GUARD_TRIGGERED": ("远程服务预算保护已触发", "pending"),
@@ -493,6 +494,7 @@ def _current_state(value, *, code=False):
         "OPEN": "Awaiting business acceptance", "ACCEPTED": "Accepted by the business",
         "NOT_STARTED": "No execution receipt admitted", "NOT_RUN": "No execution receipt",
         "COMPLETED": "Execution complete", "INDEPENDENT_COMPARISON": "Independent comparison recorded",
+        "REVIEWER_UNVERIFIED": "Reviewer identity not verified",
         "CLOCK_SKEW": "Observation later than this device's current time",
     }.get(value) or _current_label(value)
     if code and value in _QUALITY_STATES and value not in ("NOT_STARTED", "NOT_RUN"):
@@ -636,6 +638,8 @@ def _quality_history(rows, *, attempts=False):
         if not isinstance(row, dict):
             continue
         state = _current_state(row.get("state" if attempts else "decision"), code=True)
+        if row.get("reviewerIntegrity") == "UNVERIFIED":
+            state += " · Historical observation only. Reviewer identity not verified."
         detail = []
         for key, title in (
             ("commit", "Candidate commit"),
@@ -653,7 +657,7 @@ def _quality_history(rows, *, attempts=False):
                 ("kind", "Failure reason"),
                 ("startedAt", "Started"),
                 ("finishedAt", "Finished"),
-                ("review", "Independent review notes"),
+                ("review", "Retained review notes"),
             ):
                 if failure.get(key):
                     detail.append((title, _current_text(failure[key])))
@@ -759,7 +763,13 @@ def evidence_recovery(view):
     return None
 
 
+def _host_name(view):
+    return {"Codex":"Codex","Claude Code":"Claude Code"}.get(view.get("host", "Codex"), "Coding host")
+
+
 def _quality_next(view, context):
+    if view.get("status") == "REVIEWER_UNVERIFIED" and view.get("verdict") not in ("PASS","FAIL"):
+        return "Preserve local evidence. Have a separate host reviewer check the original criteria and receipts. Do not repeat production actions."
     recovery = evidence_recovery(view)
     if recovery:
         return recovery
@@ -847,14 +857,14 @@ def _quality_contribution(view, context):
     design = view.get("designReceipt") or {}
     if design:
         remote = design.get("source") == "REMOTE_QI"
-        origin = "Remote QI design advice" if remote else "Local independent design"
+        origin = "Remote QI design advice" if remote else "Local comparison design"
         if remote:
             for item in view.get("processFacts") or []:
                 if item.get("id") == "QI04" and item.get("role") == "PRIVATE_QI":
                     origin += {"HISTORY_REUSED": " (retained local receipt)", "SERVICE_READBACK": " (read back from the service)"}.get(
                         item.get("state"), "")
                     break
-        detail = [("Risk", _current_text(design.get("risk"))), ("Suggested criteria" if remote else "Independent criteria", _current_text(design.get("oracle")))]
+        detail = [("Risk", _current_text(design.get("risk"))), ("Suggested criteria" if remote else "Recorded criteria", _current_text(design.get("oracle")))]
         if design.get("method"):
             detail.append(("Suggested test method", _current_obligation_label(design["method"])))
         if remote:
@@ -1315,6 +1325,12 @@ def _case_summary(projection, zh):
 
 
 def _reason_and_next(view, projection, context, zh):
+    host = _host_name(view)
+    if view.get("status") == "REVIEWER_UNVERIFIED" and view.get("verdict") not in ("PASS","FAIL"):
+        return (("原对照缺少可核实的评审身份。记录仍在，不能据此确认通过。" if zh else
+                 "Reviewer identity was not verified for the original comparison. Its recorded outcome cannot establish a pass."),
+                ("Poochon · 请不同于开发者的宿主评审先核对原始记录，不重复生产操作。" if zh else
+                 _quality_next(view, context)))
     verdict = view.get("verdict")
     rows = sorted(projection.get("obligations", []), key=_attention)
     required = [r for r in rows if r.get("required")]
@@ -1347,15 +1363,15 @@ def _reason_and_next(view, projection, context, zh):
         if failed.get("environment") != "ISOLATED" or failed.get("reason") != "ADMITTED_FAILURE":
             return issue, ("Poochon · 先查验失败原件和操作授权。" if zh else
                            "Poochon · Check the source evidence and authority before assigning a fix.")
-        return issue, (f"Codex · 先修复 {ref} 的实际偏差。Poochon 按原预期独立复验。" if zh else
-                       f"Codex · Trace the first expected vs. actual difference for {ref}. Have Poochon independently retest the fix.")
+        return issue, (f"{host} · 先修复 {ref} 的实际偏差。Poochon 按原预期独立复验。" if zh else
+                       f"{host} · Trace the first expected vs. actual difference for {ref}. Have Poochon independently retest the fix.")
     if verdict == "FAIL":
         problem = coverage_failure(view.get("coverage"), zh)
         if problem:
             return _current_text(problem[0]), _current_text(problem[1])
         return (("原有独立检查仍有失败。其他通过项不能消除这一差异。" if zh else
                  "The original independent check failed. Other passing checks do not resolve it."),
-                "Codex · 先查原始失败，改动后由独立评审按原预期复验。" if zh else standard)
+                f"{host} · 先查原始失败，改动后由独立评审按原预期复验。" if zh else standard)
     if projection.get("openScope") and projection.get("scope"):
         return (("这份计划对应此前版本。原有结论不能直接用于当前版本。" if zh else
                  "The plan belongs to a different revision. Its results cannot establish readiness here."),
@@ -1413,6 +1429,22 @@ def _reason_and_next(view, projection, context, zh):
                     "Poochon · 请独立评审核对本轮清单，补齐缺失的必验案例并按原预期取证。" if zh else
                     "Poochon · Confirm the inventory with the reviewer. Add missing required checks before testing against the original criteria.")
     if verdict == "PASS":
+        verified = [r for r in required if r.get("status")=="PASS" and _quality_admitted(r)]
+        if verified and len(verified)==len(required):
+            names = " · ".join(_short(_case_name(r), 60).rstrip("。.") for r in verified[:2])
+            held = [r for r in rows if r["status"] not in ("PASS","FAIL","NOT_APPLICABLE")]
+            limit = _short(_case_name(held[0]), 60) if held else ""
+            detail = (f"本轮 {len(verified)} 项必验均通过，已核实「{names}」。" if zh else
+                      f"All {len(verified)} required checks passed, including {names}.")
+            if limit:
+                detail += (f"「{limit}」不在已通过范围内。" if zh else f" This does not establish {limit}.")
+            else:
+                detail += ("结论仅适用于所列版本与环境，未验证其他部署。" if zh else
+                           " The evidence applies only to the listed revision and environment.")
+            return detail, (("你 · 若交付依赖「" + limit + "」，先确认其条件并补验。" if zh else
+                             f"You · Hold delivery if it depends on {limit}. Confirm prerequisites before further checks.") if limit else
+                            ("你 · 核对交付版本和环境。若与报告不同，先由 Poochon 复验受影响行为。" if zh else
+                             "You · Match the delivery revision and environment to this report. Have Poochon retest affected behavior if either differs."))
         return (("已确认的必验范围通过。结论仅适用于本轮列出的行为与环境。" if zh else
                  "All required checks passed for the agreed scope. This conclusion applies only to the listed behavior and environment."),
                 "项目负责人确认交付范围，保留未评估事项。" if zh else
@@ -1543,6 +1575,14 @@ def _contribution(view, projection, zh):
     elif not accepted and rows:
         items.append(("关键待查范围包括" if zh else "Still to verify ")
                      + ("、" if zh else " · ").join(_case_name(r)[:82] for r in sorted(rows, key=_attention)[:2]))
+    if accepted:
+        reviewed = {item["title"] for item in (projection.get("professional") or {}).get("coreRisks", {}).get("items", [])
+                    if item.get("status") in ("PASS","FAIL") and item.get("title")}
+        if reviewed:
+            items.append(("独立核查的风险包括" if zh else "Risks assessed · ") + " · ".join(sorted(reviewed)[:2])[:180])
+        unverified = [r for r in rows if r.get("required") and r["status"] not in ("PASS","FAIL")]
+        if unverified:
+            items.append(("仍缺少结论的必验项包括" if zh else "Still unverified · ") + _case_name(sorted(unverified, key=_attention)[0])[:100])
     unknown = ("缺少同版本开发自测清单，新增覆盖及独立新增缺陷数未知。" if zh else
                "Additional coverage and newly discovered defects are unknown without a matching developer self-test baseline.")
     if not items:
@@ -1656,11 +1696,12 @@ def _instructions(projection, zh, view=None):
                 and not any(item.get("caseId") == _case_key(row) and item.get("state") == "RESOLVED"
                             and item.get("receipt") == _handoff_receipt(row).get("pin") for item in findings)]
     if failures:
-        intro = ("Codex：仅在已授权本地范围定位和修复以下已接纳的当前失败。不要把过期、缺证、等待、已解决或权限事项当作代码修复。" if zh else
-                 "Codex: diagnose and fix only the admitted current failures within authorized local scope. Do not treat stale, absent, waiting, resolved or authority cases as code fixes.")
+        host = _host_name(view)
+        intro = (f"{host}：仅在已授权本地范围定位和修复以下已接纳的当前失败。不要把过期、缺证、等待、已解决或权限事项当作代码修复。" if zh else
+                 f"{host}: diagnose and fix only the admitted current failures within authorized local scope. Do not treat stale, absent, waiting, resolved or authority cases as code fixes.")
         footer = ("提交修复候选及针对原失败的回归证据给 Poochon 独立复验；不执行生产操作。" if zh else
                   "Return the repair candidate and regression evidence for independent retest by Poochon. No production actions.")
-        work.append(task("Codex", "codex", [context, intro] + [_handoff_case(row, findings, zh) for row in failures] + [footer], failures))
+        work.append(task(host, "codex", [context, intro] + [_handoff_case(row, findings, zh) for row in failures] + [footer], failures))
     extra = view.get("pendingExtensions") or []
     if pending or extra:
         intro = ("$poochon：按以下各案原独立判据继续当前 Mission。失败项在修复候选绑定后独立复验；未验证项先核原件、时效、身份及授权，缺项保持原状态。" if zh else
@@ -1755,6 +1796,9 @@ def _professional_process(projection, zh):
             rate = _metric(inventory, "designCoverage")
             description += (" · 设计覆盖 " + ("未知" if rate == "Unknown" else rate) if zh else " · Design coverage " + rate)
         lines.append(f'<h3>{description}</h3>')
+        if kind == "requirements" and inventory.get("items"):
+            lines.append('<p>设计覆盖只计入已事前登记失败及阻塞条件的完整方案。执行判据单独冻结，可以支持验证，但不能补记这些条件。</p>' if zh else
+                         '<p>Design coverage requires registered failure and blocking criteria. An execution freeze can support a result without satisfying this separate design requirement.</p>')
         if inventory.get("emptyReason"):
             lines.append('<p>' + _current_text(inventory["emptyReason"]) + '</p>')
         lines.append('<details><summary>' + ("关联案例及结论" if zh else "Case mapping and outcomes") + '</summary>' + _quality_list([f'{entry["id"]} · {entry["title"]} · {entry["status"]} · '
@@ -2275,6 +2319,16 @@ def render_obligation_artifact(view, kind):
         identity += facts(("当前质量裁决", _quality_state(view["verdict"], code=True)))
     overview = _quality_scope(projection, plan=plan)
     sections = [f'<section class="summary"><h2>当前候选</h2>{overview}{identity}</section>']
+    profile = projection.get("professional") or {}
+    if profile:
+        req = profile["requirements"]
+        lines = [("事前完整方案覆盖", _metric(req, "designCoverage"))]
+        if not plan:
+            lines += [("需求验证", _metric(req, "verificationCoverage")),
+                      ("需求满足", _metric(req, "satisfaction")),
+                      ("核心风险验证", _metric(profile["coreRisks"], "verificationCoverage"))]
+        sections.append('<section><h2>本轮登记范围</h2>' + facts(*lines)
+                        + '<p>完整方案要求预先登记失败及阻塞条件。单独冻结执行判据不补计设计覆盖。</p></section>')
     if plan:
         sections.append(_quality_original(view.get("request")))
         professional = projection.get("professional")
@@ -2387,7 +2441,7 @@ def render_current_quality(view):
             if attempt["target"] != candidate:
                 pre_dispatch.append(("Candidate for the original attempt", _current_text(attempt["target"]["commit"])))
         remote_details = '<section><h2>Original remote design attempt</h2>' + facts(
-            ("Current review method", "Local independent review" if local else "Awaiting design or reviewer handoff"),
+            ("Current review method", "Local review" if local else "Awaiting design or reviewer handoff"),
             ("Original attempt status", _current_state(attempt["status"], code=True)),
             ("Original remote outcome", outcome), ("Original model cost", cost), *pre_dispatch,
         ) + '</section>'
@@ -2406,6 +2460,20 @@ def render_current_quality(view):
         subject = re.split(r"[,，。！？]|\s+[.?!]", subject, maxsplit=1)[0].strip()
         topic = subject if len(subject) >= 4 else topic
     zh = _reader_language(view)
+    # Use a reviewed business subject, without copying version headers, starter
+    # commands or the entire prompt into the decision headline.
+    subjects = [r.get("definition", {}).get("businessTitle") for r in
+                sorted(projection.get("obligations", []), key=_attention) if r.get("required") and r.get("definition")]
+    subjects = [s for s in dict.fromkeys(subjects) if s]
+    if subjects:
+        topic = " · ".join(subjects[:2])
+    elif topic:
+        topic = re.sub(r"^(?:P?\d+(?:\.\d+)+|v\d+)[ ]*(?:更新后|升级后|after update)?[ ,，:：]*", "", topic, flags=re.I)
+        if re.fullmatch(r"(?:verify (?:my work|the fix)|is this ready to ship|复验|验证修复)[.?!。！？]*", topic, re.I) or topic==request:
+            topic = None
+    if not topic:
+        topic = next((r.get("objective") for r in projection.get("obligations", []) if r.get("objective")),
+                     "本次变更的验收范围待确认" if zh else "Change under review")
     summary = _reader_summary(view, projection, context, topic, execution_status, zh)
     attachment_gaps = view.get("attachmentGaps")
     attachment_items = [
@@ -2428,7 +2496,17 @@ def render_current_quality(view):
         comparison = facts(("Original comparison status", _current_state(legacy.get("status") or view.get("scopedVerdict"), code=True)))
         if legacy.get("reason"):
             comparison += f'<p class="lines">{_current_obligation_label(legacy["reason"])}</p>'
-        legacy_section = ('<section><h2>Original independent comparison</h2>' + comparison + comparison_provenance
+        title = "Original independent comparison" if view.get("checks") else "Original comparison"
+        integrity = view.get("comparisonIntegrity") or {}
+        if integrity.get("status") == "UNVERIFIED":
+            comparison += '<p>Reviewer identity not verified. These historical observations do not count toward independent acceptance.</p>'
+            for record in integrity.get("records", []):
+                comparison += facts(("Historical observation", _current_text(record["decision"])),
+                                    ("Original record", _current_text(record["pin"])))
+        elif integrity.get("status") == "VERIFIED":
+            comparison += facts(("Host witness at freeze", _current_text(integrity["freeze"])),
+                                ("Host witness at admission", _current_text(integrity["admission"])))
+        legacy_section = (f'<section><h2>{title}</h2>' + comparison + comparison_provenance
                           + legacy_checks + _quality_coverage(view.get("coverage")) + '</section>')
     results = (
         '<h2 class="print-heading">Test Results</h2>' + summary
@@ -2460,7 +2538,8 @@ def render_current_quality(view):
         ("Original comparison disposition", _quality_legacy_disposition(scope, english=True)),
         ("Records through", _current_text(view.get("cutoff"))),
         ("Progress", _current_state(progress, code=True)),
-        ("Independent reviewer", _current_text(view.get("reviewer"))),
+        ("Coding host", _host_name(view)),
+        ("Assigned reviewer", _current_text(view.get("reviewer"))),
     )
     assignment = _quality_assignment(view.get("assignment"))
     supplemental = _quality_details((

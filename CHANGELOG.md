@@ -2,6 +2,7 @@
 
 ## R2.3 Preview 3.3 · P04.10
 
+- Verify the reviewer’s live host call when freezing and admitting a comparison. Older observations without this evidence remain visible as history.
 - See the registered scope’s progress in both report tabs, including completed checks that found a failure.
 - Review the latest recorded plan or decision time after a candidate change. Previous decisions remain in the original history.
 - Check for existing work before repeating a test that has no receipt. The report cannot see a host process that has not reported back.

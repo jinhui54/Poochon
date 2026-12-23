@@ -11,7 +11,7 @@ You define what you need. Codex builds it. Poochon verifies it.
 - Independent software acceptance and additional test coverage based on the original business requirement.
 - Verification of real workflows with authorized local tools and evidence.
 - Independent bug verification and retest, with the original failure retained.
-- [Task management QA report](https://poochon.lynxworks.ai/task-qa.html) compares actual Codex self-tests with a local independent Poochon check on the same revision. Two additional browser journeys passed. No new bug was found in this case.
+- [Task management QA report](https://poochon.lynxworks.ai/task-qa.html) compares actual Codex self-tests with a historical local Poochon check on the same revision. Reviewer identity was not verified by that runtime. Two additional browser journeys passed. No new bug was found in this case.
 - [Historical repair report](https://poochon.lynxworks.ai/qa-report.html) shows a confirmed missing action from an isolated browser review, green initial CI, the scoped repair retest, and the limitations.
 
 ## Current public release

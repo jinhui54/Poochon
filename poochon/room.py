@@ -192,7 +192,7 @@ def activity_key(mode="status"):
 def activity_event(args, result):
     # A restored report never counts as a fresh comparison.
     if result.get("attachmentGaps") or result.get("status") in {"REMOTE_UNAVAILABLE", "BUDGET_GUARD_TRIGGERED", "RESPONSE_UNKNOWN",
-            "INPUT_CHANGED", "HISTORICAL_ONLY", "REVIEW_OUTDATED"}:
+            "INPUT_CHANGED", "HISTORICAL_ONLY", "REVIEW_OUTDATED", "REVIEWER_UNVERIFIED", "REVIEWER_CONTINUATION_BLOCKED"}:
         return "blocked"
     if args.reopen:
         return "resumed"
@@ -517,7 +517,7 @@ def main():
     op.add_argument('--recover',action='store_true',help='Fetch a lost response by ID without a second dispatch')
     op.add_argument('--design',action='store_true',help='Request one authorized plan from an abstract brief on stdin')
     project.add_argument('--design-strategy',action='store_true',
-                         help='Opt in to versioned non-pair strategy advice with an authorized remote design')
+                         help=argparse.SUPPRESS)
     op.add_argument('--scope',action='store_true',help='Check approved words and access offline')
     op.add_argument('--assign',help='Bind the actual independent host thread')
     op.add_argument('--continue-reviewer',type=Path,help='Owner authorizes a new native reviewer for this Mission')
@@ -586,6 +586,16 @@ def main():
         except Exception as exc:
             share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
             if isinstance(exc, ValueError):
+                guidance = {
+                    "HOST_IDENTITY_MISSING": "Open the original project in a supported host session. A terminal alone cannot confirm its identity.",
+                    "REVIEWER_IS_OWNER": "Keep your own tests as local evidence. Ask a separate native reviewer to check them.",
+                    "REVIEWER_NOT_ASSIGNED": "Use the assigned reviewer or resume through the original owner's reviewer handoff.",
+                    "MISSION_HOST_MISMATCH": "Reopen this Mission in its original host. Project access does not transfer review authority.",
+                    "CLIENT_VERSION_UNSUPPORTED": "This Mission uses a newer format. Run doctor --check-release and verify the official upgrade before continuing. Keep all original records.",
+                }.get(str(exc))
+                if guidance:
+                    print(f"NOT_VERIFIED. {exc}. {guidance}", file=sys.stderr)
+                    return 2
                 message = {
                     "COVERAGE_READBACK_CONFLICT": "Preserve both runs and review the difference. The current comparison is unchanged.",
                     "COVERAGE_EXTENSION_BLOCKED": "This candidate needs its original independent comparison. Keep new observations as unadmitted evidence.",

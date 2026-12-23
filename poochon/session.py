@@ -477,14 +477,34 @@ def review_window(view):
     return dates[-1] <= datetime.now(timezone.utc) < instant(view['validUntil'])
 
 
+def project_host():
+    """Only the native adapter supplies the host and current actor, never a brief or design."""
+    actor=os.environ.get('CODEX_THREAD_ID') or os.environ.get('CODEX_SESSION_ID')
+    if not actor or not re.fullmatch(r'[a-zA-Z0-9_-]{6,128}',actor):
+        raise ValueError('HOST_IDENTITY_MISSING')
+    return 'Codex',actor
+
+
+def mission_record(path,limit):
+    raw=read(path,limit)
+    try:
+        return decode(raw,limit)
+    except ValueError:
+        value=json.loads(raw,object_pairs_hook=unique)
+        if isinstance(value,dict) and type(value.get('v')) is int and value['v']>1:
+            raise ValueError('CLIENT_VERSION_UNSUPPORTED')
+        raise
+
+
 def project_entry(args):
     """Local transport of one explicit request. A review is pinned by the independent recipient."""
     from room import resume
     from display import render_project
     os.umask(0o077)
     root=Path.cwd().resolve()
-    session=os.environ.get('CODEX_THREAD_ID') or os.environ.get('CODEX_SESSION_ID')
-    require(session and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}',session))
+    host,session=project_host()
+    if args.assign==session:
+        raise ValueError('REVIEWER_IS_OWNER')
     require((root/'.git').exists() and not (root/'.git').is_symlink())
     require(not args.brief or args.begin)
     require(not args.local_review or args.assign)
@@ -514,14 +534,15 @@ def project_entry(args):
     require(not args.host_witness or ((args.request or args.continue_reviewer) and
                                      re.fullmatch('[a-f0-9]{64}',args.host_witness)))
     obligation_input=args.freeze_obligation or args.verify_obligation or args.register_scope
-    require(not obligation_input or args.host_witness)
     require(bool(args.request)==bool(args.freeze or args.verify or args.retry_execution or args.extend or obligation_input))
     if args.request:
         require(args.request.is_absolute() and args.request.resolve(strict=True)==args.request and
                 args.request.name=='request.json' and args.request.is_relative_to(Path.home()/'.poochon/requests'))
-        origin=decode(read(args.request,1048576),1048576)
+        origin=mission_record(args.request,1048576)
         session=origin['thread']
-        require(actor!=session and args.mission==origin['mission'])
+        if actor==session:
+            raise ValueError('REVIEWER_IS_OWNER')
+        require(args.mission==origin['mission'])
     work=args.candidate_worktree or root
     def current(ancestor=None,source=None,clean=False):
         return revision_at(root,work,ancestor,source,clean=clean)
@@ -575,10 +596,12 @@ def project_entry(args):
     with os.fdopen(os.open(folder/'lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+b') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if args.begin and not packet.exists():
-            save(packet,wire(dict(v=1,mission=mission,project=project,thread=session,
+            save(packet,wire(dict(v=1,mission=mission,project=project,thread=session,host=host,
                 candidate=revision['commit'],tree=revision['tree'],original=msg,files=files,
                 origin='AGENT_SUPPLIED_LOCAL',contractDigest=digest([msg,files]))))
-        doc=decode(read(packet,1048576),1048576)
+        doc=mission_record(packet,1048576)
+        if doc.get('host','Codex')!=host:
+            raise ValueError('MISSION_HOST_MISMATCH')
         require(doc['mission']==mission and doc['project']==project and doc['thread']==session)
         require(mission=='mission-'+digest([project,session,sha256(doc['original'].encode()).hexdigest()])[:24])
         require(doc['contractDigest']==digest([doc['original'],doc['files']]))
@@ -589,7 +612,7 @@ def project_entry(args):
             work=Path(read(locator,4096).decode())
             revision=current(doc['candidate'])
         gaps=[i for i,f in enumerate(doc['files']) if selected(Path(f['path']))!=f or not f['sha256']]
-        result=dict(status='LOCAL_HANDOFF',mission=mission,candidate=revision,initial=doc['candidate'],
+        result=dict(status='LOCAL_HANDOFF',host=host,mission=mission,candidate=revision,initial=doc['candidate'],
                     request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
                     dispatch='NOT_SENT',remote='NOT_CALLED',workingCopy='NOT_VERIFIED',verdict='NOT_VERIFIED')
         has_dispatch=(folder/'dispatch.json').exists()
@@ -782,7 +805,7 @@ def current_quality(folder, doc, result, material):
     if legacy:
         history=Path(legacy)
         require(history.parent==folder and re.fullmatch(r'[a-f0-9]{64}\.html', history.name))
-    view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],projectRef=doc.get('project'),
+    view=dict(mission=result['mission'],host=doc.get('host','Codex'),candidate=result['candidate'],request=doc['original'],projectRef=doc.get('project'),
               status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations or coverage or result['status']=='REVIEW_OUTDATED' else 'NOT_VERIFIED',
               scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
               reviewer=result.get('reviewer'),cutoff=recorded_until,
@@ -796,6 +819,8 @@ def current_quality(folder, doc, result, material):
               missionHandoff=result.get('missionHandoff'),executionStatus=result.get('executionStatus'),
               legacyComparison=result.get('legacyComparison'),assuranceSnapshot=result.get('assuranceSnapshot'),
               planSnapshot=result.get('planSnapshot'),reviewerHistory=result.get('reviewerHistory',[]))
+    if result.get('comparisonIntegrity'):
+        view['comparisonIntegrity']=result['comparisonIntegrity']
     if result.get('pendingExtensions'):
         view['pendingExtensions']=result['pendingExtensions']
     if as_of and not historical_context:
@@ -1002,6 +1027,9 @@ def obligation_artifacts(folder, doc, revision, view, result=None):
 
 def legacy_assurance(plan, result, history, candidate):
     """An original comparison has its own exact-candidate evidence and outcome."""
+    if result.get('comparisonIntegrity',{}).get('status')=='UNVERIFIED':
+        adverse=result['comparisonIntegrity'].get('recordedFailure')
+        return dict(status='FAILURE_UNRESOLVED' if adverse else 'OPEN',reason='REVIEWER_UNVERIFIED')
     old=result.get('missionVerdict')
     last=history[-1] if history and history[-1]['target']==candidate else None
     failed=bool(last and last.get('decision')=='FAIL' and last.get('proof') and
@@ -1836,8 +1864,26 @@ def coverage_gaps(text):
     return [part.strip() for part in re.split(r'(?<=[。！？!?；;])\s*|(?<=\.)\s+|\n+',text) if part.strip()]
 
 
-def freeze_coverage(path, revision, base, reviewer, current):
-    review=decode(read(path),65536)
+REVIEW_GUIDANCE=('Reviewer identity could not be confirmed. Preserve local results. Have a separate native reviewer '
+                 'check the original records and bind the exact operation before admission. Do not repeat production actions.')
+
+
+def valid_witness(value):
+    return isinstance(value,str) and bool(re.fullmatch('[0-9a-f]{64}',value))
+
+
+def witnessed_comparison(row):
+    # Both receipts are inside the original challenge / decision digests. A
+    # later live reviewer cannot retroactively witness an earlier operation.
+    anchor=row['anchor']
+    proof=row.get('proof')
+    freeze=anchor.get('reviewWitness')
+    return valid_witness(freeze) and (proof is None or (
+        valid_witness(proof.get('reviewWitness')) and proof['reviewWitness']!=freeze and
+        row.get('pin')==digest([anchor,proof,row.get('decision')])))
+
+
+def freeze_coverage(review, revision, base, reviewer, current, witness):
     require(set(review)=={'v','target','plan','oracle','obligation','script','source'} and
             review['v']==1 and review['target']==revision)
     plan=review['plan']
@@ -1864,7 +1910,7 @@ def freeze_coverage(path, revision, base, reviewer, current):
     anchor=dict(v=1,request=base['anchor']['request'],base=base['pin'],target=revision,reviewer=reviewer,
                 design=digest(design),source=source,script=script)
     identity=digest([anchor,design])
-    anchor.update(nonce=os.urandom(16).hex(),frozenAt=datetime.now(timezone.utc).isoformat())
+    anchor.update(reviewWitness=witness,nonce=os.urandom(16).hex(),frozenAt=datetime.now(timezone.utc).isoformat())
     return dict(id=identity,anchor=anchor,design=design)
 
 
@@ -1942,7 +1988,7 @@ def summarize_coverage(base, base_output, comparisons, as_of):
                 obligations=obligations,extensions=extensions)
 
 
-def coverage_state(entries, base, history, revision, current, result, args, base_output, failed_inputs, reviewers):
+def coverage_state(entries, base, history, revision, current, result, args, base_output, failed_inputs, reviewers, supplied, witness):
     """Extend the current base proof. The original row and report are never rewritten here."""
     used=set(failed_inputs)
     for row in history:
@@ -1960,7 +2006,7 @@ def coverage_state(entries, base, history, revision, current, result, args, base
     hold=None
     requested=args.extension
     if args.extend:
-        hold=freeze_coverage(args.extend,revision,base,result['reviewer'],current)
+        hold=freeze_coverage(supplied,revision,base,result['reviewer'],current,witness)
         for entry in selected:
             if ('proof' not in entry and entry['anchor']['reviewer']!=result['reviewer'] and
                     entry['design']['obligation']['id']==hold['design']['obligation']['id']):
@@ -1979,7 +2025,7 @@ def coverage_state(entries, base, history, revision, current, result, args, base
         anchor,design=entry['anchor'],entry['design']
         require(anchor['target']==revision and anchor['request']==result['requestSha256'] and
                 anchor['reviewer'] in reviewers and anchor['design']==digest(design))
-        identity={k:v for k,v in anchor.items() if k not in ('nonce','frozenAt')}
+        identity={k:v for k,v in anchor.items() if k not in ('nonce','frozenAt','reviewWitness')}
         require(entry['id']==digest([identity,design]))
         obligation=design['obligation']
         key=obligation['id']
@@ -1991,7 +2037,7 @@ def coverage_state(entries, base, history, revision, current, result, args, base
         proof=entry.get('proof')
         if args.extension==entry['id']:
             require(anchor['reviewer']==result['reviewer'])
-            receipt=decode(read(args.verify),65536)
+            receipt=supplied
             require(set(receipt)=={'v','observations','raw','review','gaps','execution','runs'} and receipt['v']==1)
             if proof:
                 require(proof['receipt']==digest(receipt))
@@ -1999,7 +2045,7 @@ def coverage_state(entries, base, history, revision, current, result, args, base
                 require(current(source=anchor['source'],clean=True)==revision)
                 run=receipt['execution']
                 require(all(isinstance(receipt[k],str) and 10<=len(receipt[k])<=1500 for k in ('review','gaps')))
-                proof=dict(raw=snapshot(receipt['raw']),observations=snapshot(receipt['observations']),
+                proof=dict(reviewWitness=witness,raw=snapshot(receipt['raw']),observations=snapshot(receipt['observations']),
                     replay=snapshot(run['replay']),execution=run,runs={k:snapshot(v) for k,v in receipt['runs'].items()},
                     checkedAt=datetime.now(timezone.utc).isoformat(),review=receipt['review'],
                     gaps=receipt['gaps'],receipt=digest(receipt))
@@ -2067,7 +2113,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             reply,plan=None,None
         elif not selected.exists():
             require(not result['attachmentGaps'] and assignment['target']==revision)
-            data=decode(read(args.freeze),65536)
+            initial_input=read(args.freeze)
+            data=decode(initial_input,65536)
             plan=data['plan']
             keys={'risk','investigation','control','variant','oracleDesign','next'}
             require(set(plan)==keys and all(isinstance(plan[k],str) and 5<=len(plan[k].strip())<=800 for k in keys)
@@ -2120,7 +2167,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     original_reviewer=read(reviewer).decode('ascii')
     require(original_reviewer!=doc['thread'] and (not local or original_reviewer==owner))
     state=folder/'runs.json'
-    state_doc=decode(read(state,1048576),1048576) if state.exists() else dict(v=1,runs=[])
+    state_doc=mission_record(state,1048576) if state.exists() else dict(v=1,runs=[])
     history=state_doc['runs']
     extensions=state_doc.get('coverageExtensions',[])
     if args.current_report:
@@ -2141,7 +2188,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     active,reviewers,continuations=roles
     result['reviewer']=active
     require(not args.assign or args.assign==active)
-    require(not args.request or active==actor)
+    if args.request and active!=actor:
+        raise ValueError('REVIEWER_NOT_ASSIGNED')
     tracked_attempts=any('failure' in item or 'retryOf' in item or 'reviewerResumes' in item for item in history)
     has_assurance=bool(state_doc.get('businessObligations') or state_doc.get('scopeLedger'))
     separate_read=bool(obligation_input or args.reopen and has_assurance)
@@ -2159,15 +2207,20 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         return continue_reviewer(args,state,state_doc,doc,result,revision,reply,roles)
     if continuations:
         result['reviewerHistory']=continuations
-    review_witness=None
-    if obligation_input or continuations and args.request:
+    review_witness=supplied_review=None
+    if args.request:
+        # Assignment selects a recipient. Only a live host call authenticates a review.
+        value=obligation_input or args.freeze or args.retry_execution or args.verify or args.extend
         try:
-            review_witness=native_review_call(actor,obligation_input or args.freeze or args.retry_execution or args.verify or args.extend,
-                                              args.host_witness)
-        except (KeyError,TypeError,ValueError,OSError):
-            result.update(status='REVIEWER_CONTINUATION_BLOCKED',
-                          next='Use the current independent native reviewer to bind the exact operation.')
+            review_witness=native_review_call(actor,value,args.host_witness)
+            require(valid_witness(review_witness))
+            raw=read(value)
+            require(sha256(raw).hexdigest()==args.host_witness)
+        except (KeyError,TypeError,ValueError,OSError,RuntimeError):
+            result.update(status='REVIEWER_CONTINUATION_BLOCKED' if continuations or obligation_input else 'REVIEWER_UNVERIFIED',
+                          reason='REVIEWER_UNVERIFIED',next=REVIEW_GUIDANCE)
             return result
+        supplied_review=decode(raw,65536)
 
     def finish_obligations():
         from obligations import project
@@ -2179,9 +2232,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             return result
         supplied=None
         if obligation_input:
-            raw=read(obligation_input)
-            require(sha256(raw).hexdigest()==args.host_witness)
-            supplied=decode(raw,65536)
+            supplied=supplied_review
         comparison=legacy_assurance(plan,result,history,revision)
         view,changed=project(state_doc,revision,result['requestSha256'],design,active,current,
                              operator=doc['thread'],freeze=supplied if args.freeze_obligation else None,
@@ -2224,6 +2275,30 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         return finish_obligations()
     last=history[-1] if history else None
     same=bool(last and last['target']==revision)
+    # Read legacy results as records, even when the original files are no
+    # longer available. Never lend them the authority of today's reviewer.
+    related=[x for x in extensions if same and last.get('pin') and x['anchor']['base']==last['pin']]
+    if same and not all(witnessed_comparison(x) for x in [last,*related]):
+        if not args.freeze:
+            records=[]
+            for item in [last,*related]:
+                proof=item.get('proof')
+                if proof and item.get('pin')==digest([item['anchor'],proof,item.get('decision')]):
+                    records.append(dict(pin=item['pin'],decision=item.get('decision'),
+                                        checkedAt=proof.get('checkedAt'),witnessed=witnessed_comparison(item)))
+            result.update(status='REVIEWER_UNVERIFIED',reportHistorical=True,
+                          missionVerdict='NOT_VERIFIED',next=REVIEW_GUIDANCE,
+                          comparisonIntegrity=dict(status='UNVERIFIED',records=records,
+                              recordedFailure=any(r['decision']=='FAIL' for r in records)))
+            if records:
+                result['recordedDecision']=records[0]['decision']
+                report=folder/(records[0]['pin']+'.html')
+                if report.is_file() and not report.is_symlink():
+                    result['report']=str(report)
+            return finish_obligations()
+        # An explicit witnessed freeze may start a fresh local review without
+        # changing the original expectations or inheriting any previous result.
+        same=False
     if extending and not (same and last.get('proof',{}).get('readbackBound') is True and
                           'missionVerdict' in last):
         raise ValueError('COVERAGE_EXTENSION_BLOCKED')
@@ -2244,7 +2319,9 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                     current(source=last['anchor']['source'],clean=True)==revision)
         else:
             require(not same or inherited)
-        review=decode(read(args.retry_execution or args.freeze),65536)
+        review=supplied_review
+        if local and not selected.exists():
+            require(raw==initial_input)
         if args.retry_execution:
             recovery=review.pop('recovery')
             require(type(recovery) is dict)
@@ -2262,7 +2339,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         if wire(review['oracle'])!=wire(expected):
             raise ValueError('FROZEN_DESIGN_SCOPE_MISMATCH')
         anchor=dict(v=1,request=result['requestSha256'],design=digest(reply),target=revision,
-                    reviewer=actor,source=source,script=snapshot(review['script']),
+                    reviewer=actor,reviewWitness=review_witness,source=source,script=snapshot(review['script']),
                     nonce=os.urandom(16).hex(),frozenAt=datetime.now(timezone.utc).isoformat())
         if inherited:
             prior=last['anchor']
@@ -2304,6 +2381,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         previous=dict(commit=row['target']['commit'],decision=row.get('decision','NOT_VERIFIED'))
         if row.get('pin') in additions:
             previous['additionalChecks']=additions[row['pin']]
+        if not witnessed_comparison(row):
+            previous['reviewerIntegrity']='UNVERIFIED'
         result['previous'].append(previous)
     failed_inputs=set()
     if tracked_attempts or args.retry_execution:
@@ -2324,7 +2403,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                   next=evidence_first()+' Preserve the pinned script, challenge and original logs for any reviewed recovery.')
     if base_verify:
         require('proof' not in last and args.request and anchor['reviewer']==active)
-        receipt=decode(read(args.verify),65536)
+        receipt=supplied_review
         require(set(receipt)=={'v','observations','raw','review','gaps','execution'})
         require(all(isinstance(receipt[k],str) and 10<=len(receipt[k])<=1500 for k in ('review','gaps')))
         raw,observed=snapshot(receipt['raw']),snapshot(receipt['observations'])
@@ -2334,7 +2413,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         run=receipt['execution']
         replay=native_evidence(run,anchor,raw,observed,now)
         require(not failed_inputs.intersection(item[k] for item in (raw,observed,replay) for k in ('path','sha256')))
-        proof=dict(readbackBound=True,raw=raw,observations=observed,review=receipt['review'],gaps=receipt['gaps'],
+        proof=dict(readbackBound=True,reviewWitness=review_witness,raw=raw,observations=observed,review=receipt['review'],gaps=receipt['gaps'],
                    checkedAt=now,execution=run,replay=replay)
     elif 'proof' in last:
         proof=last['proof']
@@ -2430,6 +2509,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                       scope='REVIEWED_OBSERVATIONS_ONLY',acceptance='OPEN',
                       next='Archived report is unchanged. Its selected-check result does not establish complete mission coverage; obtain a new bound review.')
         return finish_obligations()
+    result.update(comparisonIntegrity=dict(status='VERIFIED',freeze=anchor['reviewWitness'],admission=proof['reviewWitness']))
     result.update(status='INDEPENDENT_COMPARISON',verdict=decision,missionVerdict=mission_verdict,
                   report=str(output),checks=rows,scope='REVIEWED_OBSERVATIONS_ONLY',
                   next='Keep scope limits; do not publish on this comparison.' if ok else plan['next'])
@@ -2439,7 +2519,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             rawSha256=proof['raw']['sha256'],readbackSha256=proof['replay']['sha256'],
             review=proof['review'],restrictions=proof['gaps'])
     if extending or extensions or not 0<=age<=86400:
-        comparisons,changed=coverage_state(extensions,last,history,revision,current,result,args,output,failed_inputs,reviewers)
+        comparisons,changed=coverage_state(extensions,last,history,revision,current,result,args,output,failed_inputs,reviewers,supplied_review,review_witness)
         # A pending design is not an admitted comparison. Apply the same
         # freshness and adverse-result rules with zero or many additions.
         current_coverage=summarize_coverage(last,output,comparisons or (),datetime.now(timezone.utc))
@@ -2666,7 +2746,7 @@ def project_library(args):
     from display import render_library, library_terms
 
     os.umask(0o077)
-    actor = os.getenv('CODEX_THREAD_ID') or os.getenv('CODEX_SESSION_ID')
+    _,actor = project_host()
     root = Path.cwd().resolve()
     require(actor and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
             and (root/'.git').exists() and not (root/'.git').is_symlink())

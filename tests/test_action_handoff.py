@@ -75,6 +75,13 @@ class ActionHandoffTest(unittest.TestCase):
         parser.feed(html)
         return parser
 
+    def test_repair_owner_comes_from_bound_host_not_free_text(self):
+        projection, view = self.fixture()
+        for host, label in (("Codex", "Codex"), ("Claude Code", "Claude Code"), ("<host>", "Coding host")):
+            html = _instructions(projection, False, dict(view, host=host))
+            self.assertIn(label, self.parse(html).tasks["handoff-codex"])
+            self.assertNotIn("<host>", html)
+
     def test_copy_targets_have_standalone_case_evidence_and_safe_boundaries(self):
         projection, view = self.fixture()
         html = _instructions(projection, False, view)
