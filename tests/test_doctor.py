@@ -64,6 +64,11 @@ class DoctorTest(unittest.TestCase):
             self.assertEqual(report["installation"]["status"], "MATCHED_INSTALL_RECEIPT")
             self.assertEqual(report["installation"]["runningVersion"], room.BUILD)
             self.assertEqual(report["installation"]["files"], files)
+            for extra in ("extra.md", ".in_use"):
+                entry = install / extra
+                entry.mkdir() if extra.startswith(".") else entry.touch()
+                self.assertEqual(run(2)["installation"]["status"], "INSTALL_RECEIPT_MISMATCH")
+                entry.rmdir() if entry.is_dir() else entry.unlink()
             self.assertEqual(report["installation"]["artifactVerification"], "NOT_CHECKED")
             self.assertEqual(report["cliInvocation"], "OBSERVED")
             self.assertEqual(report["hostDiscovery"], "NOT_CHECKED")

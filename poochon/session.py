@@ -784,6 +784,7 @@ def project_guide(stage, result):
                     constraints=['Match the independently registered case exactly. Copy its approved criteria, not the observed results.',
                                  'Use a tracked relative source file, its digest and rationale. Script is an absolute private path.',
                                  'Use ISOLATED for local tests. Production evidence requires a trusted adapter.',
+                                 'For readback, freeze one script with separate primary and read-only modes. Both receipts must name that exact script path and digest, with the active challenge in both commands.',
                                  'For readback, verify that the test preserves authorized raw evidence for each observation before cleanup, including any required before and after states. An exit code cannot supply these values. If the reviewer cannot inspect them later, stop before execution.',
                                  'Applicability APPLICABLE, UNKNOWN or NOT_APPLICABLE. Lifetime 1–86400 seconds.',
                                  'Rerun oracle uses control and variant maps of booleans. Readback uses values. Semantic review uses claims and a sourceArtifact path.'])
@@ -795,6 +796,7 @@ def project_guide(stage, result):
                 item['evidenceLocation'] = evidence_location(Path(request).parent, item['challenge'], create=False)
         info['constraints']=['Use the actual active challenge. Never repeat a write for evidence. Check the existing next action first.',
            'Record separate native primary and reviewer runs in chronological order. Sign no result for another actor.',
+           'For readback use the frozen script and challenge for both commands. The independent reviewer must inspect originals in read-only mode.',
            'Two invocations of the same script are a rerun, not independent measurements. Keep raw private files distinct.']
     if stage in ('run','admit'):
         info.update(_evidence_form(stage,target))
