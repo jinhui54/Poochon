@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.9"
+BUILD = "r2.3-preview.3.3-p04.10"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 STABLE_RELEASE_API = "/repos/jinhui54/Poochon/releases/latest"
 STABLE_MANIFEST = "poochon-release.json"

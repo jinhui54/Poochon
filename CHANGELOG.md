@@ -1,5 +1,11 @@
 # Changelog
 
+## R2.3 Preview 3.3 · P04.10
+
+- See the registered scope’s progress in both report tabs, including completed checks that found a failure.
+- Review the latest recorded plan or decision time after a candidate change. Previous decisions remain in the original history.
+- Check for existing work before repeating a test that has no receipt. The report cannot see a host process that has not reported back.
+
 ## R2.3 Preview 3.3 · P04.9
 
 - See whether the committed project changed even when a saved test file did not. Review business dependencies with the coding host before choosing tests.

@@ -387,6 +387,10 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
         require(reviewer == ledger[-1]['reviewer'])
         return ledger[-1], False
     _scope_successor(scope, ledger)
+    # Enforce the existing required-case rule on new registrations only.
+    # Keep historical snapshots readable, including older scope revisions.
+    if ledger and (ledger[-1]['scope'].get('legacyDisposition') or {}).get('status') == 'REQUIRED':
+        require((scope.get('legacyDisposition') or {}).get('status') == 'REQUIRED')
     if scope.get('frozenPlans') or scope.get('findings') or 'professional' in scope:
         require(_digest(review_witness))
     required = {item['id'] for item in scope['obligations'] if item['scopeStatus'] == 'REQUIRED'}

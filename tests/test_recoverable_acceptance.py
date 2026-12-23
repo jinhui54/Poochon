@@ -217,6 +217,24 @@ class RecoverableAcceptanceTest(unittest.TestCase):
             },
         })
 
+    def test_cold_read_before_receipt_checks_existing_attempt_first(self):
+        # The host actually started the pinned script. No formal receipt has
+        # been submitted yet. The ledger cannot tell this from a fresh freeze.
+        before = self.state.read_bytes()
+        attempt = self.recovery()
+        for command in ("--continue", "--current-report"):
+            result = self.cli(AUTHOR, command, "--mission", self.mission)
+            self.assertEqual((result["challenge"], result["status"], result["verdict"]),
+                             (self.challenge, "AWAITING_EVIDENCE", "NOT_VERIFIED"))
+            self.assertEqual(self.state.read_bytes(), before)
+            self.assertNotIn("Run the pinned test", result["next"])
+            self.assertIn("Check existing host runs", result["next"])
+            if command == "--current-report":
+                page = Path(result["currentReport"]["path"]).read_text()
+                self.assertIn("Check existing host runs", page)
+                self.assertNotIn("Run the frozen tests", page)
+        self.assertTrue(Path(attempt["recovery"]["stderr"]).exists())
+
     def test_reviewer_can_retry_broken_execution_without_changing_oracle(self):
         recovery = self.recovery()
         correct_retry = self.payload("retry.json", recovery)
