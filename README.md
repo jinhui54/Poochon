@@ -16,7 +16,7 @@ In an anonymized isolated review, a green CI run coexisted with a missing owner 
 
 ## Start in Codex
 
-1. Use the newest **published** [GitHub release](https://github.com/jinhui54/Poochon/releases) and its matching install guide. Use the versioned kit, never a branch archive. If the stable channel is empty, [Preview 3.2](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.2) remains available.
+1. [Install P04.7 with Codex](https://poochon.lynxworks.ai/preview-3.3/#install) or [download the official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.7/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
 2. Open a trusted local Git project in Codex on macOS with Python 3.10+. Ask Codex to install or upgrade Poochon from the official release, verify the package before running it and check which Skill was loaded. Confirm normal permission prompts.
 3. Say `$poochon Verify my work.` and look for a result with evidence and a report link. For a repair say `$poochon Verify the fix.` in the same conversation.
 

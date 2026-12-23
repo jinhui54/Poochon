@@ -27,3 +27,15 @@ The kit SHA-256 is `a6b82cf77c2902c32cb2128d6d94aabf4214300783a6af3a659e0389570e
 ## Codex network compatibility
 
 Preview 3.1 uses a configured Codex loopback HTTP proxy for HTTPS connections to Poochon QI. The client verifies the destination certificate and keeps the existing direct connection when no HTTPS proxy is configured. The prior [Preview 3](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3) and [Preview 3.1](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.1) releases remain available with their original downloads.
+
+## One release across GitHub and the website
+
+GitHub’s latest stable release and its versioned manifest identify the client. The site mirrors verified bytes. A website-only update must preserve the released archive, installer, offline guide and Skill files. Keep older release URLs intact.
+
+1. Record development regressions and independent Poochon acceptance against the exact source. Preserve the original failure, oracle and retest when applicable.
+2. Compare the full branch, public inventory and all nested downloads with the previous public release. Exclude restricted material. Resolve release blockers before merging.
+3. Merge and publish a versioned GitHub release. Verify each GitHub asset digest and the manifest with `python3 distribution/verify_release.py` from the matching checkout. A failed check stops the rollout.
+4. Sync the existing static site with the same files. Verify the desktop and mobile download, prompts and help. Run `python3 distribution/verify_release.py --live` without a GitHub login. A mismatch leaves distribution incomplete. Restore the last known good deployment if necessary.
+5. Independently download from the public entry, test clean installation and supported upgrades, inspect version and Skill adoption, run a real check or read back the original Mission and its evidence. Record the release, checksums, installation, usage, recovery path and remaining limits in a private release receipt. A byte comparison alone does not prove user adoption.
+
+Compatible remote design updates can roll out separately. The host must preserve local evidence, permissions and the runtime of a running check. A local change uses a verified, permission-aware upgrade between checks.

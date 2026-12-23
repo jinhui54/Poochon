@@ -5,6 +5,7 @@ LICENSE
 README.md
 RELEASE.md
 distribution/preview-3.3/START-HERE.html
+distribution/verify_release.py
 index.html
 install.py
 poochon/ASSURANCE.md
