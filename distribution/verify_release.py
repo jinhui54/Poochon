@@ -31,6 +31,15 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def check_displayed_hashes(text, meta):
+    """Check each visible label against the verified manifest, including missing or duplicate rows."""
+    shown = re.findall(r'<p>([^<]+) SHA-256</p>\s*<code(?: [^>]*)?>([^<]+)</code>', text)
+    expected = {"Complete kit": meta["sha256"], "Installer": meta["installerSha256"],
+                "Archive": meta["archiveSha256"]}
+    require(len(shown) == len(expected) and dict(shown) == expected,
+            "The download page shows outdated or ambiguous file checksums.")
+
+
 def fetch(url):
     return subprocess.check_output([
         "curl", "-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
@@ -113,6 +122,8 @@ def main():
             require(tag in text, f"Stale version in {name}")
             if name in ("index.html", "access.html", "llms.txt"):
                 require(folder + "/poochon-kit.zip" in text, f"Missing download in {name}")
+            if name == "access.html":
+                check_displayed_hashes(text, meta)
             if name.endswith(".html"):
                 for href in re.findall(r'href="([^"]*poochon-kit\.zip)"', text):
                     require(urljoin(WEB + name, href) in (WEB + folder + "/poochon-kit.zip",
