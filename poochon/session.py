@@ -480,6 +480,13 @@ def review_window(view):
 def project_host():
     """Only the native adapter supplies the host and current actor, never a brief or design."""
     actor=os.environ.get('CODEX_THREAD_ID') or os.environ.get('CODEX_SESSION_ID')
+    if os.environ.get('CLAUDECODE')=='1':
+        if actor:
+            raise ValueError('HOST_IDENTITY_AMBIGUOUS')
+        session=os.getenv('CLAUDE_CODE_SESSION_ID','')
+        if not re.fullmatch('[a-zA-Z0-9_-]{6,96}',session):
+            raise ValueError('HOST_IDENTITY_MISSING')
+        return 'claude-code',session
     if not actor or not re.fullmatch(r'[a-zA-Z0-9_-]{6,128}',actor):
         raise ValueError('HOST_IDENTITY_MISSING')
     return 'Codex',actor
@@ -496,6 +503,256 @@ def mission_record(path,limit):
         raise
 
 
+def project_discover(root, host, actor):
+    """Read bounded, project-bound history metadata; never resume another actor's Mission."""
+    current = revision_at(root, root)
+    project_key = revision_at(root, root, project_key=True)
+    project = digest(str(root))
+    home = Path.home()/'.poochon'/'requests'
+    store = home/project
+    result = dict(status='PROJECT_DISCOVERY',remote='NOT_CALLED',dispatch='NOT_SENT',
+                  verdict='NOT_VERIFIED',scope='HISTORICAL_METADATA_ONLY',missions=[])
+    if not store.exists():
+        return result
+    for directory in (home.parent, home, store):
+        _library_private(directory)
+        require(directory.is_dir() and not directory.stat().st_mode & 0o077)
+    sessions = sorted(p for p in store.iterdir() if p.name != 'lock')
+    require(len(sessions) <= 128)
+    for session_dir in sessions:
+        require(re.fullmatch('[a-f0-9]{64}', session_dir.name))
+        _library_private(session_dir)
+        require(session_dir.is_dir())
+        owner = session_dir.name == digest(actor)
+        missions = sorted(p for p in session_dir.iterdir() if re.fullmatch('mission-[a-f0-9]{24}',p.name))
+        require(len(missions) <= 256)
+        for folder in missions:
+            _library_private(folder)
+            require(folder.is_dir())
+            packet = folder/'request.json'
+            if not packet.exists():
+                continue
+            binding = folder/'project-binding.json'
+            if binding.exists():
+                marker = mission_record(binding, 512)
+                require(set(marker)=={'v','projectKey','requestSha256'} and marker['v']==1)
+                if marker['projectKey'] != project_key:
+                    continue
+            elif not owner:
+                # An old record has no strong project binding. Its owner can still resume it.
+                continue
+            raw = read(packet, 1048576)
+            if binding.exists():
+                require(marker['requestSha256']==sha256(raw).hexdigest())
+            doc = decode(raw, 1048576)
+            require(doc['project']==project and
+                    digest(doc['thread'])==session_dir.name and doc['mission']==folder.name)
+            require(doc.get('host','Codex') in ('Codex','claude-code'))
+            if binding.exists():
+                require(doc.get('projectKey')==project_key)
+            else:
+                require(doc['thread']==actor and doc.get('host','Codex')==host)
+            require(doc['contractDigest']==digest([doc['original'],doc['files']]))
+            require(folder.name=='mission-'+digest([project,doc['thread'],sha256(doc['original'].encode()).hexdigest()])[:24])
+            try:
+                revision_at(root,root,doc['candidate'])
+            except (ValueError,OSError,subprocess.SubprocessError):
+                continue
+            created=doc.get('createdAt')
+            if created is not None:
+                require(type(created) is str and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z',created))
+                require(datetime.fromisoformat(created.replace('Z','+00:00')).tzinfo==timezone.utc)
+            decisions=[]
+            formal=False
+            extension=False
+            formal_failure=False
+            current_scope=None
+            current_counts=dict(passCount=0,failCount=0,conflictCount=0,openCount=0)
+            state = folder/'runs.json'
+            if state.exists():
+                history = mission_record(state, 1048576)
+                runs = history.get('runs',[])
+                require(type(runs) is list and len(runs)<=100)
+                decisions=[item.get('decision') for item in runs if type(item) is dict and
+                           item.get('decision') in ('PASS','FAIL')]
+                scope_rows=history.get('scopeLedger',[])
+                obligations=history.get('businessObligations',[])
+                additions=history.get('coverageExtensions',[])
+                require(all(type(rows) is list and len(rows)<=100 for rows in (scope_rows,obligations,additions)))
+                formal=bool(scope_rows or obligations)
+                extension=bool(additions)
+                extension_failure=any(type(item) is dict and item.get('decision')=='FAIL'
+                                      for item in additions)
+                formal_failure=any(type(row) is dict and type(row.get('proofs')) is list and
+                    any(type(proof) is dict and proof.get('decision')=='FAIL' for proof in row['proofs'])
+                    for row in obligations)
+                if scope_rows:
+                    last=scope_rows[-1]
+                    scope=last.get('scope') if type(last) is dict else None
+                    target=scope.get('target') if type(scope) is dict else None
+                    if target == current:
+                        from obligations import _live_scope_row, _current_receipts
+                        current_scope=scope
+                        selected={}
+                        for row in obligations:
+                            if type(row) is not dict:
+                                continue
+                            anchor,plan=row.get('anchor'),row.get('plan')
+                            item=plan.get('obligation') if type(plan) is dict else None
+                            if (type(anchor) is dict and anchor.get('target')==current
+                                    and type(item) is dict and type(item.get('id')) is str):
+                                # A plan revision can change without a new commit. Only the
+                                # shared scope binding determines which receipts still map.
+                                try:
+                                    bound=_live_scope_row(row,scope_rows,True)
+                                except (KeyError,TypeError,ValueError,StopIteration):
+                                    bound=False
+                                if bound:
+                                    selected.setdefault(item['id'],[]).append(row)
+                        cases=scope.get('obligations',[])
+                        require(type(cases) is list and len(cases)<=64)
+                        for case in cases:
+                            require(type(case) is dict and type(case.get('id')) is str)
+                            versions=selected.get(case['id'],[])
+                            receipts=[dict(revision=version['plan']['obligation']['revision'],
+                                           decision=proof.get('decision')) for version in versions
+                                      for proof in version.get('proofs',[]) if type(proof) is dict]
+                            eligible=_current_receipts(receipts,versions[-1]['plan']['obligation']) if versions else []
+                            recorded={proof['decision'] for proof in eligible}
+                            if any(proof['decision']=='FAIL' for proof in receipts):
+                                recorded.add('FAIL')
+                            if 'FAIL' in recorded and 'PASS' in recorded:
+                                current_counts['conflictCount']+=1
+                            elif 'FAIL' in recorded:
+                                current_counts['failCount']+=1
+                            elif 'PASS' in recorded:
+                                current_counts['passCount']+=1
+                            else:
+                                current_counts['openCount']+=1
+            failure = 'FAIL' in decisions or formal_failure or (extension and extension_failure)
+            result['missions'].append(dict(mission=folder.name,
+                access='OWNER_CONTINUE_ONLY' if owner and doc.get('host','Codex')==host else 'DISCOVERY_ONLY',
+                candidateRelation='SAME_COMMIT' if doc['candidate']==current['commit'] else 'DESCENDANT',
+                recordedFailure='RECORDED' if failure else 'NOT_ESTABLISHED',
+                formalScope='RECORDED' if formal else 'NOT_ESTABLISHED',
+                currentFormalScope='RECORDED' if current_scope else 'HISTORICAL_ONLY' if formal else 'NOT_ESTABLISHED',
+                currentFormalRecords=current_counts if current_scope else None,
+                coverageExtension='RECORDED' if extension else 'NOT_ESTABLISHED',
+                followUp=('REVIEW_CURRENT_FORMAL_DIFFERENCE' if current_counts['failCount'] or current_counts['conflictCount']
+                         else 'REVIEW_CURRENT_FORMAL_RECORDS') if current_scope else
+                         'REVIEW_RECORDED_FAILURE' if failure else 'REVIEW_FORMAL_SCOPE' if formal else
+                         'REVIEW_COVERAGE_EXTENSION' if extension else 'OWNER_CONTINUE_FOR_DETAILS',
+                comparisonRecord=decisions[-1] if decisions else 'NONE',
+                currentVerdict='NOT_VERIFIED',createdAt=created,mostRecent='UNKNOWN',
+                basis='CREATION_TIME_AND_RECORDED_OUTCOMES_ONLY'))
+    known=sorted((item for item in result['missions'] if item['createdAt'] is not None),
+                 key=lambda item:(item['createdAt'],item['mission']),reverse=True)
+    unknown=sorted((item for item in result['missions'] if item['createdAt'] is None),
+                   key=lambda item:item['mission'])
+    result['missions']=[*known,*unknown]
+    if result['missions'] and all(item['createdAt'] is not None for item in result['missions']):
+        latest=result['missions'][0]['createdAt']
+        if sum(item['createdAt']==latest for item in result['missions'])==1:
+            for index,item in enumerate(result['missions']):
+                item['mostRecent']='YES' if index==0 else 'NO'
+    return result
+
+
+class ReviewInputError(ValueError):
+    """Fixed, non-sensitive form guidance. Never include input contents."""
+
+
+def project_command(*args):
+    return shlex.join([sys.executable, '-EsB', str(Path(__file__).with_name('room.py').resolve()),
+                       'project', *args])
+
+
+def project_guide(stage, result):
+    """Describe existing inputs. A template is not a plan, authority or an execution receipt."""
+    from obligations import CASE_TYPES, METHODS, PRIORITIES, PROFESSIONAL_TYPES, SCOPE_STATUSES
+    target=result['candidate']
+    mission=result.get('mission')
+    suffix=['--mission',mission] if mission else []
+    request=result.get('request')
+    scope=(result.get('businessObligations') or {}).get('scope') or {}
+    binding=dict(target=target,request=result.get('requestSha256'),design=result.get('obligationDesign'))
+    info=dict(stage=stage,host=result['host'],mission=mission,status=result.get('status'),
+              candidate=target,next=result.get('next'),remote='NOT_CALLED_BY_GUIDE',
+              reviewer=result.get('reviewer'),templateOnly=True)
+    if stage=='start':
+        info.update(begin=project_command('--begin'),resume=project_command('--discover'),
+                    input='Original request on stdin. Resume a matching check first. Only a new request starts another check.')
+    if stage=='recovery':
+        info.update(discover=project_command('--discover'),resume=project_command('--continue',*suffix),
+                    handoff=result.get('missionHandoff'),instruction='Missing evidence does not establish non-execution. Confirm prior activity before any retry.')
+    if stage=='report':
+        info.update(command=project_command('--current-report',*suffix),
+                    returnLinks=['currentReport','obligationArtifacts.TEST_PLAN','obligationArtifacts.EXECUTION_EVIDENCE'])
+    if stage in ('scope','freeze','admit'):
+        operation={'scope':'--register-scope','freeze':'--freeze-obligation','admit':'--verify-obligation'}[stage]
+        if request and binding['design'] and result.get('reviewer') and not result.get('attachmentGaps'):
+            info['commandPattern']=project_command('--request',request,*suffix,operation,'ABSOLUTE_INPUT_FILE',
+                                                   '--host-witness','INPUT_SHA256')
+        info['instruction']='Only the assigned native reviewer may submit. Replace placeholders using original evidence. Use a fresh literal command with the exact input file hash. No authority is granted here.'
+    if stage in ('scope','freeze'):
+        from obligations import INPUT_FORMAT
+        info['fieldRules']=INPUT_FORMAT
+        info['examples']={
+            'prerequisites':[dict(name=None,status=None,reason=None)],
+            'dependencies':[dict(id=None,kind=None)],
+            'INDEPENDENT_RERUN':dict(control={'observation_id':None},variant={'observation_id':None}),
+            'INDEPENDENT_READBACK':dict(values={'observation_id':None}),
+            'SEMANTIC_REVIEW':dict(claims={'observation_id':None})}
+    if stage=='scope':
+        item=dict(id=None,title=None,sourceRefs=[])
+        definition=dict(businessTitle=None,expected=None,purpose=None,data=None,priority=None,version=1,
+                        primaryTestType=None,method=dict(name=None,reason=None,sourceRefs=[]),
+                        requirementIds=[],coreRiskIds=[])
+        case=dict(id=None,objective=None,risk=None,sourceRefs=[],scopeStatus=None,reason=None,
+                  case=dict(id=None,type=None),environment=None,method=None,prerequisites=[],dependencies=[],
+                  steps=[],oracle={},evidenceRequirements=[],definition=definition)
+        info.update(template=dict(v=1,**binding,revision=scope.get('revision',0)+1,previous=scope.get('pin'),
+                    reason=None,obligations=[case],frozenPlans={'OBLIGATION_ID':dict(failWhen=[],blockWhen=[])},
+                    professional=dict(strategy=None,requirements=dict(confirmedComplete=None,sourceRefs=[],items=[item]),
+                                      coreRisks=dict(confirmedComplete=None,sourceRefs=[],items=[dict(item,priority=None)]))),
+                    caseTypes=sorted(CASE_TYPES),testTypes=sorted(PROFESSIONAL_TYPES),methods=METHODS,
+                    priority=sorted(PRIORITIES),dispositions=sorted(SCOPE_STATUSES),
+                    constraints=['Use stable snake_case ids (2–64 characters). Replace OBLIGATION_ID for each plan.',
+                                 'Choose FOCUSED, CHANGE or RELEASE. Review the bounded inventories and their sources.',
+                                 'Use P00 or P0 for core risks. For an empty confirmed risk list supply emptyReason.',
+                                 'Preserve prior definitions, requirements, risks, failures and scope on a successor.'])
+    if stage=='freeze':
+        info.update(template=dict(v=1,**binding,script=None,source=dict(file=None,sha256=None,answer=None),
+                    steps=[],oracle={},obligation=dict(id=None,revision=None,sourceRefs=[],objective=None,risk=None,
+                    scope=None,applicability=dict(status=None,reason=None),prerequisites=[],dependencies=[],required=None,
+                    method=None,evidencePolicy=dict(environment=None,evidence=None,maxAgeSeconds=None))),
+                    policy=METHODS,scopePin=scope.get('pin'),
+                    constraints=['Match the independently registered case exactly. Copy its approved criteria, not the observed results.',
+                                 'Use a tracked relative source file, its digest and rationale. Script is an absolute private path.',
+                                 'Use ISOLATED for local tests. Production evidence requires a trusted adapter.',
+                                 'Applicability APPLICABLE, UNKNOWN or NOT_APPLICABLE. Lifetime 1–86400 seconds.',
+                                 'Rerun oracle uses control and variant maps of booleans. Readback uses values. Semantic review uses claims and a sourceArtifact path.'])
+    if stage in ('run','admit'):
+        info['frozen']=[{k:r.get(k) for k in ('id','challenge','status','method','evidencePolicy')}
+                        for r in (result.get('businessObligations') or {}).get('obligations',[]) if r.get('challenge')]
+        info['constraints']=['Use the actual active challenge. Never repeat a write for evidence. Check the existing next action first.',
+           'Record separate native primary and reviewer runs in chronological order. Sign no result for another actor.',
+           'Two invocations of the same script are a rerun, not independent measurements. Keep raw private files distinct.']
+    if stage=='run':
+        info.update(receipt=dict(v=1,actor=None,context=None,kind=None,environment=None,objectRef=None,
+                    candidate=target['commit'],tree=target['tree'],challenge=None,command=None,scriptSha256=None,
+                    startedAt=None,finishedAt=None,exitCode=None,outputSha256=None),
+                    primary='EXECUTE',independent='Use the frozen evidence kind. Match objectRef. Both commands contain the absolute script and challenge.',
+                    format='Keep original output and append POOCHON_OBSERVATION or POOCHON_READBACK followed by a space and JSON with v=1, challenge, values and branch (control/variant) or objectRef (readback). For semantic review follow the semantic evidence rules.')
+    if stage=='admit':
+        info.update(template=dict(v=1,challenge=None,proof=dict(raw=None,review=None,gaps=None,
+                    runs=dict(primary=None,readback=None),readback=None,
+                    execution=dict(command=None,startedAt=None,finishedAt=None,exitCode=None))),
+                    paired='For a rerun replace proof.readback with observations (file with v=1, challenge and observations by branch). Add count=2, replay (reviewer output path) and extracts (control and variant, each a pair of distinct matching raw excerpts) to execution.',
+                    paths='Use absolute paths for raw outputs, observations and both receipt files. Use the real primary receipt for execution.')
+    return info
+
+
 def project_entry(args):
     """Local transport of one explicit request. A review is pinned by the independent recipient."""
     from room import resume
@@ -503,8 +760,30 @@ def project_entry(args):
     os.umask(0o077)
     root=Path.cwd().resolve()
     host,session=project_host()
+    if args.guide:
+        require(not any((args.share_usage,args.report_material,args.export_report,args.report_project,
+            args.report_task,args.allow_remote,args.design_strategy,args.extension,args.local_review,
+            args.brief,args.request,args.candidate_worktree,args.review_sha256,args.attachment,args.host_witness)))
+        if not args.mission:
+            return project_guide(args.guide,dict(host=host,candidate=revision_at(root,root)))
+        args.reopen=True
+    if args.discover:
+        require(not any((args.share_usage,args.report_material,args.export_report,args.report_project,
+            args.report_task,args.allow_remote,args.design_strategy,args.extension,args.local_review,
+            args.brief,args.request,args.candidate_worktree,args.review_sha256,args.mission,
+            args.attachment,args.host_witness)))
+        return project_discover(root,host,session)
     if args.assign==session:
         raise ValueError('REVIEWER_IS_OWNER')
+    if host=='claude-code' and args.assign and not args.assign.startswith(session+'_'):
+        # Claude exposes its child ID to the parent. No user-supplied session ID.
+        # Selection requires an actual child. Each review still needs its own live call.
+        try:
+            assigned=claude_actor(session,args.assign,'poochon-reviewer')
+            claude_child(session,assigned)
+        except (OSError,ValueError,KeyError,TypeError) as error:
+            raise ValueError('REVIEWER_HOST_UNVERIFIED') from error
+        args.assign=assigned
     require((root/'.git').exists() and not (root/'.git').is_symlink())
     require(not args.brief or args.begin)
     require(not args.local_review or args.assign)
@@ -536,10 +815,21 @@ def project_entry(args):
     obligation_input=args.freeze_obligation or args.verify_obligation or args.register_scope
     require(bool(args.request)==bool(args.freeze or args.verify or args.retry_execution or args.extend or obligation_input))
     if args.request:
+        if args.request.name!='request.json' or not args.request.is_absolute():
+            raise ReviewInputError('Use the absolute request.json file returned by the owner, not its directory.')
         require(args.request.is_absolute() and args.request.resolve(strict=True)==args.request and
                 args.request.name=='request.json' and args.request.is_relative_to(Path.home()/'.poochon/requests'))
         origin=mission_record(args.request,1048576)
         session=origin['thread']
+        if host!=origin.get('host','Codex'):
+            raise ValueError('MISSION_HOST_MISMATCH')
+        if host=='claude-code':
+            # The parent and reviewer share the same session environment.
+            # Resolve the child only from a live, command-bound tool record.
+            if actor!=session:
+                raise ValueError('MISSION_HOST_MISMATCH')
+            value=obligation_input or args.freeze or args.retry_execution or args.verify or args.extend
+            actor,_=claude_review_call(value,args.host_witness)
         if actor==session:
             raise ValueError('REVIEWER_IS_OWNER')
         require(args.mission==origin['mission'])
@@ -548,8 +838,11 @@ def project_entry(args):
         return revision_at(root,work,ancestor,source,clean=clean)
     revision=current()
     project=digest(str(root))
+    project_key=revision_at(root,root,project_key=True) if args.begin else None
     store=Path.home()/'.poochon'/'requests'/project/digest(session)
     require(store.resolve()==store and not store.is_relative_to(root))
+    if not (args.begin or args.scope or args.request) and args.mission and not store.exists():
+        raise ValueError('ORIGINAL_SESSION_REQUIRED')
     def directory(d):
         if args.begin or args.scope:
             d.mkdir(mode=0o700,exist_ok=True)
@@ -587,7 +880,8 @@ def project_entry(args):
         if args.mission is None:
             require(len(choices)==1)
         mission=args.mission or choices[0]
-        require(mission in choices)
+        if mission not in choices:
+            raise ValueError('ORIGINAL_SESSION_REQUIRED')
     require(re.fullmatch('mission-[0-9a-f]{24}',mission))
     folder=store/mission
     directory(folder)
@@ -596,12 +890,22 @@ def project_entry(args):
     with os.fdopen(os.open(folder/'lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+b') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if args.begin and not packet.exists():
-            save(packet,wire(dict(v=1,mission=mission,project=project,thread=session,host=host,
+            packet_raw=wire(dict(v=1,mission=mission,project=project,projectKey=project_key,
+                createdAt=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ'),thread=session,host=host,
                 candidate=revision['commit'],tree=revision['tree'],original=msg,files=files,
-                origin='AGENT_SUPPLIED_LOCAL',contractDigest=digest([msg,files]))))
+                origin='AGENT_SUPPLIED_LOCAL',contractDigest=digest([msg,files])))
+            save(packet,packet_raw)
+            save(folder/'project-binding.json',wire(dict(v=1,projectKey=project_key,
+                requestSha256=sha256(packet_raw).hexdigest())))
         doc=mission_record(packet,1048576)
         if doc.get('host','Codex')!=host:
             raise ValueError('MISSION_HOST_MISMATCH')
+        if 'projectKey' in doc:
+            require(doc['projectKey']==revision_at(root,root,project_key=True))
+            binding=folder/'project-binding.json'
+            if binding.exists():
+                require(mission_record(binding,512)==dict(v=1,projectKey=doc['projectKey'],
+                    requestSha256=sha256(read(packet,1048576)).hexdigest()))
         require(doc['mission']==mission and doc['project']==project and doc['thread']==session)
         require(mission=='mission-'+digest([project,session,sha256(doc['original'].encode()).hexdigest()])[:24])
         require(doc['contractDigest']==digest([doc['original'],doc['files']]))
@@ -621,6 +925,14 @@ def project_entry(args):
             result.update(dispatch='CLAIMED',remote='UNKNOWN')
         def finish(readback):
             from display import evidence_recovery
+            if host=='claude-code' and not args.request and not readback.get('reviewer'):
+                readback['reviewerSelection']='Start the plugin reviewer and pass only its returned child ID to --assign. Keep the same reviewer for a retest.'
+            if (readback.get('status') in ('LOCAL_HANDOFF','AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED',
+                                          'ADVISORY_STRATEGY_RECEIVED','INDEPENDENT_COMPARISON') and
+                    not (readback.get('businessObligations') or {}).get('scope')):
+                readback['scopeGuidance']=('For feature, fix or release acceptance, have the reviewer register the requested '
+                    'scope and freeze the plan before executing its checks. Return the test plan, evidence and current report. '
+                    'A comparison alone answers only its measured question. Never backdate the plan or repeat a real write.')
             handoff=readback.get('missionHandoff')
             recovery=evidence_recovery(readback)
             if recovery:
@@ -656,6 +968,13 @@ def project_entry(args):
                 readback.update(comparisonStatus='NONE' if absent else readback['status'],
                                 comparisonVerdict=readback['verdict'], status='SCOPE_'+handoff['state'],
                                 verdict=readback['missionVerdict'], next=handoff['nextAction'])
+            if args.guide:
+                return project_guide(args.guide,readback)
+            if not args.request and not readback.get('reviewer') and readback.get('status')=='LOCAL_HANDOFF' and not gaps:
+                readback['localAssignmentPattern']=project_command('--local-review','--assign',
+                        'CHILD_ID' if host=='claude-code' else 'NATIVE_THREAD_ID','--mission',mission)
+            if readback.get('obligationDesign') and not projection.get('scope') and not gaps:
+                readback['scopeTemplate']=project_command('--guide','scope','--mission',mission)
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
@@ -689,7 +1008,7 @@ def project_entry(args):
                                                'AWAITING_EVIDENCE','INDEPENDENT_COMPARISON','REVIEWER_CONTINUED')):
                 save(locator,str(work).encode())
             return finish(reviewed)
-        result.update(next='Start a separate host reviewer and assign it with --local-review. No signup required.')
+        result.update(next='Start a separate host reviewer and assign it with --local-review. Register the requested scope and freeze the plan before running acceptance checks.')
         if args.review:
             require(not gaps and re.fullmatch('[a-f0-9]{64}',args.review_sha256))
             pin=args.review_sha256
@@ -1611,6 +1930,78 @@ def _check_review_interpreter(prefix):
             all(re.fullmatch('-[IBESs]+', x) for x in prefix[1:]))
 
 
+def _claude_records(session, kind):
+    """Private records written by the installed Claude Code hook for this session only."""
+    require(re.fullmatch('[a-zA-Z0-9_-]{1,96}',session))
+    folder=Path.home()/'.poochon'/'hosts'/'claude-code'/session
+    if not folder.exists():
+        return
+    require(folder.resolve()==folder)
+    for parent in (folder,folder.parent,folder.parents[1],folder.parents[2]):
+        state=parent.stat()
+        require(state.st_uid==os.getuid() and not state.st_mode&0o077)
+    for path in folder.glob(kind+'-*.json'):
+        state=path.lstat()
+        require(not path.is_symlink() and state.st_uid==os.getuid() and not state.st_mode&0o077)
+        row=json.loads(read(path),object_pairs_hook=unique)
+        key=row['agent' if kind=='agent' else 'call']
+        require((row['v']==1 or (kind=='call' and row['v']==2)) and (kind=='done' or row['session']==session) and
+                path.name==kind+'-'+key+'.json')
+        yield path,row
+
+
+def claude_actor(session, agent, kind):
+    if agent is None:
+        return session
+    # A fork inherits the developer's conversation. Only the clean reviewer agent qualifies.
+    require(isinstance(kind,str) and kind in ('poochon-reviewer','poochon:poochon-reviewer') and
+            isinstance(agent,str) and re.fullmatch('[a-zA-Z0-9_-]{1,96}',agent))
+    require(len(session)+len(agent)<128)
+    return session+'_'+agent
+
+
+def claude_review_call(value, witness):
+    """Bind the running command to one live tool call recorded by Claude Code."""
+    if not witness or witness!=snapshot(value)['sha256']:
+        raise ValueError('REVIEWER_HOST_UNVERIFIED')
+    session=project_host()[1]
+    try:
+        completed={row['call'] for _,row in _claude_records(session,'done')}
+        matches=[]
+        binding=digest([str(Path(sys.executable).resolve(strict=True)),str(Path.cwd().resolve()),sys.argv])
+        for path,row in _claude_records(session,'call'):
+            # Older hook records remain historical only. Never reuse an old
+            # command as authorization for an invocation in the new Runtime.
+            if row['call'] in completed or row['v']!=2 or row['binding']!=binding:
+                continue
+            age=(datetime.now(timezone.utc)-datetime.fromisoformat(row['at'])).total_seconds()
+            if not 0<=age<=120:
+                continue
+            matches.append((claude_actor(session,row['agent'],row['agentType']),
+                            digest([row['session'],row['agent'],row['call'],row['at'],witness])))
+        match,=matches
+    except (KeyError,TypeError,ValueError,OSError) as error:
+        raise ValueError('REVIEWER_HOST_UNVERIFIED') from error
+    return match
+
+
+def claude_child(owner, reviewer):
+    """The host started this clean reviewer from the owner's session."""
+    pins=[digest(row) for _,row in _claude_records(owner,'agent')
+          if claude_actor(owner,row['agent'],row['agentType'])==reviewer]
+    pin,=pins
+    return pin
+
+
+def host_review_call(actor, value, witness):
+    """Use the evidence of the host that is running this command."""
+    if project_host()[0]=='claude-code':
+        found,pin=claude_review_call(value,witness)
+        require(found==actor)
+        return pin
+    return native_review_call(actor,value,witness)
+
+
 def native_review_call(actor, value, witness):
     """Corroborate a current literal native command, not a claim in its input file."""
     require(witness==snapshot(value)['sha256'])
@@ -1691,7 +2082,7 @@ def continue_reviewer(args, state_path, state, doc, result, revision, reply, his
     replacement=data['reviewer']
     require(replacement!=doc['thread'])
     try:
-        call=native_review_call(doc['thread'],args.continue_reviewer,args.host_witness)
+        call=host_review_call(doc['thread'],args.continue_reviewer,args.host_witness)
     except (KeyError,TypeError,ValueError,OSError):
         result.update(status='REVIEWER_CONTINUATION_BLOCKED',reviewer=active,
                       next='Authorize continuation in a literal command from the original native owner session.')
@@ -1702,9 +2093,12 @@ def continue_reviewer(args, state_path, state, doc, result, revision, reply, his
     else:
         require(data['previous']==active and replacement not in permitted)
         try:
-            _,meta,child=native_session(replacement)
-            origin=meta['source']['subagent']['thread_spawn']
-            require(origin['parent_thread_id']==doc['thread'] and origin['depth']>0)
+            if doc.get('host')=='claude-code':
+                child=claude_child(doc['thread'],replacement)
+            else:
+                _,meta,child=native_session(replacement)
+                origin=meta['source']['subagent']['thread_spawn']
+                require(origin['parent_thread_id']==doc['thread'] and origin['depth']>0)
         except (KeyError,TypeError,ValueError,OSError):
             result.update(status='REVIEWER_CONTINUATION_BLOCKED',reviewer=active,
                           next='Use an actual native independent reviewer and an owner command visible in the local host. Preserve the original review.')
@@ -1874,7 +2268,31 @@ def valid_witness(value):
     return isinstance(value,str) and bool(re.fullmatch('[0-9a-f]{64}',value))
 
 
-def comparison_history(result,history,extensions,current):
+def retained_report(folder,base_pin,supplements):
+    # The base name is the decision pin. A combined archive has its own
+    # content digest and must bind both the base and all retained additions.
+    if not valid_witness(base_pin):
+        return None
+    base=folder/(base_pin+'.html')
+    if not base.is_file() or base.is_symlink():
+        return None
+    if not supplements:
+        return str(base)
+    matches=[]
+    for path in folder.glob('*.html'):
+        if not valid_witness(path.stem) or path.is_symlink():
+            continue
+        try:
+            body=read(path,1048576)
+        except (OSError,ValueError):
+            continue
+        if (sha256(body).hexdigest()==path.stem and base.name.encode() in body
+                and all(item['pin'].encode() in body for item in supplements)):
+            matches.append(str(path))
+    return matches[0] if len(matches)==1 else None
+
+
+def comparison_history(result,history,extensions,current,folder):
     # Keep the original comparison unchanged for archived HTML. Show
     # pinned additions separately, never as checks on the new revision.
     additions={}
@@ -1892,6 +2310,11 @@ def comparison_history(result,history,extensions,current):
             previous['additionalChecks']=additions[row['pin']]
         if not witnessed_comparison(row):
             previous['reviewerIntegrity']='UNVERIFIED'
+        if (row.get('proof') and row.get('decision') in ('PASS','FAIL') and
+                row.get('pin')==digest([row['anchor'],row['proof'],row['decision']])):
+            path=retained_report(folder,row['pin'],previous.get('additionalChecks',[]))
+            if path:
+                previous['report']=path
         result['previous'].append(previous)
 
 
@@ -2129,7 +2552,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             require('remoteAttempt' not in assignment)
         result.update(status='AWAITING_LOCAL_DESIGN',reviewer=owner,acceptance='OPEN',
                       reviewMode='LOCAL_REVIEW',
-                      next='Ask the assigned reviewer to freeze a local comparison before testing.')
+                      next='Have the assigned reviewer register the requested scope and freeze the plan before testing. Use a paired comparison alone only for a specific measurement.')
         selected=folder/'local-design.json'
         if not selected.exists() and not args.freeze:
             require(not args.verify and not args.retry_execution and not extending)
@@ -2235,7 +2658,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         # Assignment selects a recipient. Only a live host call authenticates a review.
         value=obligation_input or args.freeze or args.retry_execution or args.verify or args.extend
         try:
-            review_witness=native_review_call(actor,value,args.host_witness)
+            review_witness=host_review_call(actor,value,args.host_witness)
             require(valid_witness(review_witness))
             raw=read(value)
             require(sha256(raw).hexdigest()==args.host_witness)
@@ -2249,8 +2672,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         from obligations import project
 
         design=digest(event if local else reply)
-        if args.current_report or obligation_input or has_assurance:
-            result['obligationDesign']=design
+        result['obligationDesign']=design
         if not obligation_input and not has_assurance:
             return result
         supplied=None
@@ -2303,7 +2725,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     related=[x for x in extensions if same and last.get('pin') and x['anchor']['base']==last['pin']]
     if same and not all(witnessed_comparison(x) for x in [last,*related]):
         if not args.freeze:
-            comparison_history(result,history,extensions,last)
+            comparison_history(result,history,extensions,last,folder)
             if tracked_attempts:
                 result['attempts'],_=attempt_history(history)
             records=[]
@@ -2318,25 +2740,9 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                               recordedFailure=any(r['decision']=='FAIL' for r in records)))
             if records:
                 result['recordedDecision']=records[0]['decision']
-                report=folder/(records[0]['pin']+'.html')
-                if report.is_file() and not report.is_symlink():
-                    result['report']=str(report)
-                    # Historical only. Resolve the immutable combined archive
-                    # by base and every retained supplement, never by mtime.
-                    if len(records)>1:
-                        archives=[]
-                        for path in folder.glob('*.html'):
-                            if not re.fullmatch('[0-9a-f]{64}',path.stem) or path.is_symlink():
-                                continue
-                            try:
-                                body=read(path,1048576)
-                            except (OSError,ValueError):
-                                continue
-                            if (sha256(body).hexdigest()==path.stem and report.name.encode() in body
-                                    and all(r['pin'].encode() in body for r in records[1:])):
-                                archives.append(path)
-                        if len(archives)==1:
-                            result['report']=str(archives[0])
+                report=retained_report(folder,records[0]['pin'],records[1:])
+                if report:
+                    result['report']=report
             return finish_obligations()
         # An explicit witnessed freeze may start a fresh local review without
         # changing the original expectations or inheriting any previous result.
@@ -2408,7 +2814,7 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         history.append(last)
         save(state,wire(state_doc))
         same=True
-    comparison_history(result,history,extensions,last if same else None)
+    comparison_history(result,history,extensions,last if same else None,folder)
     failed_inputs=set()
     if tracked_attempts or args.retry_execution:
         result['attempts'],failed_inputs=attempt_history(history)
@@ -2771,7 +3177,7 @@ def project_library(args):
     from display import render_library, library_terms
 
     os.umask(0o077)
-    _,actor = project_host()
+    host,actor = project_host()
     root = Path.cwd().resolve()
     require(actor and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
             and (root/'.git').exists() and not (root/'.git').is_symlink())
@@ -2824,7 +3230,8 @@ def project_library(args):
 
         if mission:
             owner = digest(str(root))
-            source = digest([binding, owner, actor, mission])
+            # The collection spans hosts. Authority to share or revoke never does.
+            source = digest([binding, owner, actor, mission] + ([] if host=='Codex' else [host]))
             if args.revoke:
                 require(source in shares)
                 prior = shares.pop(source)
@@ -2837,6 +3244,8 @@ def project_library(args):
                 _library_private(parent)
             with os.fdopen(os.open(folder/'lock', os.O_RDONLY | os.O_NOFOLLOW), 'rb') as original:
                 fcntl.flock(original, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                if mission_record(folder/'request.json',1048576).get('host','Codex')!=host:
+                    raise ValueError('MISSION_HOST_MISMATCH')
                 projection = _library_source(folder, mission, actor, owner)
                 check_lineage(projection['candidate'])
                 approval = digest([catalog, source, projection])

@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from room import decode, unique
-from session import digest, wire, save, read, revision_at
+from session import digest, project_host, wire, save, read, revision_at
 from display import _HEAD
 
 
@@ -323,7 +323,10 @@ def run(args):
     root=Path.cwd().resolve()
     need(not args.related or args.local,'Only a new local rule can refer to a previous mission.')
     store,project=owner(root)
-    actor=os.environ.get('CODEX_THREAD_ID') or os.environ.get('CODEX_SESSION_ID')
+    try:
+        actor=project_host()[1]
+    except ValueError:
+        actor=None
     if args.local:
         doc=decode(sys.stdin.buffer.read(16385),16384)
         plan(doc)

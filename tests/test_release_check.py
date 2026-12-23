@@ -34,7 +34,7 @@ class StableReleaseCheckTest(unittest.TestCase):
             (302, "https://release-assets.githubusercontent.com/fixture?signature=opaque", b""),
             (200, None, raw),
         ]
-        with patch.object(room, "_release_get", side_effect=calls) as fetch:
+        with patch.object(room, "BUILD", TAG), patch.object(room, "_release_get", side_effect=calls) as fetch:
             result = room.doctor_release()
         self.assertEqual(result["status"], "CURRENT")
         self.assertEqual(result["stableVersion"], TAG)
@@ -44,6 +44,12 @@ class StableReleaseCheckTest(unittest.TestCase):
         self.assertEqual(fetch.call_count, 3)
         self.assertEqual([call.args[0] for call in fetch.call_args_list],
                          ["api.github.com", "github.com", "release-assets.githubusercontent.com"])
+
+    def test_candidate_never_assumes_published_stable_version(self):
+        release, manifest=fixture()
+        with patch.object(room, "BUILD", TAG+"-rc.2"), patch.object(room, "_release_get", side_effect=[
+            (200, None, json.dumps(release).encode()), (200, None, json.dumps(manifest).encode())]):
+            self.assertEqual(room.doctor_release()["status"], "DIFFERENT_STABLE_RELEASE")
 
     def test_rejects_draft_preview_manifest_mismatch_and_foreign_urls(self):
         scenarios = [
