@@ -58,6 +58,8 @@
         await navigator.clipboard.writeText(input.value);
         status.textContent = "Copied. Paste the prompt into your project in Codex.";
       } catch {
+        const disclosure = input.closest("details");
+        if (disclosure) disclosure.open = true;
         input.focus();
         input.select();
         status.textContent = "Prompt selected. Copy it with your device’s copy command.";
