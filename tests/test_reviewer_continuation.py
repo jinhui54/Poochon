@@ -1,0 +1,369 @@
+"""Offline reviewer continuation checks on committed synthetic project evidence.
+
+The state tests substitute the two host observations. The no-receipt case
+runs the unmodified CLI in a private home without any native session records.
+"""
+
+import copy
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import test_recoverable_acceptance as base
+
+
+OWNER = "11111111-1111-4111-8111-111111111111"
+ORIGINAL = "22222222-2222-4222-8222-222222222222"
+REPLACEMENT = "33333333-3333-4333-8333-333333333333"
+OTHER = "44444444-4444-4444-8444-444444444444"
+SYNTHETIC_HOST = """\
+import os
+import sys
+
+sys.path.insert(0, PRODUCT_PATH)
+import room
+import session
+
+
+def observed_call(actor, value, witness):
+    if actor != os.environ['FIXTURE_NATIVE_ACTOR'] or witness != session.snapshot(value)['sha256']:
+        raise ValueError('SYNTHETIC_CALL_NOT_OBSERVED')
+    return session.digest(['synthetic native call', actor, witness])
+
+
+def observed_session(thread):
+    if thread != REPLACEMENT_ID:
+        raise ValueError('SYNTHETIC_SESSION_NOT_OBSERVED')
+    metadata = {'source': {'subagent': {'thread_spawn': {
+        'parent_thread_id': os.environ['FIXTURE_CHILD_PARENT'], 'depth': 1,
+    }}}}
+    return None, metadata, session.digest(['synthetic child metadata', thread, metadata])
+
+
+session.native_review_call = observed_call
+session.native_session = observed_session
+raise SystemExit(room.main())
+"""
+
+
+class ReviewerContinuationTest(unittest.TestCase):
+    git = base.RecoverableAcceptanceTest.git
+    write = base.RecoverableAcceptanceTest.write
+    payload = base.RecoverableAcceptanceTest.payload
+    run_probe = base.RecoverableAcceptanceTest.run_probe
+    completed_measurement = base.RecoverableAcceptanceTest.completed_measurement
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="poochon-reviewer-continuation-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.home = self.root / "home"
+        self.home.mkdir(mode=0o700)
+        self.repo = self.root / "project"
+        self.repo.mkdir()
+        self.env = {
+            "HOME": str(self.home),
+            "PATH": "/usr/bin:/bin",
+            "POOCHON_OFFLINE": "1",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_ALLOW_PROTOCOL": "",
+        }
+        self.git("init", "--quiet")
+        source = self.repo / "entry.py"
+        source.write_text("def allowed(units):\n    return units <= 10\n", encoding="utf-8")
+        self.git("add", source.name)
+        self.git(
+            "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Capacity predicate",
+        )
+        self.target = {"commit": self.git("rev-parse", "HEAD"), "tree": self.git("rev-parse", "HEAD^{tree}")}
+        self.probe = self.write("primary.py", base.PROBE)
+        self.readback = self.write("readback.py", base.READBACK)
+        self.host = self.write(
+            "synthetic-host.py", SYNTHETIC_HOST.replace("PRODUCT_PATH", repr(str(base.CLI.parent)))
+            .replace("REPLACEMENT_ID", repr(REPLACEMENT)),
+        )
+        opened = self.cli(OWNER, "--begin", input_text="Check the capacity boundary.")
+        self.mission = opened["mission"]
+        self.assertEqual(opened["candidate"], self.target)
+        self.request = Path(opened["request"])
+        self.state = self.request.with_name("runs.json")
+        self.cli(OWNER, "--local-review", "--assign", ORIGINAL, "--mission", self.mission)
+        self.scope = {
+            "v": 1, "target": self.target, "script": str(self.probe), "oracle": base.ORACLE,
+            "source": {
+                "file": source.name, "sha256": base.sha256(source),
+                "answer": "The committed predicate owns the synthetic capacity limit.",
+            },
+        }
+        self.original = self.review(ORIGINAL, "--freeze", self.payload("initial.json", {**self.scope, "plan": base.PLAN}))
+        self.assertEqual(self.original["status"], "AWAITING_EVIDENCE")
+        self.continuation = self.payload("continuation.json", {
+            "v": 1, "previous": ORIGINAL, "reviewer": REPLACEMENT,
+            "target": self.target, "reason": "CAPACITY_LIMIT",
+        })
+
+    def cli(self, actor, *args, input_text=None, expected=0, host_actor=None, child_parent=OWNER, diagnostic=None):
+        env = {**self.env, "CODEX_THREAD_ID": actor}
+        entry = base.CLI
+        if host_actor is not None:
+            entry = self.host
+            env.update(FIXTURE_NATIVE_ACTOR=host_actor, FIXTURE_CHILD_PARENT=child_parent)
+        process = subprocess.run(
+            [sys.executable, "-EsB", str(entry), "project", *map(str, args)],
+            cwd=self.repo, env=env, input=input_text, capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(process.returncode, expected, process.stdout + process.stderr)
+        if expected:
+            self.assertFalse(process.stdout)
+            self.assertIn("NOT_VERIFIED", process.stderr)
+            if diagnostic:
+                self.assertIn(diagnostic + ".", process.stderr)
+            return None
+        return json.loads(process.stdout)
+
+    def review(self, actor, operation, payload, *, witnessed=False, **kwargs):
+        witness = ("--host-witness", base.sha256(payload)) if witnessed else ()
+        return self.cli(actor, operation, payload, "--request", self.request, "--mission", self.mission,
+                        *witness, **kwargs)
+
+    def rotate(self, *, actor=OWNER, payload=None, witnessed=True, **kwargs):
+        payload = payload or self.continuation
+        witness = ("--host-witness", base.sha256(payload)) if witnessed else ()
+        return self.cli(actor, "--continue-reviewer", payload, "--mission", self.mission, *witness, **kwargs)
+
+    def assert_blocked(self, result, reviewer):
+        self.assertEqual(result["status"], "REVIEWER_CONTINUATION_BLOCKED")
+        self.assertEqual(result["verdict"], "NOT_VERIFIED")
+        self.assertEqual(result["reviewer"], reviewer)
+        self.assertEqual((result["dispatch"], result["remote"]), ("NOT_SENT", "NOT_CALLED"))
+
+    def test_thread_id_and_payload_digest_cannot_replace_native_receipt(self):
+        original = self.state.read_bytes()
+        self.assertFalse((self.home / ".codex" / "sessions").exists())
+        self.assert_blocked(self.rotate(), ORIGINAL)
+        self.rotate(witnessed=False, host_actor=OWNER, expected=2)
+        self.assert_blocked(self.rotate(host_actor=OTHER), ORIGINAL)
+        self.assert_blocked(self.rotate(host_actor=OWNER, child_parent=OTHER), ORIGINAL)
+        self.rotate(actor=OTHER, host_actor=OTHER, expected=2)
+        self.assertEqual(self.state.read_bytes(), original)
+
+    def test_owner_continuation_is_bound_to_current_review_and_exact_candidate(self):
+        before = self.state.read_bytes()
+        continuation = json.loads(self.continuation.read_bytes())
+        for key, value in (
+            ("previous", OTHER), ("reviewer", OWNER), ("reason", "UNSUPPORTED"),
+            ("target", {**self.target, "tree": "0" * len(self.target["tree"])}),
+        ):
+            with self.subTest(changed=key):
+                edited = self.payload("continuation-" + key + ".json", {**continuation, key: value})
+                self.rotate(payload=edited, host_actor=OWNER, expected=2)
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_independently_registered_scope_can_cold_read_before_execution(self):
+        current = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        scope = dict(v=1, target=self.target, request=current['requestSha256'],
+                     design=current['obligationDesign'], revision=1, previous=None,
+                     reason='The original request defines two independent obligations.',
+                     obligations=[
+                         dict(id='capacity_limit', case=dict(id='capacity_case', type='FUNCTION'),
+                              objective='Measure the authorized capacity limit.', risk='Excess units may be accepted.',
+                              sourceRefs=['request:capacity'], scopeStatus='REQUIRED',
+                              reason='The capacity check is explicitly required.'),
+                         dict(id='durable_readback', case=dict(id='persisted_case', type='PERSISTENCE'),
+                              objective='Verify the persisted result from an independent read.',
+                              risk='A reported result may be absent on cold read.', sourceRefs=['request:readback'],
+                              scopeStatus='REQUIRED', reason='The evidence must survive restart.'),
+                     ])
+        payload = self.payload('registered-scope.json', scope)
+        before = self.state.read_bytes()
+        self.assert_blocked(self.review(ORIGINAL, '--register-scope', payload, witnessed=True), ORIGINAL)
+        self.assertEqual(before, self.state.read_bytes())
+        registered = self.review(ORIGINAL, '--register-scope', payload, witnessed=True, host_actor=ORIGINAL)
+        action = registered['businessObligations']['action']
+        self.assertEqual(action['status'], 'REGISTERED')
+        self.assertNotIn('challenge', action)
+        stored = json.loads(self.state.read_bytes())
+        self.assertEqual(stored['runs'], json.loads(before)['runs'])
+        self.assertEqual(stored['scopeLedger'][0]['pin'], action['pin'])
+        first = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        second = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        self.assertEqual((first['missionVerdict'], first['executionStatus']), ('NOT_VERIFIED', 'NOT_STARTED'))
+        self.assertEqual(first['currentReport'], second['currentReport'])
+        self.assertEqual(first['obligationArtifacts'], second['obligationArtifacts'])
+        self.assertEqual({task['caseId'] for task in first['missionHandoff']['tasks']}, {'capacity_case', 'persisted_case'})
+        self.assertEqual(stored, json.loads(self.state.read_bytes()))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic Skill exchange is supported on macOS")
+    def test_published_preview_upgrade_recovers_the_same_formal_mission(self):
+        receipt = self.completed_measurement(self.original['challenge'], 'before-upgrade')
+        comparison = self.review(ORIGINAL, '--verify', receipt)
+        self.assertEqual(comparison['verdict'], 'PASS')
+        design = json.loads(self.request.with_name('local-design.json').read_bytes())
+        scope = dict(v=1, target=self.target, request=comparison['requestSha256'],
+                     design=design['assignment'], revision=1, previous=None,
+                     reason='Register the required capacity and durability checks.', obligations=[
+                         dict(id=identity, case=dict(id=identity, type=kind), objective=objective,
+                              risk=risk, sourceRefs=['request:capacity'], scopeStatus='REQUIRED',
+                              reason='The case is required for the original acceptance.')
+                         for identity, kind, objective, risk in (
+                             ('capacity_limit', 'FUNCTION', 'Measure the capacity limit.',
+                              'Excess units may be accepted.'),
+                             ('durable_readback', 'PERSISTENCE', 'Read the persisted result after restart.',
+                              'A reported result may be missing on cold read.'),
+                         )])
+        registered = self.review(ORIGINAL, '--register-scope', self.payload('upgrade-scope.json', scope),
+                                 witnessed=True, host_actor=ORIGINAL)
+        previous_pin = registered['businessObligations']['scope']['pin']
+        scope.update(revision=2, previous=previous_pin, reason='Preserve both cases in the current review.')
+        successor = self.review(ORIGINAL, '--register-scope', self.payload('upgrade-successor.json', scope),
+                                witnessed=True, host_actor=ORIGINAL)
+        current_pin = successor['businessObligations']['scope']['pin']
+
+        def mission_files():
+            return {path.relative_to(self.home): base.sha256(path)
+                    for path in (self.home / '.poochon').rglob('*') if path.is_file()}
+
+        def install(script, *args):
+            result = subprocess.run([sys.executable, '-ISB', str(script), '--project', '.', *args],
+                                    cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout
+
+        installed = self.repo / '.agents' / 'skills' / 'poochon' / 'room.py'
+
+        def read_installed():
+            result = subprocess.run([sys.executable, '-EsB', str(installed), 'project', '--continue',
+                                     '--mission', self.mission], cwd=self.repo,
+                                    env={**self.env, 'CODEX_THREAD_ID': OWNER},
+                                    capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            view = json.loads(result.stdout)
+            self.assertEqual((view['mission'], view['request'], view['requestSha256'], view['candidate'],
+                              view['reviewer'], view['dispatch'], view['remote']),
+                             (self.mission, str(self.request), base.sha256(self.request), self.target,
+                              ORIGINAL, 'NOT_SENT', 'NOT_CALLED'))
+            return view
+
+        originals = mission_files()
+        product = base.CLI.parents[1]
+        legacy = product / 'site' / 'preview-3.2' / 'poochon-install.py'
+        self.assertEqual(base.sha256(legacy), 'ac1620feff60694e0217ff7c6f6b5686c21d3fc367bfb61e77a1d6034f5c575a')
+        self.assertIn('Installed', install(legacy))
+        old = read_installed()
+        self.assertEqual(old['verdict'], 'PASS')
+        self.assertNotIn('businessObligations', old)
+        self.assertNotIn('assuranceSnapshot', old)
+        self.assertEqual(mission_files(), originals)
+
+        candidate_installer = product / 'site' / 'preview-3.3' / 'poochon-install.py'
+        self.assertIn('Upgraded', install(candidate_installer, '--upgrade'))
+        recovered = read_installed()
+        self.assertEqual(recovered['clientVersion'], successor['clientVersion'])
+        self.assertEqual((recovered['missionVerdict'], recovered['acceptance']), ('PARTIAL', 'OPEN'))
+        self.assertEqual((recovered['legacyComparison']['status'], recovered['report']), ('PASS', old['report']))
+        view = recovered['businessObligations']
+        self.assertEqual((view['scope']['revision'], view['scope']['pin'], view['scope']['candidateBound']),
+                         (2, current_pin, True))
+        self.assertEqual([item['pin'] for item in view['scopeHistory']], [previous_pin])
+        self.assertEqual(view['declaredRequired'], ['capacity_limit', 'durable_readback'])
+        self.assertEqual(recovered, read_installed())
+        self.assertEqual(mission_files(), originals)
+
+    def test_completed_candidate_proof_and_report_survive_idempotent_rotation(self):
+        receipt = self.completed_measurement(self.original["challenge"], "before-rotation")
+        completed = self.review(ORIGINAL, "--verify", receipt)
+        self.assertEqual((completed["status"], completed["verdict"]), ("INDEPENDENT_COMPARISON", "PASS"))
+        request_before = self.request.read_bytes()
+        run_before = json.loads(self.state.read_bytes())["runs"][0]
+        report = Path(completed["report"])
+        report_before = report.read_bytes()
+
+        rotated = self.rotate(host_actor=OWNER)
+        self.assertEqual(rotated["status"], "REVIEWER_CONTINUED")
+        self.assertEqual(rotated["reviewer"], REPLACEMENT)
+        self.assertEqual(rotated["verdict"], "NOT_VERIFIED")
+        self.assertEqual((rotated["mission"], rotated["candidate"]), (self.mission, self.target))
+        rotated_state = self.state.read_bytes()
+        self.assertEqual(self.rotate(host_actor=OWNER), rotated)
+        self.assert_blocked(self.rotate(), REPLACEMENT)
+        self.assertEqual(self.state.read_bytes(), rotated_state)
+        self.assertEqual(self.request.read_bytes(), request_before)
+        history = json.loads(rotated_state)
+        self.assertEqual(history["runs"], [run_before])
+        row, = history["reviewerContinuations"]
+        self.assertEqual((row["from"], row["to"], row["reason"]), (ORIGINAL, REPLACEMENT, "CAPACITY_LIMIT"))
+
+        continued = self.cli(OWNER, "--continue", "--mission", self.mission)
+        self.assertEqual(continued["reviewer"], REPLACEMENT)
+        for key in ("status", "verdict", "checks", "report", "scope", "acceptance", "designDigest"):
+            self.assertEqual(continued[key], completed[key], key)
+        self.assertEqual(report.read_bytes(), report_before)
+        self.review(ORIGINAL, "--verify", receipt, witnessed=True, host_actor=ORIGINAL, expected=2)
+        self.assertEqual(self.state.read_bytes(), rotated_state)
+
+    def test_pending_candidate_requires_same_freeze_and_new_challenge(self):
+        previous_challenge = self.original["challenge"]
+        previous_run = json.loads(self.state.read_bytes())["runs"][0]
+        stale = self.completed_measurement(previous_challenge, "superseded")
+        self.assertEqual(self.rotate(host_actor=OWNER)["status"], "REVIEWER_CONTINUED")
+        rotated_state = self.state.read_bytes()
+        self.review(ORIGINAL, "--verify", stale, witnessed=True, host_actor=ORIGINAL, expected=2)
+        self.review(REPLACEMENT, "--verify", stale, witnessed=True, host_actor=REPLACEMENT, expected=2)
+        extension = self.payload("additional-check.json", {
+            **self.scope, "plan": base.PLAN,
+            "obligation": {"id": "additional", "label": "Additional capacity concern", "gap": None},
+        })
+        self.review(REPLACEMENT, "--extend", extension, witnessed=True, host_actor=REPLACEMENT,
+                    expected=2, diagnostic="COVERAGE_EXTENSION_BLOCKED")
+
+        freeze = {**self.scope, "designDigest": self.original["designDigest"]}
+        changed_oracle = copy.deepcopy(freeze["oracle"])
+        changed_oracle["variant"]["allowed"] = True
+        mismatch = self.payload("changed-oracle.json", {**freeze, "oracle": changed_oracle})
+        self.review(REPLACEMENT, "--freeze", mismatch, witnessed=True, host_actor=REPLACEMENT,
+                    expected=2, diagnostic="FROZEN_DESIGN_SCOPE_MISMATCH")
+        alternate_script = self.write("alternate-primary.py", base.PROBE)
+        for key, value in (
+            ("designDigest", "0" * 64),
+            ("script", str(alternate_script)),
+            ("source", {**freeze["source"], "answer": "The original committed source question was rewritten."}),
+        ):
+            with self.subTest(changed=key):
+                edited = self.payload("changed-" + key + ".json", {**freeze, key: value})
+                self.review(REPLACEMENT, "--freeze", edited, witnessed=True, host_actor=REPLACEMENT, expected=2)
+        freeze_path = self.payload("replacement-freeze.json", freeze)
+        self.assert_blocked(self.review(REPLACEMENT, "--freeze", freeze_path, host_actor=REPLACEMENT), REPLACEMENT)
+        self.assert_blocked(self.review(REPLACEMENT, "--freeze", freeze_path, witnessed=True), REPLACEMENT)
+        self.assertEqual(self.state.read_bytes(), rotated_state)
+
+        frozen = self.review(REPLACEMENT, "--freeze", freeze_path, witnessed=True, host_actor=REPLACEMENT)
+        self.assertEqual(frozen["status"], "AWAITING_EVIDENCE")
+        self.assertEqual((frozen["mission"], frozen["candidate"]), (self.mission, self.target))
+        self.assertEqual(frozen["designDigest"], self.original["designDigest"])
+        self.assertNotEqual(frozen["challenge"], previous_challenge)
+        self.assertEqual(frozen["attempts"][0]["state"], "REVIEWER_SUPERSEDED")
+        previous, replacement = json.loads(self.state.read_bytes())["runs"]
+        self.assertEqual(previous, previous_run)
+        self.assertEqual(replacement["reviewerResumes"], previous_challenge)
+        for key in ("source", "script", "target", "design", "request"):
+            self.assertEqual(replacement["anchor"][key], previous["anchor"][key], key)
+
+        frozen_state = self.state.read_bytes()
+        self.review(REPLACEMENT, "--verify", stale, witnessed=True, host_actor=REPLACEMENT, expected=2)
+        fresh = self.completed_measurement(frozen["challenge"], "successor")
+        self.assert_blocked(self.review(REPLACEMENT, "--verify", fresh, host_actor=REPLACEMENT), REPLACEMENT)
+        self.assertEqual(self.state.read_bytes(), frozen_state)
+        compared = self.review(REPLACEMENT, "--verify", fresh, witnessed=True, host_actor=REPLACEMENT)
+        self.assertEqual((compared["status"], compared["verdict"]), ("INDEPENDENT_COMPARISON", "PASS"))
+        self.assertEqual(compared["scope"], "REVIEWED_OBSERVATIONS_ONLY")
+        self.assertEqual(compared["acceptance"], "OPEN")
+        self.assertEqual(self.cli(OWNER, "--continue", "--mission", self.mission), compared)
+
+
+if __name__ == "__main__":
+    unittest.main()

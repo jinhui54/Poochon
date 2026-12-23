@@ -11,7 +11,13 @@ from pathlib import Path
 import re
 import sys
 import subprocess
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
+
+
+BUILD = "r2.3-preview.3.3-p04.7"
+SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
+STABLE_RELEASE_API = "/repos/jinhui54/Poochon/releases/latest"
+STABLE_MANIFEST = "poochon-release.json"
 
 
 def require(ok):
@@ -192,11 +198,12 @@ def activity_event(args, result):
         return "resumed"
     if args.verify:
         if result.get("status") == "INDEPENDENT_COMPARISON" and result.get("scope") == "REVIEWED_OBSERVATIONS_ONLY":
-            return {"PASS": "pass", "FAIL": "difference"}.get(result.get("verdict"), "blocked")
+            decision=(result.get("coverageExtension") or {}).get("decision",result.get("verdict"))
+            return {"PASS": "pass", "FAIL": "difference"}.get(decision, "blocked")
         return "blocked"
     if args.retry_execution:
         return "execution_retry" if result.get("challenge") else "blocked"
-    if args.freeze:
+    if args.freeze or getattr(args, "extend", None):
         return "frozen" if result.get("challenge") else "blocked"
     if args.assign:
         return "assigned" if result.get("reviewer") == args.assign else "blocked"
@@ -207,7 +214,9 @@ def activity_event(args, result):
 
 def share_activity(args, result):
     """Optional stage signals. Reporting is separate from proof and service metering."""
-    if not args.share_usage or os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
+    if (args.current_report or args.export_report or args.report_project is not None or args.report_task is not None
+            or args.recover or args.local_review or not args.share_usage
+            or os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE")):
         return
     try:
         import session
@@ -231,7 +240,8 @@ def share_activity(args, result):
                      else "REMOTE_QI_FAILED" if args.design else "HOST_EXECUTION_BLOCKED")
         token = session.activate_anonymous(telemetry=True)["token"]
         def send(name, failure="", challenge=None):
-            nonce=session.digest([name,user,m,request,challenge or result.get("challenge",""),failure])[:32]
+            binding=challenge or (result.get("coverageExtension") or {}).get("challenge") or result.get("challenge","")
+            nonce=session.digest([name,user,m,request,binding,failure])[:32]
             body=dict(v=1,install=user,mission=m,request=request,event=name,build="preview3",
                       id=nonce,error=failure,durationMs=None)
             session.connect("/v1/usage",token,body,1.5)
@@ -253,6 +263,198 @@ def share_activity(args, result):
         print("Optional activity unavailable. Local review is unchanged.", file=sys.stderr)
 
 
+def doctor_installation():
+    source = Path(__file__).resolve().parent
+    receipt = source / ".poochon-install.json"
+
+    def read_local(path, limit):
+        require(path.is_file() and not path.is_symlink())
+        with path.open("rb") as stream:
+            raw = stream.read(limit + 1)
+        require(len(raw) <= limit)
+        return raw
+
+    files = {}
+    for name in SKILL_FILES:
+        try:
+            files[name] = hashlib.sha256(read_local(source / name, 2_000_000)).hexdigest()
+        except (OSError, ValueError):
+            files[name] = None
+    result = dict(status="UNMANAGED", runningVersion=BUILD, installedVersion=None,
+                  files=files, artifactVerification="NOT_CHECKED")
+    if any(value is None for value in files.values()):
+        result["status"] = "FILES_UNAVAILABLE"
+    elif receipt.exists() or receipt.is_symlink():
+        try:
+            saved = decode(read_local(receipt, 4096), 4096)
+            require(set(saved) == {"v", "version", "files"} and saved["version"] == BUILD)
+            require(saved["files"] == files)
+        except (OSError, ValueError):
+            result["status"] = "INSTALL_RECEIPT_MISMATCH"
+        else:
+            result.update(status="MATCHED_INSTALL_RECEIPT", installedVersion=BUILD)
+    return result
+
+
+def doctor_project():
+    env = dict(PATH=os.defpath, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="",
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],
+            stderr=subprocess.DEVNULL, text=True, timeout=5, env=env,
+        ).strip()
+
+    version = None
+    root = False
+    candidate = False
+    try:
+        version = git("--version")
+        root = Path(git("rev-parse", "--show-toplevel")).resolve() == Path.cwd().resolve()
+        if root:
+            candidate = bool(re.fullmatch("[0-9a-f]{40}",git("rev-parse", "--verify", "HEAD^{commit}")))
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        pass
+    return dict(version=version, projectRoot=root, committedCandidate=candidate)
+
+
+def doctor_remote():
+    # Share the established host connection. No identity, bearer, body or redirect.
+    from session import service_connection
+
+    try:
+        connection = service_connection(5)
+        try:
+            connection.request("GET", "/v1/version")
+            response = connection.getresponse()
+            require(response.status == 200 and response.headers.get_content_type() == "application/json")
+            answer = decode(response.read(2049), 2048)
+        finally:
+            connection.close()
+    except (OSError, ValueError, http.client.HTTPException):
+        return dict(status="UNAVAILABLE")
+    if (set(answer) != {"v", "version", "protocol"} or answer["protocol"] != "free-1"
+            or not isinstance(answer["version"], str) or not re.fullmatch("[0-9a-f]{40}", answer["version"])):
+        return dict(status="PROTOCOL_NOT_VERIFIED")
+    return dict(status="REACHABLE", protocol="free-1", version=answer["version"])
+
+
+def _release_get(host, path, *, accept, limit):
+    """Read a bounded public GitHub response; never send client identity or credentials."""
+    connection = http.client.HTTPSConnection(host, timeout=5)
+    try:
+        connection.request("GET", path, headers={"Accept": accept,
+                                                   "User-Agent": "Poochon-release-check"})
+        response = connection.getresponse()
+        raw = response.read(limit + 1)
+        require(len(raw) <= limit)
+        return response.status, response.getheader("Location"), raw
+    finally:
+        connection.close()
+
+
+def doctor_release():
+    """Opt-in, read-only check of the official stable GitHub release manifest."""
+    result = dict(status="UNAVAILABLE", runningVersion=BUILD, stableVersion=None,
+                  tag=None, protocol=None, manifestSha256=None, kitSha256=None)
+    try:
+        status, _, raw = _release_get("api.github.com", STABLE_RELEASE_API,
+                                      accept="application/vnd.github+json", limit=200_000)
+        require(status == 200)
+        release = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        require(type(release) is dict and release.get("draft") is False
+                and release.get("prerelease") is False)
+        tag = release.get("tag_name")
+        require(type(tag) is str and re.fullmatch(r"r[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?", tag))
+        assets = release.get("assets")
+        require(type(assets) is list)
+        selected = [asset for asset in assets if type(asset) is dict
+                    and asset.get("name") == STABLE_MANIFEST]
+        require(len(selected) == 1)
+        url = f"https://github.com/jinhui54/Poochon/releases/download/{quote(tag, safe='')}/{STABLE_MANIFEST}"
+        require(selected[0].get("browser_download_url") == url)
+        path = urlsplit(url).path
+        status, location, raw = _release_get("github.com", path,
+                                              accept="application/json", limit=32_768)
+        if status in (301, 302, 303, 307, 308):
+            redirect = urlsplit(location or "")
+            require(redirect.scheme == "https" and redirect.hostname in {
+                "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+            } and redirect.port is None and redirect.username is None
+                    and redirect.password is None and not redirect.fragment
+                    and len(location) <= 8192)
+            status, _, raw = _release_get(redirect.hostname,
+                                          redirect.path + ("?" + redirect.query if redirect.query else ""),
+                                          accept="application/json", limit=32_768)
+        require(status == 200)
+        manifest_sha = hashlib.sha256(raw).hexdigest()
+        asset_digest = selected[0].get("digest")
+        if asset_digest is not None:
+            require(asset_digest == f"sha256:{manifest_sha}")
+        manifest = decode(raw, 32_768)
+        required = {"v", "version", "tag", "channel", "protocol", "kit", "sha256",
+                    "installerSha256", "archiveSha256", "payload"}
+        require(required <= set(manifest) and manifest["v"] == 1
+                and manifest["tag"] == tag and manifest["version"] == tag
+                and manifest["channel"] == "stable" and manifest["protocol"] == 1
+                and manifest["kit"] == "poochon-kit.zip")
+        for name in ("sha256", "installerSha256", "archiveSha256"):
+            require(type(manifest[name]) is str and re.fullmatch("[0-9a-f]{64}", manifest[name]))
+        payload = manifest["payload"]
+        require(type(payload) is dict and set(payload) == set(SKILL_FILES))
+        require(all(type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
+                    for value in payload.values()))
+        result.update(status="CURRENT" if tag == BUILD else "DIFFERENT_STABLE_RELEASE",
+                      stableVersion=tag, tag=tag, protocol=1, manifestSha256=manifest_sha,
+                      kitSha256=manifest["sha256"])
+    except (OSError, http.client.HTTPException):
+        pass
+    except (ValueError, UnicodeError):
+        result["status"] = "INVALID_RELEASE"
+    return result
+
+
+def doctor(online, check_release=False):
+    installation = doctor_installation()
+    git = doctor_project()
+    python_ok = sys.version_info >= (3, 10)
+    installed_ok = python_ok and installation["status"] in {
+        "MATCHED_INSTALL_RECEIPT", "UNMANAGED",
+    }
+    local_ok = installed_ok and git["projectRoot"] and git["committedCandidate"]
+    next_action = "CHECK_PROJECT_AND_INSTALLATION"
+    if local_ok:
+        next_action = "USE_IN_CODING_HOST"
+    elif installed_ok and git["projectRoot"]:
+        next_action = "OPEN_PROJECT_WITH_COMMITTED_HEAD"
+    remote = dict(status="UNCHECKED")
+    if online:
+        if os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
+            remote = dict(status="SUPPRESSED")
+        elif not local_ok:
+            remote = dict(status="LOCAL_CHECK_FAILED")
+        else:
+            remote = doctor_remote()
+    release = dict(status="UNCHECKED", runningVersion=BUILD)
+    if check_release:
+        release = (dict(status="SUPPRESSED", runningVersion=BUILD)
+                   if os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE")
+                   else doctor_release())
+        if local_ok and release["status"] == "DIFFERENT_STABLE_RELEASE":
+            next_action = "REVIEW_OFFICIAL_STABLE_KIT_AND_EXPLICIT_UPGRADE"
+    return dict(
+        status="ACCESS_CHECK" if online else "LOCAL_ONLY", verdict="NOT_VERIFIED",
+        installation=installation, python=dict(version=sys.version.split()[0], supported=python_ok),
+        git=git, cliInvocation="OBSERVED", hostDiscovery="NOT_CHECKED",
+        isolation="NOT_CHECKED", reviewer="NOT_CHECKED", tests="NOT_RUN",
+        replayAvailable=None, protocol=remote.get("protocol"), remoteScope=remote["status"],
+        service=remote, releaseCheck=release,
+        nextAction=next_action,
+    ), 0 if (local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "REACHABLE"}
+             and release["status"] in {"UNCHECKED", "SUPPRESSED", "CURRENT", "DIFFERENT_STABLE_RELEASE"}) else 2
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         self.exit(2, "Invalid command. See --help.\n")
@@ -264,8 +466,11 @@ def main():
     commands.add_parser("status", help="Check local installation only.")
     usage = commands.add_parser("usage", allow_abbrev=False, help="Manage optional project activity sharing. Off by default.")
     usage.add_argument("mode", choices=("on", "off", "status"), nargs="?", default="status")
-    doctor=commands.add_parser("doctor", allow_abbrev=False, help="Check local replay and assignment.")
-    doctor.add_argument("--online", action="store_true", help="Legacy network check, disabled.")
+    diagnostics = commands.add_parser("doctor", allow_abbrev=False, help="Check this local installation and Git project.")
+    diagnostics.add_argument("--online", action="store_true",
+                             help="Optionally check the public version endpoint without an identity.")
+    diagnostics.add_argument("--check-release", action="store_true",
+                             help="Opt in to a read-only check of the official stable GitHub release manifest.")
     request = commands.add_parser("design", allow_abbrev=False,
                                   help="Submit an approved packet for a proposal only.")
     request.add_argument("--packet", type=Path, required=True)
@@ -286,15 +491,30 @@ def main():
     op = project.add_mutually_exclusive_group(required=True)
     op.add_argument('--begin', action='store_true', help='Read the actual request on stdin')
     op.add_argument('--continue', dest='reopen', action='store_true')
+    op.add_argument('--current-report', action='store_true', help='Read this Mission into a private quality report')
+    project.add_argument('--report-material', type=Path, help='Candidate-bound local context, displayed as unadmitted')
+    project.add_argument('--export-report', type=Path, metavar='PRIVATE_DIRECTORY',
+                         help='With --current-report, save a private copy with a readable UTC filename')
+    project.add_argument('--report-project', metavar='LABEL', help='Optional non-sensitive project name for export')
+    project.add_argument('--report-task', metavar='LABEL', help='Optional non-sensitive task name for export')
     op.add_argument('--review', type=Path, help='Open an independently pinned review of this request')
     project.add_argument('--allow-remote',action='store_true',help='Use only with authority for the minimal abstract brief or response recovery')
     op.add_argument('--recover',action='store_true',help='Fetch a lost response by ID without a second dispatch')
     op.add_argument('--design',action='store_true',help='Request one authorized plan from an abstract brief on stdin')
+    project.add_argument('--design-strategy',action='store_true',
+                         help='Opt in to versioned non-pair strategy advice with an authorized remote design')
     op.add_argument('--scope',action='store_true',help='Check approved words and access offline')
     op.add_argument('--assign',help='Bind the actual independent host thread')
+    op.add_argument('--continue-reviewer',type=Path,help='Owner authorizes a new native reviewer for this Mission')
+    project.add_argument('--host-witness',help='SHA-256 of the input to a native host review operation')
     op.add_argument('--freeze',type=Path,help='Reviewer preflight of a script and independent expectations')
     op.add_argument('--retry-execution',type=Path,help='Assigned reviewer records a failed attempt and binds a corrected execution')
+    op.add_argument('--extend',type=Path,help='Assigned reviewer freezes additional coverage on a completed comparison')
     op.add_argument('--verify',type=Path,help='Reviewer observation and independent raw evidence readback')
+    op.add_argument('--freeze-obligation',type=Path,help='Freeze one independently reviewed obligation')
+    op.add_argument('--verify-obligation',type=Path,help='Review evidence bound to one frozen obligation')
+    op.add_argument('--register-scope',type=Path,help='Independently record the full Mission scope before execution')
+    project.add_argument('--extension',help='Verify the identified coverage extension without replacing the original result')
     project.add_argument('--local-review',action='store_true',help='Assign a local independent reviewer without a service request')
     project.add_argument('--brief',type=Path,help='Start on the enrolled design path with the original request')
     project.add_argument('--request',type=Path,help='Original local request for an assigned independent reviewer')
@@ -322,22 +542,41 @@ def main():
     if args.command=='check':
         import check
         return check.main(args)
-    if args.command in ('activate','design','start') or getattr(args,'online',False):
+    if args.command == "doctor":
+        result, code = doctor(args.online, args.check_release)
+        print(json.dumps(result, allow_nan=False))
+        return code
+    if args.command in ('activate','design','start'):
         print('Legacy transport disabled. Use project with a separate local reviewer.',file=sys.stderr)
         return 2
     if args.command == "project":
         try:
             import session
             result = session.project_entry(args)
+            result["clientVersion"] = BUILD
             print(json.dumps(result, ensure_ascii=False), flush=True)
             share_activity(args, result)
             return 0
-        except Exception:
+        except Exception as exc:
             share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
-            print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend.",file=sys.stderr)
+            if isinstance(exc, ValueError):
+                message = {
+                    "COVERAGE_READBACK_CONFLICT": "Preserve both runs and review the difference. The current comparison is unchanged.",
+                    "COVERAGE_EXTENSION_BLOCKED": "This candidate needs its original independent comparison. Keep new observations as unadmitted evidence.",
+                    "FROZEN_DESIGN_SCOPE_MISMATCH": "These checks differ from the original design. Keep its expectations and verdict. Review the new scope separately.",
+                    "OBLIGATION_PRODUCTION_UNADMITTED": "Production evidence requires a trusted execution source and an authorized independent readback. Read the existing operation state before considering another execution.",
+                    "REPORT_EXPORT_CONFLICT": "A file already uses this export name. Pick another private directory. The original report is unchanged.",
+                    "REPORT_EXPORT_DIRECTORY": "Choose an existing directory that only you can access, outside Git projects and Poochon records.",
+                    "REPORT_EXPORT_LABEL": "Use short non-sensitive names made of Latin letters, digits, spaces or hyphens.",
+                    "REPORT_EXPORT_IO": "Could not save the private copy. Open the current report or choose another directory.",
+                }.get(str(exc))
+                if message:
+                    print(f"{exc}. {message}", file=sys.stderr)
+                    if str(exc).startswith("REPORT_EXPORT_"):
+                        return 2
+            print("NOT_VERIFIED. Check the original session, revision and evidence. After a design attempt, use project --continue for its record. Do not resend. If this client cannot read newer history, use doctor --check-release and review the official stable upgrade with the coding host; keep the original Mission and report.",file=sys.stderr)
             return 2
-    if args.command in ('activate','start','continue','verify') or (
-            args.command=='doctor' and Path('.git/poochon/identity').is_file()):
+    if args.command in ('activate','start','continue','verify'):
         try:
             import session
             print(json.dumps(session.run(args),ensure_ascii=False,allow_nan=False))

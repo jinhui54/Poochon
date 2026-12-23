@@ -1,6 +1,20 @@
-# R2.3 Preview 3.2
+# Poochon Free Alpha · P04.7
 
-The Poochon Codex client is available from the [public website](https://poochon.lynxworks.ai/). See the [GitHub repository](https://github.com/jinhui54/Poochon) and [Preview 3.2 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.2). Install the client in one trusted Git project using the [guide](INSTALL.md).
+Use the [GitHub release index](https://github.com/jinhui54/Poochon/releases) to establish publication. A branch build is for review until its tagged release and assets are public. The stable channel identifies the supported client. The product remains a free alpha.
+
+The [install guide](INSTALL.md) matches client r2.3-preview.3.3-p04.7, the [release manifest](site/preview-3.3/poochon-release.json) and [kit checksums](site/preview-3.3/SHA256SUMS). The manifest binds the version to seven Skill files, the installer, the inner archive and the outer kit. Each new release uses new assets. Earlier releases retain their original bytes.
+
+The local runtime coordinates checks, verifies evidence, decides scope and creates reports. The existing optional remote design protocol stays at version 1. A compatible service update needs no local installation. A changed runtime requires an explicit client upgrade. Professional scope evidence stays local. The public service cannot admit it or change a verdict.
+
+On macOS, upgrade an unchanged Preview 3.2 or a recognized P04.4–P04.6 installation in place between checks. Edited files stop the upgrade. Local Doctor verifies the installation receipt. Its optional --check-release reads a published stable manifest from GitHub and never runs a download. Use --online separately for the remote design service. Discovery, a real Skill invocation and an independent test result require separate verification.
+
+Use `$poochon` in the original Codex project after confirming the Skill is available. A Mission receipt distinguishes this invocation's design request or stored result from a local read of prior design. Actual execution and independent verification are required for an accepted finding. If remote design is unavailable, keep the attempt record, check the original request status if available, and continue locally when a separate reviewer is available. An unknown request is not automatically sent again.
+
+Ask `$poochon` to open the current quality report in the same conversation. It shows the status and any missing evidence, even while checks are pending. The report stays on your machine. An independent reviewer can freeze and approve evidence for individual obligations. The report links the test plan and evidence, and keeps any remaining obligations visible.
+
+## R2.3 Preview 3.2
+
+The Poochon Codex client is available from the [public website](https://poochon.lynxworks.ai/). See the [GitHub repository](https://github.com/jinhui54/Poochon) and [Preview 3.2 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.2). Install this earlier client in one trusted Git project using the [archived Preview 3.2 guide](https://poochon.lynxworks.ai/preview-3.2/).
 
 When a test stops before completing, the assigned independent reviewer can record the failure and approve a corrected execution on the same Mission and candidate. Preview 3.2 keeps the original receipt and logs. The retry uses a fresh challenge and requires new test output and independent readback against the original expectations. A completed comparison or a business mismatch follows the existing retest process.
 

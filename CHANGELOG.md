@@ -1,5 +1,19 @@
 # Changelog
 
+## R2.3 Preview 3.3 · P04.7
+
+- Separate required decisions, optional failures and release advice. Count reviewed designs, unattempted cases and uncertain evidence separately.
+- Preserve earlier repairs alongside conflicting evidence. Confirm recurrence only from independently linked failures.
+- Copy scoped repairs or follow-up QA tasks from a local report. Print a concise decision record and retain the complete evidence in HTML.
+- Check the official stable manifest on request. Upgrade verified installations between checks without changing saved Missions.
+
+## R2.3 Preview 3.3
+
+- Install with a Codex instruction or the versioned kit. Check the local setup with Doctor and explicitly upgrade a matching Preview 3.2 installation.
+- Open a private current quality report for a started Mission, including work awaiting evidence. Opening the report does not run tests or share activity.
+- Review a business obligation independently on the same Mission. See the frozen test plan, evidence index, current status and remaining scope.
+- Preserve a failed, in-progress or unknown remote design attempt and allow a separate local reviewer to continue the original Mission without resending the attempt.
+
 ## R2.3 Preview 3.2
 
 An assigned independent reviewer can recover from an execution or evidence-collection failure on the same Mission and candidate. The retry preserves the failed attempt and original expectations, and requires fresh evidence and an independent readback.
