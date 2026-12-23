@@ -2,7 +2,7 @@
 
 ## R2.3 Preview 3.3 · P04.8
 
-- Find reviewed test definitions again in the same authorized local project. The original session chooses exactly which summaries to share and can withdraw them.
+- Find reviewed test definitions again in the same authorized local project. The original session can preview, approve and withdraw all frozen case summaries for a check as one set.
 - Compare a referenced test file with its saved revision before reusing it. An unchanged file does not establish that a feature still works.
 - Inspect conflicts and backup differences without importing results or permissions.
 - Keep already completed checks distinct from outstanding comparisons in a resumed session.

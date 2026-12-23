@@ -60,6 +60,8 @@ To exit, follow [removal instructions](INSTALL.md). Review saved evidence separa
 
 ## Reuse a local test plan
 
-Ask Codex to “Show my test library” in the same project. To add a plan, ask the original session to preview the reviewed cases you want to share. Check the text before approving it. A separate collection keeps each work context distinct. A different local clone has its own library.
+Ask Codex to “Show my test library” in the same project. The original session can preview and approve the full set of frozen case summaries for a check. Review every item. If a single item is private, keep the whole set private.
+
+Other sessions under the same computer account in this local Git project can read and export the approved set using its collection name. Collection names organize tests. They do not restrict access. Keep separate customers in separate trusted projects and use separate accounts where confidentiality requires it. A different local clone has its own library.
 
 A later session can check a saved test reference against the current file. It still needs to check the requirements, run relevant tests and verify the outcome independently. Original sessions, private logs and permissions stay separate. Ask the original session to withdraw the shared definitions at any time. Copies already exported are outside that control.

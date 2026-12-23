@@ -38,4 +38,4 @@ Poochon reports the tested scope, evidence, and gaps. Independent review and act
 
 ## Local test plans
 
-Share selected reviewed case definitions with other sessions in the same local Git project only after approval. Search and compare references locally. Original evidence, permissions and verdicts do not transfer. Backups support comparison only.
+The original session can preview and approve the complete set of frozen case summaries for a check. If any item is private, keep the set private. Sessions using the same computer account and local Git project can read and export the set by collection name. Collections organize cases and provide no access control. Search and compare references locally. Original evidence, permissions and verdicts do not transfer. Backups support comparison only.
