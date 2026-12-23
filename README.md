@@ -14,6 +14,14 @@ You define what you need. Codex builds it. Poochon verifies it.
 
 In an anonymized isolated review, a green CI run coexisted with a missing owner action in a supported view. Independent browser checks recorded the failure and subsequently verified the fix in the tested views. [View the full sample QA report](https://poochon.lynxworks.ai/qa-report.html) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/).
 
+## Start in Claude Code
+
+```
+claude plugin install poochon --marketplace jinhui54/Poochon
+```
+
+Restart Claude Code and say "Use Poochon to check that the change I just committed does what I asked for." This installs from the project's own marketplace, not Anthropic's directory. See [requirements, updates, removal and data](https://poochon.lynxworks.ai/claude-code.html).
+
 ## Start in Codex
 
 1. [Install P04.10 with Codex](https://poochon.lynxworks.ai/preview-3.3-p04.10/#install) or [download the official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.10/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.

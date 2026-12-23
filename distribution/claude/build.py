@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Build the Claude Code plugin from one exact commit.
+
+Copies the shared runtime unchanged, adds the files from listing/ and runs the
+official validator. It never pushes, publishes or edits the source.
+"""
+import argparse
+import io
+import json
+import re
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+RUNTIME = ["LICENSE", "hosts/claude/agents", "hosts/claude/hooks", "poochon"]
+HERE = Path(__file__).resolve().parent
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument("--repo", required=True, type=Path)
+p.add_argument("--commit", required=True, help="full 40 character commit")
+p.add_argument("--version", required=True, help="for example 1.0.0")
+p.add_argument("--out", required=True, type=Path, help="new folder")
+p.add_argument("--draft", action="store_true", help="allow [[PLACEHOLDERS]]")
+a = p.parse_args()
+if not re.fullmatch("[0-9a-f]{40}", a.commit):
+    sys.exit("Use the full commit ID.")
+if a.out.exists():
+    sys.exit("The output folder already exists.")
+
+raw = subprocess.run(["git", "-C", str(a.repo), "archive", a.commit, *RUNTIME],
+                     check=True, capture_output=True).stdout
+a.out.mkdir(parents=True)
+with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+    tar.extractall(a.out, filter="data")
+overlay = HERE / "listing"
+for source in sorted(x for x in overlay.rglob("*") if x.is_file()):
+    target = a.out / source.relative_to(overlay)
+    if target.exists():
+        sys.exit(f"{target.relative_to(a.out)} would replace a runtime file.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(source.read_bytes())
+manifest = a.out / ".claude-plugin/plugin.json"
+doc = json.loads(manifest.read_text("utf-8"))
+doc["version"] = a.version
+doc["metadata"] = {"sourceCommit": a.commit}
+manifest.write_text(json.dumps(doc, indent=2) + "\n", "utf-8")
+
+files = [x for x in a.out.rglob("*") if x.is_file()]
+open_fields = sorted({m for x in files if x.suffix == ".md"
+                      for m in re.findall(r"\[\[[A-Z_]+\]\]", x.read_text("utf-8"))})
+if open_fields:
+    print("Fill in before submission:", ", ".join(open_fields))
+large = [str(x.relative_to(a.out)) for x in files if x.suffix != ".png" and x.stat().st_size > 256 * 1024]
+if large:
+    print("Over 256 KiB, will be held for a reviewer:", ", ".join(large))
+check = subprocess.run(["claude", "plugin", "validate", str(a.out), "--profile", "directory", "--strict"])
+print(f"{len(files)} files from {a.commit}")
+sys.exit(1 if check.returncode or (open_fields and not a.draft) else 0)

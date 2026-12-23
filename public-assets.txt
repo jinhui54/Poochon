@@ -4,6 +4,15 @@ INSTALL.md
 LICENSE
 README.md
 RELEASE.md
+distribution/claude/README.md
+distribution/claude/build.py
+distribution/claude/listing/.claude-plugin/icon.png
+distribution/claude/listing/.claude-plugin/plugin.json
+distribution/claude/listing/PRIVACY.md
+distribution/claude/listing/README.md
+distribution/claude/listing/hosts/claude/hooks/local-only.json
+distribution/claude/listing/hosts/claude/hooks/local_only.py
+distribution/claude/marketplace.json
 distribution/preview-3.3/START-HERE.html
 distribution/verify_release.py
 index.html
@@ -21,6 +30,7 @@ sample-report.html
 site/access.html
 site/cases.css
 site/checkout.html
+site/claude-code.html
 site/demo.js
 site/index.html
 site/install.js
@@ -76,6 +86,7 @@ tests/fixtures/preview-3.3/poochon-install.py
 tests/fixtures/preview-3.3/poochon-preview.zip
 tests/test_action_handoff.py
 tests/test_business_obligations.py
+tests/test_claude_distribution.py
 tests/test_coverage_extension.py
 tests/test_current_quality_report.py
 tests/test_design_strategy.py

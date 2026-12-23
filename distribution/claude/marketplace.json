@@ -1,0 +1,16 @@
+{
+  "name": "poochon",
+  "description": "Poochon by LynxWorks.AI. Professional QA for your AI coding projects. Run by the Poochon project, not by Anthropic.",
+  "owner": { "name": "LynxWorks.AI" },
+  "plugins": [
+    {
+      "name": "poochon",
+      "displayName": "Poochon",
+      "description": "Professional QA for your AI coding projects. Independently test what Claude Code built against your original request and get a QA report with real test evidence.",
+      "homepage": "https://poochon.lynxworks.ai/",
+      "category": "testing",
+      "tags": ["qa", "testing", "acceptance-testing", "independent-verification", "regression", "qa-report"],
+      "source": { "source": "github", "repo": "jinhui54/Poochon", "ref": "claude-plugin" }
+    }
+  ]
+}
