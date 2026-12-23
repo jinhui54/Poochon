@@ -7,7 +7,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *room.py*|*SubagentStart*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py\";; esac",
+            "if": "Bash(*room.py *)",
+            "command": "python3",
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"
+            ],
             "timeout": 10
           }
         ]
@@ -19,7 +24,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *room.py*|*SubagentStart*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py\";; esac",
+            "if": "Bash(*room.py *)",
+            "command": "python3",
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"
+            ],
             "timeout": 10
           }
         ]
@@ -31,7 +41,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *room.py*|*SubagentStart*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py\";; esac",
+            "if": "Bash(*room.py *)",
+            "command": "python3",
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"
+            ],
             "timeout": 10
           }
         ]
@@ -39,10 +54,15 @@
     ],
     "SubagentStart": [
       {
+        "matcher": "poochon-reviewer$",
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *room.py*|*SubagentStart*) printf %s \"$input\" | python3 -ISB \"${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py\";; esac",
+            "command": "python3",
+            "args": [
+              "-ISB",
+              "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"
+            ],
             "timeout": 10
           }
         ]

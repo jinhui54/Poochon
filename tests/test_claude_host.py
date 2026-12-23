@@ -224,6 +224,16 @@ class ClaudeHostTest(unittest.TestCase):
         self.assertEqual(display._host_name({"host": "claude-code"}), "Claude Code")
         self.assertEqual(display._host_name({}), "Codex")
 
+    def test_hooks_start_the_recorder_without_a_shell(self):
+        events = json.loads((HOOK.parent / "hooks.json").read_text())["hooks"]
+        self.assertEqual(set(events), {"PreToolUse", "PostToolUse", "PostToolUseFailure", "SubagentStart"})
+        for name, groups in events.items():
+            hook, = groups[0]["hooks"]
+            self.assertEqual((hook["command"], hook["args"]),
+                             ("python3", ["-ISB", "${CLAUDE_PLUGIN_ROOT}/hosts/claude/hooks/witness.py"]))
+            # Claude Code never runs a hook that sets "if" on SubagentStart.
+            self.assertEqual("if" in hook, name != "SubagentStart")
+
     def test_plugin_uses_the_shared_runtime(self):
         plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
         self.assertEqual(plugin["skills"], ["./poochon/"])
