@@ -103,8 +103,15 @@ class CurrentQualityRendererTest(unittest.TestCase):
             page = render_current_quality(view)
             for phrase in ("RUN_FROZEN_CASE", "Not started", "未执行 1", "Ready not attempted", "Not run", "NOT_STARTED", "NOT_RUN"):
                 self.assertNotIn(phrase, page)
-            self.assertIn("No execution receipt", page)
-            self.assertIn("Check existing", page)
+            if request == "核验用户流程。":
+                self.assertIn("暂无执行回执", page)
+                self.assertIn("先核对宿主进程和原始输出", page)
+                self.assertIn("只有确认尚未运行且已有授权时才执行", page)
+                self.assertNotIn("No execution receipt", page)
+            else:
+                self.assertIn("No execution receipt", page)
+                self.assertIn("Check existing", page)
+                self.assertIn("Run only if confirmed unstarted and authorized", page)
             self.assertEqual(frozen["status"], "NOT_RUN")
             self.assertEqual(frozen["admittedPins"], [])
 
@@ -212,6 +219,45 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("Independent readback SHA-256</dt><dd>" + "6" * 64, process)
         self.assertIn("Independent reviewer checked both branches.", process)
 
+    def test_linked_documents_follow_the_request_and_preserve_originals(self):
+        view = self.model()
+        frozen = view["businessObligations"]["obligations"][0]
+        frozen["oracle"] = dict(control=dict(stays_empty=False), variant=dict(stays_empty=True))
+        view["links"] = [dict(kind="EXECUTION_EVIDENCE", label="Original trace",
+                              href="file:///tmp/run.log", available=True, sha256="0" * 64)]
+        before = json.dumps(view, sort_keys=True)
+        plan = render_obligation_artifact(view, "TEST_PLAN")
+        evidence = render_obligation_artifact(view, "EXECUTION_EVIDENCE")
+        for page in (plan, evidence):
+            self.assertIn('<html lang="en">', page)
+            self.assertIn("Test plan version 2", page)
+            self.assertIn("Acceptance scope history", page)
+            self.assertIn("Required case count", page)
+            self.assertIn("Historical version", page)
+            self.assertNotRegex(page, r"[\u3400-\u9fff]")
+        self.assertIn("Open the project in a fresh browser.", plan)
+        self.assertIn("Requirement &lt;A&gt;", plan)
+        self.assertNotIn("run.log", plan)
+        self.assertNotIn("Current independent receipt.", plan)
+        self.assertIn("Control · Stays empty", evidence)
+        self.assertIn("Variant · Stays empty", evidence)
+        self.assertIn("Unmeasured", evidence)
+        self.assertIn('href="file:///tmp/run.log"', evidence)
+        self.assertIn("Current independent receipt.", evidence)
+        self.assertEqual(before, json.dumps(view, sort_keys=True))
+        # Never translate or replace user-authored facts, even when they resemble UI labels.
+        frozen["steps"] = ["原始验收请求 <原件>"]
+        for request, lang, label in (("Verify the workflow.", "en", "Original acceptance request"),
+                                     ("核查预约提醒流程。", "zh-CN", "原始验收请求")):
+            localized = dict(view, request=request)
+            docs = [render_obligation_artifact(localized, kind) for kind in ("TEST_PLAN", "EXECUTION_EVIDENCE")]
+            for page in docs:
+                self.assertIn(f'<html lang="{lang}">', page)
+            self.assertIn(label, docs[0])
+            self.assertIn("原始验收请求 &lt;原件&gt;", docs[0])
+            self.assertIn("Current independent receipt.", docs[1])
+            self.assertIn('href="file:///tmp/run.log"', docs[1])
+
     def test_evidence_and_report_change_without_rewriting_the_frozen_plan(self):
         view = self.model()
         plan = render_obligation_artifact(view, "TEST_PLAN")
@@ -221,7 +267,9 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertNotIn("Current independent receipt.", plan)
         self.assertNotIn("待业务验收", plan)
         self.assertIn("Current independent receipt.", evidence)
-        self.assertIn("历史断言", evidence)
+        self.assertIn("Historical assertions", evidence)
+        zh = dict(view, request="核对相同要求及历史执行。")
+        self.assertIn("历史断言", render_obligation_artifact(zh, "EXECUTION_EVIDENCE"))
 
         row = view["businessObligations"]["obligations"][0]
         row["status"] = "NOT_VERIFIED"
@@ -381,6 +429,9 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("Authorized role sees public</th><td>true</td><td>Unmeasured</td>", results)
         self.assertIn("Independent plan freeze", process)
         self.assertIn("Independent criteria · Readback values", process)
+        self.assertIn("Independent plan freeze", plan)
+        self.assertIn("Independent criteria · Readback values", plan)
+        plan = render_obligation_artifact(dict(view, request="核验原始独立计划。"), "TEST_PLAN")
         self.assertIn("独立计划冻结", plan)
         self.assertIn("独立判据 · 读回值", plan)
         for page in (process, plan):

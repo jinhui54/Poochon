@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.11"
+BUILD = "r2.3-preview.3.3-p04.13"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 CLAUDE_PLUGIN_FILES = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",
@@ -29,6 +29,7 @@ CLAUDE_LISTING_FILES = CLAUDE_PLUGIN_FILES + (
 CLAUDE_CANDIDATE = ".claude-plugin/poochon-candidate.json"
 STABLE_RELEASE_API = "/repos/jinhui54/Poochon/releases/latest"
 STABLE_MANIFEST = "poochon-release.json"
+CLAUDE_BUNDLED = ".claude-plugin/" + STABLE_MANIFEST
 
 
 def require(ok):
@@ -300,6 +301,8 @@ def doctor_installation():
             saved = decode(read_local(receipt, 4096), 4096)
             require(set(saved) == {"v", "version", "files"} and saved["version"] == BUILD)
             require(saved["files"] == files)
+            # Match the managed installer inventory. Runtime markers belong only to the plugin.
+            require({entry.name for entry in source.iterdir()} == set(SKILL_FILES) | {receipt.name})
         except (OSError, ValueError):
             result["status"] = "INSTALL_RECEIPT_MISMATCH"
         else:
@@ -307,21 +310,26 @@ def doctor_installation():
     return result
 
 
+def local_listing(root):
+    return any(os.path.lexists(root / name) for name in (
+        CLAUDE_BUNDLED, "hosts/claude/hooks/local-only.json", "hosts/claude/hooks/local_only.py"))
+
+
 def claude_plugin_snapshot(root):
     """Read the seven client files and Claude plugin bytes without following symlinks."""
     root = root.resolve(strict=True)
     raw_files = {}
-    for name in ("poochon/" + item for item in SKILL_FILES):
-        path = root / name
-        require(path.is_file() and path.resolve(strict=True) == path and path.stat().st_size <= 2_000_000)
-        raw_files[name] = path.read_bytes()
     plugin_files = {}
-    listing = (root / "hosts/claude/hooks/local-only.json").exists()
-    for name in CLAUDE_LISTING_FILES if listing else CLAUDE_PLUGIN_FILES:
+    listing = local_listing(root)
+    inventory = CLAUDE_LISTING_FILES if listing else CLAUDE_PLUGIN_FILES
+    for name in (*("poochon/" + item for item in SKILL_FILES), *inventory):
         path = root / name
+        if not os.path.lexists(path):
+            raise FileNotFoundError(name)
         require(path.is_file() and path.resolve(strict=True) == path and path.stat().st_size <= 2_000_000)
         raw_files[name] = path.read_bytes()
-        plugin_files[name] = hashlib.sha256(raw_files[name]).hexdigest()
+        if name in inventory:
+            plugin_files[name] = hashlib.sha256(raw_files[name]).hexdigest()
     metadata = json.loads(raw_files[".claude-plugin/plugin.json"].decode("utf-8"), object_pairs_hook=unique)
     marketplace = json.loads(raw_files[".claude-plugin/marketplace.json"].decode("utf-8"), object_pairs_hook=unique)
     require(type(metadata) is dict and metadata.get("name") == "poochon"
@@ -339,10 +347,21 @@ def claude_plugin_snapshot(root):
         require(metadata.get("network") == {"hosts": []}
                 and type(origin) is dict and type(origin.get("sourceCommit")) is str
                 and re.fullmatch("[a-f0-9]{40}", origin["sourceCommit"]))
-        allowed = set(raw_files) | {CLAUDE_CANDIDATE}
-        for entry in root.rglob("*"):
-            require(not entry.is_symlink() and (entry.is_dir()
-                    or entry.relative_to(root).as_posix() in allowed))
+        allowed = set(raw_files) | {CLAUDE_CANDIDATE, CLAUDE_BUNDLED}
+        folders = {p for name in allowed for p in (root / name).parents if root in p.parents}
+        folders.add(root / ".in_use")
+        # Enumerate only known directories. Never follow a link or skip an unreadable subtree.
+        pending = [root]
+        while pending:
+            for entry in pending.pop().iterdir():
+                require(not entry.is_symlink())
+                if entry.is_dir():
+                    require(entry in folders)
+                    pending.append(entry)
+                    continue
+                name = entry.relative_to(root).as_posix()
+                require(entry.is_file() and (name in allowed or
+                        (re.fullmatch(r"\.in_use/[0-9]+", name) and entry.stat().st_nlink == 1)))
     return ({name: hashlib.sha256(raw_files["poochon/" + name]).hexdigest()
              for name in SKILL_FILES},
             {"pluginVersion": metadata["version"], "files": plugin_files})
@@ -351,23 +370,38 @@ def claude_plugin_snapshot(root):
 def doctor_claude_plugin(release=None):
     root = Path(__file__).resolve().parent.parent
     marker = root / ".claude-plugin/plugin.json"
-    if not marker.exists() and not marker.is_symlink() and not (root / CLAUDE_CANDIDATE).exists():
+    if not any(os.path.lexists(f) for f in (marker, root / CLAUDE_CANDIDATE, root / CLAUDE_BUNDLED)):
         return dict(status="UNMANAGED", runningVersion=BUILD)
     result = dict(status="UNVERIFIED", runningVersion=BUILD, pluginVersion=None,
                   manifestSha256=None)
     try:
         payload, plugin = claude_plugin_snapshot(root)
         result["pluginVersion"] = plugin["pluginVersion"]
-    except (OSError, ValueError, UnicodeError):
+    except (OSError, ValueError, UnicodeError, RuntimeError) as exc:
         result["status"] = "USER_MODIFIED"
+        # Report only names from the built-in inventory, never a machine path or arbitrary exception.
+        if isinstance(exc, FileNotFoundError) and len(exc.args) == 1:
+            name = exc.args[0]
+            if name in CLAUDE_LISTING_FILES or name in ("poochon/" + n for n in SKILL_FILES):
+                result.update(missingFile=name, guidance=(
+                    f"Claude Code is missing {name} from this plugin. Stop before testing. "
+                    "Preserve local edits. With user approval, restore the complete verified package "
+                    "in Claude Code and run Doctor again."))
         return result
+    path = root / CLAUDE_CANDIDATE
+    bundled = root / CLAUDE_BUNDLED
+    has_bundle = os.path.lexists(bundled)
+    if has_bundle:
+        if os.path.lexists(path) or set(plugin["files"]) != set(CLAUDE_LISTING_FILES):
+            result["status"] = "USER_MODIFIED"
+            return result
+        path = bundled
     official = release.get("claudePlugin") if type(release) is dict else None
-    if (type(release) is dict and release.get("status") == "CURRENT" and type(official) is dict
+    if (not has_bundle and type(release) is dict and release.get("status") == "CURRENT" and type(official) is dict
             and official.get("version") == BUILD and official.get("payload") == payload
             and official.get("plugin") == plugin):
         result.update(status="OFFICIAL_RELEASE", manifestSha256=release.get("manifestSha256"))
         return result
-    path = root / CLAUDE_CANDIDATE
     if path.is_symlink() or path.resolve() != path:
         result["status"] = "USER_MODIFIED"
         return result
@@ -377,16 +411,24 @@ def doctor_claude_plugin(release=None):
         require(path.is_file() and path.stat().st_size <= 32_768)
         raw = path.read_bytes()
         candidate = decode(raw, 32_768)
-        require(set(candidate) == {"v", "version", "tag", "channel", "protocol", "payload", "claudePlugin"}
-                and candidate["channel"] == "candidate" and candidate["protocol"] == 1
-                and candidate["tag"] == candidate["version"])
+        if has_bundle:
+            # Exact copy of the common release manifest. A local match proves no online origin.
+            check_release_manifest(candidate, candidate.get("tag"))
+            require(set(candidate) == {"v", "version", "tag", "channel", "protocol", "payload",
+                    "kit", "sha256", "installerSha256", "archiveSha256", "claudePlugin"})
+        else:
+            require(set(candidate) == {"v", "version", "tag", "channel", "protocol", "payload", "claudePlugin"}
+                    and candidate["channel"] == "candidate" and type(candidate["protocol"]) is int
+                    and candidate["protocol"] == 1 and candidate["tag"] == candidate["version"])
         result["manifestSha256"] = hashlib.sha256(raw).hexdigest()
         if candidate["version"] != BUILD:
             result["status"] = "VERSION_INCOMPATIBLE"
         elif candidate["payload"] != payload or candidate["claudePlugin"] != plugin:
             result["status"] = "USER_MODIFIED"
         else:
-            result["status"] = "CANDIDATE_UNRELEASED"
+            result["status"] = "BUNDLED_RELEASE" if has_bundle else "CANDIDATE_UNRELEASED"
+            if has_bundle:
+                result["onlineOrigin"] = "NOT_CHECKED"
     except (OSError, ValueError, UnicodeError):
         result["status"] = "USER_MODIFIED"
     return result
@@ -450,6 +492,34 @@ def _release_get(host, path, *, accept, limit):
         connection.close()
 
 
+def check_release_manifest(manifest, tag):
+    """Validate fields common to the online release and the local directory copy."""
+    require(type(tag) is str and re.fullmatch(r"r[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?", tag))
+    require(type(manifest.get("protocol")) is int and type(manifest.get("v")) is int)
+    required = {"v", "version", "tag", "channel", "protocol", "kit", "sha256",
+                "installerSha256", "archiveSha256", "payload"}
+    require(required <= set(manifest) and manifest["v"] == 1
+            and manifest["tag"] == tag and manifest["version"] == tag
+            and manifest["channel"] == "stable" and manifest["protocol"] == 1
+            and manifest["kit"] == "poochon-kit.zip")
+    for name in ("sha256", "installerSha256", "archiveSha256"):
+        require(type(manifest[name]) is str and re.fullmatch("[0-9a-f]{64}", manifest[name]))
+    payload = manifest["payload"]
+    require(type(payload) is dict and set(payload) == set(SKILL_FILES))
+    require(all(type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
+                for value in payload.values()))
+    if "claudePlugin" in manifest:
+        plugin = manifest["claudePlugin"]
+        require(type(plugin) is dict and set(plugin) == {"pluginVersion", "files"}
+                and type(plugin["pluginVersion"]) is str
+                and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?",
+                                 plugin["pluginVersion"])
+                and type(plugin["files"]) is dict
+                and set(plugin["files"]) in (set(CLAUDE_PLUGIN_FILES), set(CLAUDE_LISTING_FILES))
+                and all(type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
+                        for value in plugin["files"].values()))
+
+
 def doctor_release():
     """Opt-in, read-only check of the official stable GitHub release manifest."""
     result = dict(status="UNAVAILABLE", runningVersion=BUILD, stableVersion=None,
@@ -489,29 +559,10 @@ def doctor_release():
         if asset_digest is not None:
             require(asset_digest == f"sha256:{manifest_sha}")
         manifest = decode(raw, 32_768)
-        required = {"v", "version", "tag", "channel", "protocol", "kit", "sha256",
-                    "installerSha256", "archiveSha256", "payload"}
-        require(required <= set(manifest) and manifest["v"] == 1
-                and manifest["tag"] == tag and manifest["version"] == tag
-                and manifest["channel"] == "stable" and manifest["protocol"] == 1
-                and manifest["kit"] == "poochon-kit.zip")
-        for name in ("sha256", "installerSha256", "archiveSha256"):
-            require(type(manifest[name]) is str and re.fullmatch("[0-9a-f]{64}", manifest[name]))
-        payload = manifest["payload"]
-        require(type(payload) is dict and set(payload) == set(SKILL_FILES))
-        require(all(type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
-                    for value in payload.values()))
+        check_release_manifest(manifest, tag)
         if "claudePlugin" in manifest:
-            plugin = manifest["claudePlugin"]
-            require(asset_digest == f"sha256:{manifest_sha}"
-                    and type(plugin) is dict and set(plugin) == {"pluginVersion", "files"}
-                    and type(plugin["pluginVersion"]) is str
-                    and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?",
-                                     plugin["pluginVersion"])
-                    and type(plugin["files"]) is dict
-                    and set(plugin["files"]) in (set(CLAUDE_PLUGIN_FILES), set(CLAUDE_LISTING_FILES))
-                    and all(type(value) is str and re.fullmatch("[0-9a-f]{64}", value)
-                            for value in plugin["files"].values()))
+            require(asset_digest == f"sha256:{manifest_sha}")
+            plugin, payload = manifest["claudePlugin"], manifest["payload"]
             result["claudePlugin"] = dict(version=tag, payload=payload, plugin=plugin)
         result.update(status="CURRENT" if tag == BUILD else "DIFFERENT_STABLE_RELEASE",
                       stableVersion=tag, tag=tag, protocol=1, manifestSha256=manifest_sha,
@@ -536,39 +587,68 @@ def doctor(online, check_release=False):
         next_action = "USE_IN_CODING_HOST"
     elif installed_ok and git["projectRoot"]:
         next_action = "OPEN_PROJECT_WITH_COMMITTED_HEAD"
-    remote = dict(status="UNCHECKED")
-    if online:
+    root = Path(__file__).resolve().parent.parent
+    listing = local_listing(root)
+    remote = dict(status="DISABLED" if listing else "UNCHECKED")
+    if online and not listing:
         if os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE"):
             remote = dict(status="SUPPRESSED")
         elif not local_ok:
             remote = dict(status="LOCAL_CHECK_FAILED")
         else:
             remote = doctor_remote()
-    release = dict(status="UNCHECKED", runningVersion=BUILD)
-    if check_release:
+    release = dict(status="NOT_CHECKED" if listing else "UNCHECKED", runningVersion=BUILD)
+    if check_release and not listing:
         release = (dict(status="SUPPRESSED", runningVersion=BUILD)
                    if os.getenv("DO_NOT_TRACK") or os.getenv("POOCHON_OFFLINE")
                    else doctor_release())
         if local_ok and release["status"] == "DIFFERENT_STABLE_RELEASE":
             next_action = "REVIEW_OFFICIAL_STABLE_KIT_AND_EXPLICIT_UPGRADE"
     claude_plugin = doctor_claude_plugin(release)
-    if os.environ.get("CLAUDECODE") == "1":
+    # A terminal checking the plugin must see the same readiness decision as
+    # the host. A Poochon-specific artifact can restrict use, never prove identity.
+    bundle = listing or any(os.path.lexists(root / name) for name in (
+        CLAUDE_CANDIDATE, "hosts/claude/agents/poochon-reviewer.md"))
+    if os.environ.get("CLAUDECODE") == "1" or bundle:
         plugin_status = claude_plugin["status"]
-        if plugin_status not in ("CANDIDATE_UNRELEASED", "OFFICIAL_RELEASE"):
+        if plugin_status not in ("CANDIDATE_UNRELEASED", "BUNDLED_RELEASE", "OFFICIAL_RELEASE"):
             local_ok = False
             next_action = "CHECK_CLAUDE_PLUGIN_AND_RELEASE_KEEP_ORIGINALS"
         elif plugin_status == "CANDIDATE_UNRELEASED" and local_ok:
             next_action = "LOCAL_CANDIDATE_ONLY_VERIFY_WITH_RELEASE_BEFORE_DISTRIBUTION"
+        elif plugin_status == "BUNDLED_RELEASE" and local_ok:
+            next_action = "USE_LOCAL_QA_IN_CLAUDE_CODE"
+        if listing:
+            claude_plugin["localRuntime"] = "READY" if local_ok else "BLOCKED"
+            claude_plugin["hostIdentity"] = "NOT_CHECKED"
+            if installation["status"] == "UNMANAGED" and local_ok:
+                installation.update(status="MATCHED_PLUGIN_MANIFEST", installedVersion=BUILD)
     return dict(
-        status="ACCESS_CHECK" if online else "LOCAL_ONLY", verdict="NOT_VERIFIED",
+        status="ACCESS_CHECK" if online and not listing else "LOCAL_ONLY", verdict="NOT_VERIFIED",
         installation=installation, python=dict(version=sys.version.split()[0], supported=python_ok),
         git=git, cliInvocation="OBSERVED", hostDiscovery="NOT_CHECKED",
         isolation="NOT_CHECKED", reviewer="NOT_CHECKED", tests="NOT_RUN",
         replayAvailable=None, protocol=remote.get("protocol"), remoteScope=remote["status"],
         service=remote, releaseCheck=release, claudePlugin=claude_plugin,
         nextAction=next_action,
-    ), 0 if (local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "REACHABLE"}
-             and release["status"] in {"UNCHECKED", "SUPPRESSED", "CURRENT", "DIFFERENT_STABLE_RELEASE"}) else 2
+    ), 0 if (local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "DISABLED", "REACHABLE"}
+             and release["status"] in {"UNCHECKED", "NOT_CHECKED", "SUPPRESSED", "CURRENT", "DIFFERENT_STABLE_RELEASE"}) else 2
+
+
+def review_receipt(result):
+    """Short transport for a completed reviewer submission. Keep the full projection in the product."""
+    scope = result.get("businessObligations") or {}
+    action = scope.get("action") or {}
+    if action.get("status") not in {"REGISTERED", "FROZEN", "ADMITTED", "UNCHANGED"}:
+        return result
+    receipt = dict(result, receiptOnly=True,
+                   details="Use the original owner's --continue for full status or --current-report for the three files. "
+                           "A review receipt does not authorize execution.")
+    receipt["businessObligations"] = {
+        key: scope[key] for key in ("action", "verdict", "admittedCount", "openScope") if key in scope}
+    if isinstance(result.get("missionHandoff"), dict):
+        receipt["missionHandoff"] = {k: v for k, v in result["missionHandoff"].items() if k != "tasks"}
+    return receipt
 
 
 class Parser(argparse.ArgumentParser):
@@ -640,6 +720,8 @@ def main():
     op.add_argument('--scope',action='store_true',help='Check approved words and access offline')
     op.add_argument('--assign',help='Bind the actual independent host thread')
     op.add_argument('--continue-reviewer',type=Path,help='Owner authorizes a new native reviewer for this Mission')
+    project.add_argument('--review-receipt',action='store_true',
+                         help='Return the reviewer action and handoff without repeating the full case list')
     project.add_argument('--host-witness',help='SHA-256 of the input to a native host review operation')
     op.add_argument('--freeze',type=Path,help='Reviewer preflight of a script and independent expectations')
     op.add_argument('--retry-execution',type=Path,help='Assigned reviewer records a failed attempt and binds a corrected execution')
@@ -663,8 +745,15 @@ def main():
     run.add_argument('--show',metavar='MISSION')
     trial.add_argument('--related',metavar='MISSION')
     args = parser.parse_args()
+    if args.command == "project" and args.review_receipt and not (
+            args.request and (args.register_scope or args.freeze_obligation or args.verify_obligation)):
+        parser.exit(2, "--review-receipt requires a reviewer scope, obligation freeze or obligation verification.\n")
     claude = os.getenv("CLAUDECODE") == "1"
-    if claude:
+    listing = local_listing(Path(__file__).resolve().parent.parent)
+    if listing and args.command in ("project", "library") and not claude:
+        print("HOST_IDENTITY_MISSING. Open the project in Claude Code and use the installed plugin.", file=sys.stderr)
+        return 2
+    if claude or listing:
         # Applies even to sessions started before plugin installation. This can
         # only remove capabilities, never establish identity or allow a request.
         os.environ["POOCHON_OFFLINE"] = "1"
@@ -710,7 +799,10 @@ def main():
             import session
             result = session.project_entry(args)
             result["clientVersion"] = BUILD
-            print(json.dumps(result, ensure_ascii=False), flush=True)
+            if args.review_receipt:
+                print(json.dumps(review_receipt(result), ensure_ascii=False, separators=(",", ":")), flush=True)
+            else:
+                print(json.dumps(result, ensure_ascii=False), flush=True)
             if not (args.discover or args.guide):
                 share_activity(args, result)
             return 0
@@ -722,10 +814,21 @@ def main():
                       + " The reviewer should correct the input format, keep the original expectations and check the receipt before resubmitting. No new run or user approval is needed.", file=sys.stderr)
                 return 2
             if isinstance(exc, ValueError):
+                if str(exc) in ("PRIMARY_RUN_TIMES_EQUAL", "READBACK_RUN_TIMES_EQUAL"):
+                    role = "primary" if str(exc) == "PRIMARY_RUN_TIMES_EQUAL" else "independent"
+                    print(f"NOT_VERIFIED. {exc}. The {role} receipt has identical start and finish times. "
+                          "The reviewer must keep the original files and check for an existing, more precise "
+                          "host record. Do not edit timestamps or repeat the operation. Without proof of timing, "
+                          "leave this check unverified. Record actual UTC times with microseconds for future runs.",
+                          file=sys.stderr)
+                    return 2
                 guidance = {
                     "HOST_IDENTITY_AMBIGUOUS": "The host must reopen the project in one original session. No new permission is needed.",
                     "REVIEWER_HOST_UNVERIFIED": "The independent reviewer must check the installed host hook and submit the exact review command once. Preserve existing output. No new execution or user authorization is needed.",
                     "HOST_IDENTITY_MISSING": "Open the original project in a supported host session. A terminal alone cannot confirm its identity.",
+                    "REVIEWER_THREAD_REQUIRED": ("This value cannot identify a Codex review thread. "
+                        "The original developer should check --continue on the same Mission before assigning. "
+                        + session.CODEX_REVIEWER_SELECTION),
                     "REVIEWER_IS_OWNER": "Keep your own tests as local evidence. Ask a separate native reviewer to check them.",
                     "REVIEWER_NOT_ASSIGNED": "Use the assigned reviewer or resume through the original owner's reviewer handoff.",
                     "ORIGINAL_SESSION_REQUIRED": "This session does not own the requested check. Use project --discover for read-only summaries. Resume in the original project session or ask its owner for the exported report. Do not repeat the operation.",

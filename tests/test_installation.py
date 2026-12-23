@@ -48,7 +48,21 @@ class InstallationTest(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
     def test_previous_stable_upgrade_checks_receipt_and_preserves_project_history(self):
-        folder = ROOT / "site/preview-3.3-p04.10"
+        self.check_previous_stable("p04.11", INSTALLER.PREVIEW_P04_11)
+
+    def test_unpublished_candidate_receipt_stays_distinct_from_stable(self):
+        hashes = dict(INSTALLER.PREVIEW_P04_12)
+        expected = hashes.pop(INSTALLER.RECEIPT)
+        self.assertEqual(set(hashes), set(INSTALLER.FILES))
+        self.assertNotEqual(hashes, INSTALLER.content_hashes(INSTALLER.source_files()))
+        data = dict(v=1, version="r2.3-preview.3.3-p04.12", files=hashes)
+        self.assertEqual(hashlib.sha256((json.dumps(data, sort_keys=True) + "\n").encode()).hexdigest(), expected)
+
+    def test_prior_stable_upgrade_checks_receipt_and_preserves_project_history(self):
+        self.check_previous_stable("p04.10", INSTALLER.PREVIEW_P04_10)
+
+    def check_previous_stable(self, version, known):
+        folder = ROOT / ("site/preview-3.3-" + version)
         published = json.loads((folder / "poochon-release.json").read_bytes())
         for args, base in ((("--user",), self.home), (("--project", str(self.project)), self.project)):
             with self.subTest(args=args):
@@ -61,7 +75,7 @@ class InstallationTest(unittest.TestCase):
                 contents = dict(v=1, version=published["version"], files=published["payload"])
                 expected = json.dumps(contents, sort_keys=True) + "\n"
                 receipt.write_text(expected)
-                self.assertTrue(INSTALLER.matching(skill, INSTALLER.PREVIEW_P04_10))
+                self.assertTrue(INSTALLER.matching(skill, known))
                 receipt.write_text("{}")
                 self.assertEqual(self.invoke(*args, "--upgrade").returncode, 2)
                 self.assertEqual(receipt.read_text(), "{}")

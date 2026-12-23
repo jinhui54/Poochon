@@ -83,6 +83,29 @@ class ProjectDiscoveryTest(unittest.TestCase):
         self.assertEqual(self.cli(OWNER,'--continue','--mission',first['mission'])['mission'],first['mission'])
         self.cli(NEW,'--discover','--mission',first['mission'],expected=2)
 
+    def test_prior_work_in_another_checkout_never_implies_no_history_or_new_authority(self):
+        started=self.open('Private requirement in a different checkout.')
+        sibling=self.root/'sibling'
+        self.git('worktree','add','--quiet','--detach',str(sibling),'HEAD')
+        def state():
+            return {str(p):(p.read_bytes(),p.stat().st_mtime_ns)
+                    for p in self.home.rglob('*') if p.is_file()}
+        before=state()
+        empty=self.cli(NEW,'--discover',cwd=sibling)
+        self.assertEqual(empty['missions'],[])
+        self.assertEqual(empty['projectLibrary']['status'],'NONE_LISTED')
+        self.assertIn('this checkout',empty['historyBoundary'])
+        self.assertIn('original authorized session',empty['historyBoundary'])
+        self.assertNotIn(started['mission'],json.dumps(empty))
+        here=self.cli(NEW,'--discover')
+        self.assertEqual(here['historyBoundary'],empty['historyBoundary'])
+        self.assertEqual(here['missions'][0]['access'],'DISCOVERY_ONLY')
+        for view in (here,empty):
+            self.assertEqual((view['remote'],view['dispatch']),('NOT_CALLED','NOT_SENT'))
+            for private in ('Private requirement',str(self.home),str(self.repo),str(sibling)):
+                self.assertNotIn(private,json.dumps(view))
+        self.assertEqual(before,state())
+
     def test_legacy_missing_binding_is_owner_only(self):
         opened=self.open()
         request=Path(opened['request'])

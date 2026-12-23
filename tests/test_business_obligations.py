@@ -130,6 +130,44 @@ class ObligationTest(unittest.TestCase):
             proof['readback'] = readback
         return dict(v=1, challenge=challenge, proof=proof)
 
+    def test_fast_receipts_keep_real_timing_and_reject_an_unordered_pair(self):
+        import json
+        for index, (method, role) in enumerate((
+                ('SINGLE_EXECUTION', 'primary'), ('CONTROLLED_COMPARISON', 'readback'),
+                ('SEMANTIC_REVIEW', 'readback'))):
+            with self.subTest(method=method, role=role):
+                plan = self.plan('handover_' + str(index), method=method)
+                action = self.run_project(freeze=plan)[0]['action']
+                bad = self.evidence(plan, action, good=True)
+                payload = bad['proof']
+                path = Path(payload['runs'][role])
+                stamp = json.loads(path.read_bytes())
+                stamp['finishedAt'] = stamp['startedAt']
+                path.write_bytes(session.wire(stamp))
+                if role == 'primary':
+                    payload['execution']['finishedAt'] = stamp['finishedAt']
+                previous = copy.deepcopy(self.state)
+                with self.assertRaisesRegex(ValueError, '^' + role.upper() + '_RUN_TIMES_EQUAL$'):
+                    self.run_project(verify=bad)
+                self.assertEqual(previous, self.state)
+                self.assertEqual(path.read_bytes(), session.wire(stamp))
+                fresh = self.evidence(plan, action, good=True)
+                proof = fresh['proof']
+                # Both processes can be short. The next may start exactly when the first ends.
+                start = self.clock - timedelta(seconds=2)
+                for side, ref in sorted(proof['runs'].items()):
+                    data = json.loads(Path(ref).read_bytes())
+                    data['startedAt'] = start.isoformat()
+                    start += timedelta(microseconds=1)
+                    data['finishedAt'] = start.isoformat()
+                    Path(ref).write_bytes(session.wire(data))
+                    if side == 'primary':
+                        proof['execution'].update(startedAt=data['startedAt'], finishedAt=data['finishedAt'])
+                result, changed = self.run_project(verify=fresh)
+                self.assertTrue(changed)
+                self.assertEqual('PASS', result['action']['decision'])
+                self.assertEqual(path.read_bytes(), session.wire(stamp))
+
     def test_independent_obligations_and_failure_dominance(self):
         plan = self.plan('pickup', scope=['pickup', 'parcel'])
         first = self.run_project(freeze=plan)[0]['action']
@@ -271,6 +309,10 @@ class ObligationTest(unittest.TestCase):
         self.assertIn('观察时间晚于当前设备时间', localized)
         self.assertIn('仍在原有效期内则无需重跑', localized)
         evidence = render_obligation_artifact(dict(businessObligations=skewed,
+                                                   verdict=skewed['verdict']), 'EXECUTION_EVIDENCE')
+        self.assertIn('Observation later than this device', evidence)
+        self.assertNotIn('Evidence expired', evidence)
+        evidence = render_obligation_artifact(dict(businessObligations=chinese, request="核验借阅。",
                                                    verdict=skewed['verdict']), 'EXECUTION_EVIDENCE')
         self.assertIn('观察时间晚于当前设备时间', evidence)
         self.assertNotIn('证据已过期', evidence)

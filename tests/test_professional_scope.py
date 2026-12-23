@@ -141,6 +141,14 @@ class ProfessionalScopeTest(unittest.TestCase):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError,field):
                 self.project(register_scope=value,review_witness='b'*64)
 
+    def test_professional_definition_reuse_is_not_legacy_receipt_import(self):
+        item = self.defined()
+        item['reuse'] = dict(challenge='a' * 64, planDigest='b' * 64)
+        request = self.scope([item], professional=self.professional())
+        with self.assertRaisesRegex(ValueError, r'obligations\[0\].*reuse.*evidence'):
+            self.project(register_scope=request, review_witness='c' * 64)
+        self.assertEqual(0, self.project()[0]['admittedCount'])
+
     def test_design_coverage_requires_reviewed_executable_plan(self):
         item = self.defined()
         item.update(environment='ISOLATED', method='SINGLE_EXECUTION', prerequisites=[], dependencies=[],

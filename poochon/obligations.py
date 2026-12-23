@@ -24,6 +24,7 @@ SCOPE_STATUSES = {'REQUIRED', 'OPTIONAL', 'DEFERRED', 'NOT_APPLICABLE'}
 CASE_TYPES = {'FUNCTION', 'INTEGRATION', 'API', 'E2E', 'SEMANTIC', 'VISUAL', 'PERSISTENCE'}
 PROFESSIONAL_TYPES = CASE_TYPES | {'UNIT', 'DATA', 'PERFORMANCE'}
 PRIORITIES = {'P00', 'P0', 'P1', 'P2'}
+ENVIRONMENTS = ('ISOLATED', 'PRODUCTION')
 
 
 def _load(value):
@@ -108,9 +109,10 @@ def _freeze(value, target, request, design, reviewer, operator, current, now):
             and applies['status'] in ('APPLICABLE', 'NOT_APPLICABLE', 'UNKNOWN'))
 
     policy = obligation['evidencePolicy']
+    if type(policy) is not dict or policy.get('environment') not in ENVIRONMENTS:
+        raise session.ReviewInputError('obligation.evidencePolicy.environment ' + INPUT_FORMAT['environment'])
     require(set(policy) == {'environment', 'evidence', 'maxAgeSeconds'}
             and policy['evidence'] == METHODS[obligation['method']]
-            and policy['environment'] in ('ISOLATED', 'PRODUCTION')
             and type(policy['maxAgeSeconds']) is int and 1 <= policy['maxAgeSeconds'] <= 86400)
     source = freeze['source']
     require(set(source) == {'file', 'sha256', 'answer'} and _text(source['answer'], 12, 2000)
@@ -214,7 +216,6 @@ def _professional_input(scope):
         require(type(method) is dict and set(method) == {'name', 'reason', 'sourceRefs'}
                 and method['name'] in METHODS and method['name'] == item.get('method', 'SINGLE_EXECUTION')
                 and _text(method['reason'], 4, 500) and _refs(method['sourceRefs']))
-        require('reuse' not in item)
         if 'executableRef' in definition:
             require(_text(definition['executableRef'], 4, 500))
         for kind, field in (('requirements', 'requirementIds'), ('coreRisks', 'coreRiskIds')):
@@ -226,6 +227,8 @@ def _professional_input(scope):
 
 
 INPUT_FORMAT = {
+    'environment': 'Use ISOLATED for isolated tests or PRODUCTION for production. Keep the actual environment. A label cannot authorize execution.',
+    'method': 'Choose an exact method name from the current guide. Keep its evidence requirements.',
     'prerequisites': 'Each entry needs name, status (MET, BLOCKED or UNKNOWN) and reason (4+ characters). List environment and tool requirements here.',
     'dependencies': 'Use [] when independent. Otherwise link another registered obligation by id and kind (BUSINESS, EVIDENCE or ORDER). Files and tools are not obligation IDs.',
     'steps': 'Use up to 16 plain strings of 4–500 characters each.',
@@ -247,6 +250,10 @@ def _input_fields(item, index, *, complete=False):
                 ok=False
             if not ok:
                 problems.append(field)
+    if 'environment' in item and item['environment'] not in ENVIRONMENTS:
+        problems.append('environment')
+    if 'method' in item and (not isinstance(item['method'], str) or item['method'] not in METHODS):
+        problems.append('method')
     if 'oracle' in item:
         oracle=item['oracle']
         if not (type(oracle) is dict and 1<=len(oracle)<=4 and
@@ -300,9 +307,11 @@ def _scope_input(value):
                 and type(case) is dict and set(case) == {'id', 'type'}
                 and isinstance(case['id'], str) and re.fullmatch('[A-Za-z][A-Za-z0-9_.:-]{0,63}', case['id'])
                 and case['type'] in CASE_TYPES)
-        require(item.get('environment', 'ISOLATED') in ('ISOLATED', 'PRODUCTION')
-                and item.get('method', 'SINGLE_EXECUTION') in METHODS)
         if 'reuse' in item:
+            if 'professional' in scope:
+                raise session.ReviewInputError(
+                    f'obligations[{index}] Remove reuse. Reference a reviewed definition instead of importing '
+                    'an older result. Check current evidence before deciding whether another run is needed.')
             reuse = item['reuse']
             require(type(reuse) is dict and set(reuse) == {'challenge', 'planDigest'}
                     and all(_digest(value) for value in reuse.values()))
@@ -320,7 +329,7 @@ def _scope_input(value):
         require(type(conditions) is dict and set(conditions) == {'failWhen','blockWhen'}
                 and all(conditions[key] and _steps(conditions[key]) for key in conditions)
                 and item['scopeStatus'] in ('REQUIRED','OPTIONAL')
-                and item.get('environment') in ('ISOLATED','PRODUCTION') and item.get('method') in METHODS
+                and item.get('environment') in ENVIRONMENTS and item.get('method') in METHODS
                 and item.get('steps') and item.get('evidenceRequirements') and 'prerequisites' in item and 'dependencies' in item)
         method = METHODS[item['method']]
         oracle = item.get('oracle', {})

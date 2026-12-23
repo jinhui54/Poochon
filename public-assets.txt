@@ -50,6 +50,12 @@ site/preview-3.3-p04.11/poochon-install.py
 site/preview-3.3-p04.11/poochon-kit.zip
 site/preview-3.3-p04.11/poochon-preview.zip
 site/preview-3.3-p04.11/poochon-release.json
+site/preview-3.3-p04.13/SHA256SUMS
+site/preview-3.3-p04.13/index.html
+site/preview-3.3-p04.13/poochon-install.py
+site/preview-3.3-p04.13/poochon-kit.zip
+site/preview-3.3-p04.13/poochon-preview.zip
+site/preview-3.3-p04.13/poochon-release.json
 site/preview-3.3-p04.8/SHA256SUMS
 site/preview-3.3-p04.8/index.html
 site/preview-3.3-p04.8/poochon-install.py
