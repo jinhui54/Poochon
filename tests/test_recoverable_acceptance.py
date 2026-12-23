@@ -14,7 +14,7 @@ from pathlib import Path
 
 CLI = Path(__file__).resolve().parents[1] / "poochon" / "room.py"
 AUTHOR = "fixture-author"
-REVIEWER = "fixture-reviewer"
+REVIEWER = "22222222-2222-4222-8222-222222222222"
 OTHER = "fixture-unassigned"
 ORACLE = {"control": {"allowed": True}, "variant": {"allowed": False}}
 PLAN = {

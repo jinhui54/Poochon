@@ -72,7 +72,7 @@ class ReportExportTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(exported.stat().st_mode), 0o600)
         self.assertEqual(self.report(self.export)["currentReport"], first)
 
-        self.cli("--local-review", "--assign", "fixture-reviewer", "--mission", self.mission)
+        self.cli("--local-review", "--assign", "22222222-2222-4222-8222-222222222222", "--mission", self.mission)
         new = self.report(self.export, "--report-project", "Inventory App",
                           "--report-task", "Save and reload")["currentReport"]
         self.assertEqual(new["export"]["sequence"], 2)

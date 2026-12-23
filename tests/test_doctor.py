@@ -64,6 +64,11 @@ class DoctorTest(unittest.TestCase):
             self.assertEqual(report["installation"]["status"], "MATCHED_INSTALL_RECEIPT")
             self.assertEqual(report["installation"]["runningVersion"], room.BUILD)
             self.assertEqual(report["installation"]["files"], files)
+            for extra in ("extra.md", ".in_use"):
+                entry = install / extra
+                entry.mkdir() if extra.startswith(".") else entry.touch()
+                self.assertEqual(run(2)["installation"]["status"], "INSTALL_RECEIPT_MISMATCH")
+                entry.rmdir() if entry.is_dir() else entry.unlink()
             self.assertEqual(report["installation"]["artifactVerification"], "NOT_CHECKED")
             self.assertEqual(report["cliInvocation"], "OBSERVED")
             self.assertEqual(report["hostDiscovery"], "NOT_CHECKED")
@@ -82,6 +87,53 @@ class DoctorTest(unittest.TestCase):
             self.assertEqual(legacy.read_bytes(), b"legacy identity should not be read or modified")
             self.assertEqual(list(legacy.parent.iterdir()), [legacy])
             self.assertEqual(list(home.iterdir()), [])
+
+    def test_standalone_doctor_does_not_recommend_using_an_incomplete_plugin(self):
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {"CLAUDECODE": ""}), \
+                patch.object(room, "doctor_project", return_value=dict(projectRoot=True, committedCandidate=True)):
+            root = Path(tmp)
+            source = root / "poochon"
+            source.mkdir()
+            for file in room.SKILL_FILES:
+                shutil.copyfile(CLIENT / file, source / file)
+            with patch.object(room, "__file__", str(source / "room.py")):
+                # A neighboring plugin for a different tool does not convert a standalone client.
+                (root / ".claude-plugin").mkdir()
+                (root / ".claude-plugin/plugin.json").write_text('{"name":"another-tool"}')
+                self.assertEqual(room.doctor(False)[1], 0)
+                marker = root / room.CLAUDE_CANDIDATE
+                marker.write_text("{}")
+                result, code = room.doctor(False)
+                self.assertEqual(result["claudePlugin"]["status"], "USER_MODIFIED")
+                self.assertEqual(code, 2)
+                self.assertEqual(result["nextAction"], "CHECK_CLAUDE_PLUGIN_AND_RELEASE_KEEP_ORIGINALS")
+                self.assertEqual(result["verdict"], "NOT_VERIFIED")
+                marker.unlink()
+                reviewer = root / "hosts/claude/agents/poochon-reviewer.md"
+                reviewer.parent.mkdir(parents=True)
+                reviewer.write_text("Incomplete plugin")
+                self.assertEqual(room.doctor(False)[1], 2)
+
+    def test_doctor_names_missing_distribution_files_without_disclosing_machine_paths(self):
+        for missing in ("PRIVACY.md", "hosts/claude/hooks/local-only.json", "poochon/check.py"):
+            with self.subTest(missing=missing), TemporaryDirectory() as tmp, \
+                    patch.dict(os.environ, {"CLAUDECODE": ""}), \
+                    patch.object(room, "doctor_project", return_value=dict(projectRoot=True, committedCandidate=True)):
+                root = Path(tmp)
+                for name in (*room.CLAUDE_LISTING_FILES, *("poochon/" + n for n in room.SKILL_FILES)):
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    if name != missing:
+                        path.write_bytes(b"{}")
+                with patch.object(room, "__file__", str(root / "poochon/room.py")):
+                    result, code = room.doctor(False)
+                info = result["claudePlugin"]
+                self.assertEqual((code, info["status"]), (2, "USER_MODIFIED"))
+                self.assertEqual(info["missingFile"], missing)
+                self.assertIn(missing, info["guidance"])
+                self.assertIn("approval", info["guidance"])
+                self.assertNotIn(str(root), json.dumps(result))
+                self.assertFalse((root / missing).exists())
 
     def test_online_probe_uses_only_public_version_endpoint(self):
         connection = Mock()

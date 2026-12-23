@@ -92,7 +92,7 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertEqual(opened["candidate"], self.target)
         self.request = Path(opened["request"])
         self.state = self.request.with_name("runs.json")
-        self.cli(OWNER, "--local-review", "--assign", ORIGINAL, "--mission", self.mission)
+        self.assignment = self.cli(OWNER, "--local-review", "--assign", ORIGINAL, "--mission", self.mission)
         self.scope = {
             "v": 1, "target": self.target, "script": str(self.probe), "oracle": base.ORACLE,
             "source": {
@@ -173,7 +173,10 @@ class ReviewerContinuationTest(unittest.TestCase):
     def test_thread_id_and_payload_digest_cannot_replace_native_receipt(self):
         original = self.state.read_bytes()
         self.assertFalse((self.home / ".codex" / "sessions").exists())
-        self.assert_blocked(self.rotate(), ORIGINAL)
+        denied = self.rotate()
+        self.assert_blocked(denied, ORIGINAL)
+        self.assertEqual(denied["reviewRecovery"]["owner"], "ORIGINAL_SESSION")
+        self.assertIn("original owner session", denied["reviewRecovery"]["nativeCall"])
         self.rotate(witnessed=False, host_actor=OWNER, expected=2)
         self.assert_blocked(self.rotate(host_actor=OTHER), ORIGINAL)
         self.assert_blocked(self.rotate(host_actor=OWNER, child_parent=OTHER), ORIGINAL)
@@ -192,6 +195,108 @@ class ReviewerContinuationTest(unittest.TestCase):
                 self.rotate(payload=edited, host_actor=OWNER, expected=2)
         self.assertEqual(self.state.read_bytes(), before)
 
+    def test_assignment_rejects_unusable_addresses_before_pinning_the_reviewer(self):
+        for address in ("/team/quality", "NATIVE_THREAD_ID", "assigned_agent"):
+            with self.subTest(address=address):
+                opened = self.cli(OWNER, "--begin", input_text="Review handoff " + address)
+                args = ("--local-review", "--assign", address, "--mission", opened["mission"])
+                self.cli(OWNER, *args, expected=2, diagnostic="REVIEWER_THREAD_REQUIRED")
+                folder = Path(opened["request"]).parent
+                self.assertFalse((folder / "local-assignment").exists())
+                self.assertFalse((folder / "reviewer").exists())
+                resumed = self.cli(OWNER, "--continue", "--mission", opened["mission"])
+                self.assertEqual(resumed["status"], "LOCAL_HANDOFF")
+                self.assertEqual(resumed["requestSha256"], opened["requestSha256"])
+                self.assertIn("CODEX_THREAD_ID", resumed["reviewerSelection"])
+                self.assertEqual(opened["reviewerSelection"], resumed["reviewerSelection"])
+                assigned = self.cli(OWNER, "--local-review", "--assign", ORIGINAL, "--mission", opened["mission"])
+                self.assertEqual(assigned["reviewer"], ORIGINAL)
+                self.assertEqual(assigned["verdict"], "NOT_VERIFIED")
+                self.assertNotIn("reviewerSelection", assigned)
+
+    def test_assignment_delivers_a_bound_blank_form_once_without_a_second_read(self):
+        assigned = self.assignment
+        form = assigned['inputGuide']
+        self.assertEqual(form['stage'], 'scope')
+        self.assertTrue(form['templateOnly'])
+        self.assertEqual(form['reviewer'], ORIGINAL)
+        self.assertEqual(form['candidate'], self.target)
+        self.assertEqual(form['template']['request'], assigned['requestSha256'])
+        self.assertEqual(form['template']['design'], assigned['obligationDesign'])
+        self.assertIn('--register-scope', form['commandPattern'])
+        self.assertIn('--review-receipt', form['commandPattern'])
+        self.assertIn('no comments', form['nativeCall'])
+        self.assertIn('exec_command', form['nativeCall'])
+        row = form['template']['obligations'][0]
+        self.assertEqual(row['oracle'], {})
+        self.assertIsNone(row['definition']['expected'])
+        self.assertEqual(form['template']['frozenPlans']['OBLIGATION_ID']['failWhen'], [])
+        self.assertEqual(form['environments'], ['ISOLATED', 'PRODUCTION'])
+        self.assertIn("ISOLATED", form['fieldRules']['environment'])
+        self.assertIsNone(form['template']['obligations'][0]['environment'])
+        self.assertNotIn('inputGuide', self.original)
+        self.assertNotIn('inputGuide', self.cli(OWNER, '--continue', '--mission', self.mission))
+        self.assertNotIn(b'inputGuide', self.state.read_bytes())
+
+    def test_compact_scope_action_is_optional_and_does_not_mutate_the_record(self):
+        current = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        named = dict(id='retained', case=dict(id='retained_case', type='PERSISTENCE'),
+                     objective='Read the saved note after reopening.', risk='A saved change might disappear.',
+                     sourceRefs=['request:note'], scopeStatus='REQUIRED', reason='The note must persist.')
+        scope = self.payload('new-scope.json', dict(v=1, target=self.target, request=current['requestSha256'],
+                  design=current['obligationDesign'], revision=1, previous=None,
+                  reason='The original request requires independent readback.', obligations=[named]))
+        args = ('--register-scope', scope, '--request', self.request, '--mission', self.mission,
+                '--host-witness', base.sha256(scope), '--review-receipt')
+        before = self.state.read_bytes()
+        denied = self.cli(ORIGINAL, *args)
+        self.assert_blocked(denied, ORIGINAL)
+        self.assertIn('reviewRecovery', denied)
+        self.assertNotIn('problem', denied['reviewRecovery'])
+        self.assertNotIn('receiptOnly', denied)
+        # A code-mode call with JS object keys cannot corroborate an admission.
+        # Explain only this format failure and keep all evidence unchanged.
+        sessions = self.home / '.codex/sessions/2026/01/02'
+        sessions.mkdir(parents=True)
+        trace = sessions / ('rollout-isolated-' + ORIGINAL + '.jsonl')
+        header = dict(type='session_meta', payload=dict(id=ORIGINAL))
+        invalid = dict(type='response_item', payload=dict(type='custom_tool_call', name='exec',
+            call_id='isolated', input='const r=await tools.exec_command({cmd:"private ' +
+            base.sha256(scope) + '",workdir:"."});text(r.output);'))
+        trace.write_text(json.dumps(header) + '\n' + json.dumps(invalid) + '\n')
+        blocked = self.cli(ORIGINAL, *args)
+        self.assert_blocked(blocked, ORIGINAL)
+        self.assertEqual(blocked['reviewRecovery']['problem'], 'REVIEW_CALL_JSON_REQUIRED')
+        self.assertIn('double-quoted', blocked['next'])
+        self.assertNotIn('private ', json.dumps(blocked['reviewRecovery']))
+        self.assertIn('Do not repeat', blocked['next'])
+        self.assertEqual(before, self.state.read_bytes())
+        reply = self.cli(ORIGINAL, *args, host_actor=ORIGINAL)
+        self.assertTrue(reply['receiptOnly'])
+        self.assertEqual(reply['missionVerdict'], 'NOT_VERIFIED')
+        self.assertEqual(reply['businessObligations']['action']['status'], 'REGISTERED')
+        self.assertEqual(reply['inputGuide']['stage'], 'freeze')
+        guide = reply['inputGuide']
+        self.assertEqual(guide['template']['oracle'], {})
+        before_freeze = ' '.join(guide['constraints']).lower()
+        self.assertIn('before cleanup', before_freeze)
+        self.assertIn('each observation', before_freeze)
+        self.assertIn('exit code', before_freeze)
+        self.assertIn('stop before execution', before_freeze)
+        self.assertNotIn('obligations', reply['businessObligations'])
+        self.assertEqual(reply['reviewer'], ORIGINAL)
+        stored = self.state.read_bytes()
+        self.assertNotIn(b'receiptOnly', stored)
+        full = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        self.assertEqual(stored, self.state.read_bytes())
+        self.assertEqual(full['businessObligations']['obligations'][0]['objective'], named['objective'])
+        self.assertEqual(reply['obligationArtifacts'], full['obligationArtifacts'])
+        self.assertNotIn('receiptOnly', full)
+        bad = subprocess.run([sys.executable, '-EsB', str(base.CLI), 'project', '--begin', '--review-receipt'],
+                             cwd=self.repo, env=self.env, text=True, input="Do not create a check.", capture_output=True)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn('--review-receipt', bad.stderr)
+
     def test_independently_registered_scope_can_cold_read_before_execution(self):
         current = self.cli(OWNER, '--current-report', '--mission', self.mission)
         scope = dict(v=1, target=self.target, request=current['requestSha256'],
@@ -209,10 +314,44 @@ class ReviewerContinuationTest(unittest.TestCase):
                      ])
         payload = self.payload('registered-scope.json', scope)
         before = self.state.read_bytes()
-        self.assert_blocked(self.review(ORIGINAL, '--register-scope', payload, witnessed=True), ORIGINAL)
+        denied = self.review(ORIGINAL, '--register-scope', payload, witnessed=True)
+        self.assert_blocked(denied, ORIGINAL)
+        self.assertEqual(denied['reason'], 'REVIEWER_UNVERIFIED')
+        self.assertEqual(denied['reviewRecovery']['owner'], 'ASSIGNED_REVIEWER')
+        self.assertIn('no comments', denied['reviewRecovery']['nativeCall'])
+        self.assertIn('same', denied['next'])
+        self.assertNotIn('inputGuide', denied)
+        self.assertEqual(before, self.state.read_bytes())
+        bad = copy.deepcopy(scope)
+        bad['obligations'][1]['environment'] = 'private_fixture_name'
+        invalid = self.payload('wrong-environment.json', bad)
+        self.review(ORIGINAL, '--register-scope', invalid, witnessed=True, host_actor=ORIGINAL,
+                    expected=2, diagnostic='REVIEW_INPUT_INVALID')
         self.assertEqual(before, self.state.read_bytes())
         registered = self.review(ORIGINAL, '--register-scope', payload, witnessed=True, host_actor=ORIGINAL)
         action = registered['businessObligations']['action']
+        form = registered['inputGuide']
+        self.assertEqual(form['stage'], 'freeze')
+        self.assertEqual(form['scopePin'], action['pin'])
+        handoff = form['evidenceForms']
+        self.assertEqual(set(handoff), {'run', 'admit'})
+        for stage, key in [('run', 'receipt'), ('admit', 'template')]:
+            guide = self.cli(OWNER, '--guide', stage, '--mission', self.mission)
+            self.assertEqual(handoff[stage][key], guide[key])
+            self.assertIsNone(handoff[stage][key]['challenge'])
+            self.assertNotIn('frozen', handoff[stage])
+            self.assertNotIn('commandPattern', handoff[stage])
+        self.assertIn('microseconds', handoff['run']['timing'])
+        self.assertIn('startedAt < finishedAt', handoff['run']['timing'])
+        self.assertIn('never', handoff['run']['timing'].lower())
+        self.assertIsNone(handoff['run']['receipt']['exitCode'])
+        self.assertIsNone(handoff['admit']['template']['proof']['review'])
+        self.assertNotIn('evidenceForms', self.state.read_text())
+        self.assertEqual(form['template']['oracle'], {})
+        self.assertEqual(form['template']['target'], self.target)
+        self.assertIsNone(form['template']['script'])
+        self.assertIn('--freeze-obligation', form['commandPattern'])
+        self.assertNotIn('inputGuide', self.state.read_text())
         self.assertEqual(action['status'], 'REGISTERED')
         self.assertNotIn('challenge', action)
         stored = json.loads(self.state.read_bytes())
@@ -402,6 +541,75 @@ class ReviewerContinuationTest(unittest.TestCase):
 
 
 class NativeReviewFrameTest(unittest.TestCase):
+    def test_action_receipt_preserves_limits_and_never_claims_a_test_ran(self):
+        from room import review_receipt
+        for action in (dict(status='FROZEN', id='capacity', challenge='x'),
+                       dict(status='ADMITTED', id='capacity', decision='FAIL', pin='p'),
+                       dict(status='UNCHANGED', id='capacity', decision='PASS', pin='q')):
+            view = dict(mission='local', missionVerdict='FAIL', candidate={'commit':'a'}, next='Review conflicts.',
+                        executionStatus='INCOMPLETE', acceptance='OPEN', reason='CONFLICT',
+                        businessObligations=dict(action=action, verdict='FAIL', openScope=True,
+                            obligations=[dict(id='capacity',status='CONFLICT',reason='CONFLICT')]),
+                        missionHandoff=dict(state='INCOMPLETE', nextAction='Do not rerun.', tasks=[dict(id='t')]))
+            original = copy.deepcopy(view)
+            reply = review_receipt(view)
+            self.assertEqual(view, original)
+            for k in ('missionVerdict','next','candidate','executionStatus','acceptance','reason'):
+                self.assertEqual(reply[k], view[k])
+            self.assertEqual(reply['businessObligations']['action'],action)
+            self.assertEqual(reply['businessObligations']['verdict'],'FAIL')
+            self.assertTrue(reply['businessObligations']['openScope'])
+            self.assertEqual(reply['missionHandoff']['nextAction'], 'Do not rerun.')
+            self.assertNotIn('tasks', reply['missionHandoff'])
+            self.assertNotIn('obligations', reply['businessObligations'])
+        for failed in ({'reason':'UNVERIFIED'}, {'businessObligations': {'action': {'status':'BLOCKED'}}}):
+            self.assertEqual(review_receipt(failed),failed)
+
+    def test_only_unusable_unstarted_legacy_assignments_route_to_the_original_owner(self):
+        import test_business_obligations as product
+        from display import evidence_recovery, render_current_quality
+        runtime = product.session
+        view = dict(host="Codex", status="AWAITING_LOCAL_DESIGN", verdict="NOT_VERIFIED",
+                    reviewer="old_role_label", candidate=dict(commit="a"*40, tree="b"*40))
+        for change in (dict(host="claude-code"), dict(reviewer=ORIGINAL), dict(reviewer=None),
+                       dict(verdict="FAIL"), dict(status="REVIEW_OUTDATED"),
+                       dict(attachmentGaps=[1]), dict(businessObligations={"scope": {"revision": 1}})):
+            self.assertFalse(runtime._unusable_assignment(dict(view, **change)))
+        for phase in ("AWAITING_LOCAL_DESIGN", "DESIGN_RECEIVED", "ADVISORY_STRATEGY_RECEIVED"):
+            self.assertTrue(runtime._unusable_assignment(dict(view, status=phase)))
+        view.update(reviewRecovery=dict(problem="REVIEWER_THREAD_REQUIRED", owner="ORIGINAL_SESSION",
+                                        operation="--continue-reviewer"))
+        view["next"] = evidence_recovery(view)
+        for stage in ("scope", "freeze", "admit", "recovery"):
+            guide = runtime.project_guide(stage, view)
+            self.assertNotIn("commandPattern", guide)
+            self.assertIn("original Codex conversation", guide["next"])
+            self.assertEqual(guide["reviewRecovery"]["operation"], "--continue-reviewer")
+            self.assertEqual("ORIGINAL_SESSION", guide["reviewRecovery"]["owner"])
+        for request, expected in (("Check recovery.", "independent replacement reviewer"), ("核查恢复流程。", "回到原 Codex 会话")):
+            page = render_current_quality(dict(view, request=request))
+            self.assertIn(expected, page)
+            self.assertNotIn("Have the assigned independent reviewer freeze", page)
+            self.assertNotIn("--continue-reviewer", page)
+        for host in ("Codex", "claude-code"):
+            hint = runtime._review_instruction(host, continuation=True)
+            self.assertIn("original owner session", hint)
+            self.assertNotIn("assigned", hint)
+
+    def test_review_instructions_match_only_the_active_host(self):
+        import test_business_obligations as product
+        for host, expected, forbidden in [('Codex', 'exec_command', 'Bash'), ('claude-code', 'Bash', 'exec_command')]:
+            for stage in ('scope', 'freeze', 'admit'):
+                form = product.session.project_guide(stage, dict(host=host, candidate={'commit':'a', 'tree':'b'}))
+                self.assertIn(expected, form['nativeCall'])
+                self.assertNotIn(forbidden, form['nativeCall'])
+                self.assertEqual("Recover a missing reviewer" in form['nativeCall'], host == 'Codex')
+                if host == 'Codex':
+                    self.assertIn('{"cmd":"', form['nativeCall'])
+                    self.assertIn('"workdir":"', form['nativeCall'])
+                    self.assertIn('double-quoted', form['nativeCall'])
+                self.assertTrue(form['templateOnly'])
+
     def test_associated_rollouts_are_not_the_current_actor(self):
         from unittest.mock import patch
         import test_business_obligations as product
@@ -451,6 +659,17 @@ class NativeReviewFrameTest(unittest.TestCase):
             with patch.object(Path, 'home', return_value=root), patch.object(sys, 'argv', argv):
                 witness = product.session.native_review_call
                 first.write_text(header + pending + closed)
+                # The public instruction must produce a verifiable call with exact JSON.
+                guide = product.session._review_instruction('Codex')
+                example = guide[guide.index('const r='):guide.index('text(r.output);')+len('text(r.output);')]
+                call = example.replace('{"cmd":"COMMAND","workdir":"PROJECT_ROOT"}', payload['arguments'])
+                native = dict(name='exec', type='custom_tool_call', call_id='code', input=call)
+                resumed.write_text(header + frame(current, native))
+                self.assertEqual(len(witness(OWNER, proof, pin)), 64)
+                with resumed.open('a') as stream:
+                    stream.write(frame(current, dict(type='custom_tool_call_output', call_id='code')))
+                with self.assertRaises(ValueError):
+                    witness(OWNER, proof, pin)
                 resumed.write_text(header + pending)
                 self.assertEqual(len(witness(OWNER, proof, pin)), 64)
                 resumed.write_text(header + pending + frame(current, dict(payload, call_id='concurrent')))
@@ -481,6 +700,36 @@ class NativeReviewFrameTest(unittest.TestCase):
                        bound + profile + python + ['-c'], ['env', 'POOCHON_OFFLINE=0'] + python):
             with self.subTest(prefix=prefix), self.assertRaises(ValueError):
                 check(prefix)
+
+
+class DurableReadbackTest(unittest.TestCase):
+    def test_freeze_allocates_private_originals_per_challenge_outside_fixture(self):
+        from session import evidence_location
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home).resolve()
+            key = 'a' * 64
+            first = evidence_location(folder, key, create=True)
+            path = Path(first['directory'])
+            self.assertEqual(path.parent, folder)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+            with tempfile.TemporaryDirectory() as scratch:
+                source = Path(scratch) / 'actual.txt'
+                source.write_bytes(b'actual row from the native test')
+                (path / 'primary.txt').write_bytes(source.read_bytes())
+            self.assertEqual(evidence_location(folder, key, create=False), first)
+            self.assertEqual((path / 'primary.txt').read_bytes(), b'actual row from the native test')
+            other = evidence_location(folder, 'b' * 64, create=False)
+            self.assertNotEqual(other, first)
+            self.assertFalse(Path(other['directory']).exists())
+            path.chmod(0o755)
+            with self.assertRaises(ValueError):
+                evidence_location(folder, key, create=True)
+            path.chmod(0o700)
+            Path(other['directory']).symlink_to(path)
+            with self.assertRaises(ValueError):
+                evidence_location(folder, 'b' * 64, create=True)
+            with self.assertRaises(ValueError):
+                evidence_location(folder, '../outside', create=True)
 
 
 if __name__ == "__main__":

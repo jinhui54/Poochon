@@ -70,6 +70,88 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual('SHARED', result['status'])
         return preview
 
+    def test_discover_approved_names_only_across_tasks_and_worktrees(self):
+        self.register()
+        def discover(repo):
+            out = subprocess.check_output(
+                [sys.executable, '-EsB', str(host.base.CLI), 'project', '--discover'],
+                env={**self.env, 'CODEX_THREAD_ID': host.OTHER}, cwd=repo, timeout=20)
+            return json.loads(out)['projectLibrary']
+        def snapshot():
+            return {path: (path.stat().st_mtime_ns, path.read_bytes())
+                    for path in (self.home/'.poochon').rglob('*') if path.is_file()}
+        before = snapshot()
+        self.assertEqual('NONE_LISTED', discover(self.repo)['status'])
+        self.assertEqual(before, snapshot())
+        preview = self.library('--preview', self.mission)
+        self.assertIn('collection', preview['projectDiscovery'])
+        self.assertEqual([], discover(self.repo)['collections'])
+        self.library('--share', self.mission, '--approve', preview['approvalSha256'])
+        sibling = self.root/'sibling'
+        self.git('worktree', 'add', '--quiet', '--detach', str(sibling), 'HEAD')
+        clone = self.root/'clone'
+        subprocess.check_call(['git', 'clone', '-q', '--no-hardlinks', str(self.repo), str(clone)])
+        before = snapshot()
+        result = discover(sibling)
+        self.assertEqual(result, discover(self.repo))
+        self.assertEqual(['desk'], result['collections'])
+        self.assertEqual('AVAILABLE', result['status'])
+        self.assertNotIn(self.mission, str(result))
+        self.assertNotIn('pickup', str(result))
+        self.assertEqual([], discover(clone)['collections'])
+        self.assertEqual(before, snapshot())
+        new = self.cli(host.OTHER, '--begin', input_text='Check the next change using appropriate prior tests.')
+        self.assertEqual(result, new['projectLibrary'])
+        self.assertEqual('NOT_VERIFIED', new['verdict'])
+        self.assertEqual('REVOKED', self.library('--revoke', self.mission)['status'])
+        self.assertEqual([], discover(sibling)['collections'])
+
+    def test_discovery_follows_approval_and_candidate_lineage(self):
+        self.publish()
+        self.publish(actor=host.OTHER)
+        def view():
+            return self.cli(host.REPLACEMENT, '--discover')['projectLibrary']
+        self.library('--revoke', self.mission, actor=host.OTHER)
+        self.assertEqual(['desk'], view()['collections'])
+        old = self.git('rev-parse', 'HEAD')
+        self.git('checkout', '--quiet', '--orphan', 'different-lineage')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Unrelated history')
+        self.assertEqual([], view()['collections'])
+        self.library(actor=host.REPLACEMENT, blocked=True)
+        self.git('checkout', '--quiet', '--detach', old)
+        self.assertEqual(['desk'], view()['collections'])
+
+    def test_discovery_cannot_turn_a_locator_into_approval(self):
+        self.publish()
+        libraries = self.home/'.poochon/libraries'
+        original, = libraries.glob('*/approved.json')
+        locator, = libraries.glob('project-*/*')
+        saved = original.read_bytes()
+        def discover():
+            return self.cli(host.OTHER, '--discover')['projectLibrary']
+        self.assertEqual(['desk'], discover()['collections'])
+        locator.write_text('elsewhere')
+        self.assertEqual('INCOMPLETE', discover()['status'])
+        self.assertEqual([], discover()['collections'])
+        locator.write_text('desk')
+        locator.unlink()
+        locator.symlink_to(original)
+        self.assertEqual([], discover()['collections'])
+        self.assertEqual(saved, original.read_bytes())
+        locator.unlink()
+        locator.write_text('desk')
+        locator.chmod(0o600)
+        original.write_bytes(saved + b'bad')
+        self.assertEqual('INCOMPLETE', discover()['status'])
+        self.assertEqual([], discover()['collections'])
+        original.write_bytes(saved)
+        self.library('--revoke', self.mission)
+        locator.write_text('desk')
+        locator.chmod(0o600)
+        self.assertEqual([], discover()['collections'])
+        self.assertEqual('EMPTY', self.library()['status'])
+
     def test_reference_check_is_local_and_separate_from_definition_and_result(self):
         asset = self.repo / 'tests/pickup.py'
         asset.parent.mkdir()

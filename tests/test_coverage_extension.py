@@ -274,6 +274,30 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertEqual(len(by_id), len(rows), "Repeated evidence must not count the same obligation twice.")
         return by_id
 
+    def test_receipt_timing_diagnostic_preserves_evidence_and_recovery(self):
+        import test_reviewer_continuation as native
+        self.complete_base()
+        design = self.extension_case("open_hours", "hours", HOURS_GAP)
+        extra = self.freeze_extension(design, "hours")
+        packet = self.measure(design, extra["challenge"], "hours", extension=True)
+        saved = self.saved_files()
+        for role in ("primary", "readback"):
+            with self.subTest(role=role):
+                payload = json.loads(packet.read_bytes())
+                run = json.loads(Path(payload["runs"][role]).read_bytes())
+                run["finishedAt"] = run["startedAt"]
+                payload["runs"][role] = str(self.payload(f"{role}-coarse.json", run))
+                if role == "primary":
+                    payload["execution"]["finishedAt"] = run["finishedAt"]
+                short = self.payload(f"{role}-submission.json", payload)
+                native.ReviewerContinuationTest.cli(
+                    self, REVIEWER, "--verify", short, "--extension", extra["id"],
+                    "--request", self.request, "--mission", self.mission, "--host-witness", base.sha256(short),
+                    host_actor=REVIEWER, expected=2, diagnostic=role.upper() + "_RUN_TIMES_EQUAL")
+                self.assertEqual(saved, self.saved_files())
+        result = self.verify_extension(extra, packet)
+        self.assertEqual(self.obligations(result)["open_hours"], "PASS")
+
     def test_scope_and_supplement_share_one_execution_status(self):
         import test_reviewer_continuation as native
         original, _ = self.complete_base()

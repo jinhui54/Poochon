@@ -511,7 +511,10 @@ def project_discover(root, host, actor):
     home = Path.home()/'.poochon'/'requests'
     store = home/project
     result = dict(status='PROJECT_DISCOVERY',remote='NOT_CALLED',dispatch='NOT_SENT',
-                  verdict='NOT_VERIFIED',scope='HISTORICAL_METADATA_ONLY',missions=[])
+                  verdict='NOT_VERIFIED',scope='HISTORICAL_METADATA_ONLY',missions=[],
+                  historyBoundary='History covers this checkout only. If a prior task is missing, reopen its '
+                                  'original authorized session and checkout. Shared test definitions do not grant task access.',
+                  projectLibrary=_library_names(root,project_key))
     if not store.exists():
         return result
     for directory in (home.parent, home, store):
@@ -662,9 +665,52 @@ class ReviewInputError(ValueError):
     """Fixed, non-sensitive form guidance. Never include input contents."""
 
 
+CODEX_REVIEWER_SELECTION = (
+    'Use the independent Codex reviewer’s native thread ID. If the host shows only a task path, '
+    'ask that reviewer to return its own host-provided CODEX_THREAD_ID privately with its first reply '
+    '(CODEX_SESSION_ID only if the former is absent). Never set an ID or ask the user for one. '
+    'If unavailable, stop. Assignment alone does not verify a review.')
+
+
 def project_command(*args):
     return shlex.join([sys.executable, '-EsB', str(Path(__file__).with_name('room.py').resolve()),
                        'project', *args])
+
+
+def _review_instruction(host, *, continuation=False):
+    if host == 'claude-code':
+        actor='original owner session' if continuation else 'assigned plugin reviewer'
+        return (f'Use the {actor}. Submit one literal Bash command from the project root, '
+                'with absolute paths and env POOCHON_OFFLINE=1. No command chaining.')
+    if host == 'Codex':
+        actor='original owner session' if continuation else 'assigned native reviewer'
+        return (f'Use the {actor} and a single literal exec_command in the project root. '
+                'In code mode use exactly const r=await tools.exec_command({"cmd":"COMMAND","workdir":"PROJECT_ROOT"});text(r.output); '
+                'with strict JSON and double-quoted keys and values, no comments, prefixes outside the call or extra statements. '
+                'Keep required isolation. For macOS network denial use the exact prefix in ASSURANCE.md '
+                'under Recover a missing reviewer, directly before Python. No shell script or heredoc. '
+                'If those conditions conflict, stop.')
+    return 'Stop and verify that the current host supports independent review.'
+
+
+def _unusable_assignment(result):
+    """An old label cannot match any native Codex thread. Keep its record and verdict."""
+    return (result.get('host')=='Codex' and not result.get('attachmentGaps') and bool(result.get('reviewer'))
+            and result.get('status') in ('AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED')
+            and not result.get('businessObligations') and result.get('verdict')=='NOT_VERIFIED'
+            and not re.fullmatch(_THREAD_ID,result['reviewer']))
+
+
+def evidence_location(folder, challenge, *, create):
+    """A local destination for host originals. No execution or decision is implied."""
+    require(isinstance(challenge, str) and re.fullmatch('[0-9a-f]{64}', challenge))
+    path = folder / ('originals-' + challenge)
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+        require(not path.is_symlink() and path.is_dir() and path.resolve(strict=True) == path
+                and path.stat().st_uid == os.getuid() and not path.stat().st_mode & 0o077)
+    return dict(directory=str(path),
+                instruction='Check prior activity first. Before cleanup, retain authorized inputs, outputs and required before/after states here. Keep both actors separate. Never overwrite or infer a result from the directory.')
 
 
 def project_guide(stage, result):
@@ -679,6 +725,10 @@ def project_guide(stage, result):
     info=dict(stage=stage,host=result['host'],mission=mission,status=result.get('status'),
               candidate=target,next=result.get('next'),remote='NOT_CALLED_BY_GUIDE',
               reviewer=result.get('reviewer'),templateOnly=True)
+    if (result.get('reviewRecovery') or {}).get('problem')=='REVIEWER_THREAD_REQUIRED':
+        info['reviewRecovery']=result['reviewRecovery']
+        if stage not in ('report','recovery'):
+            return info
     if stage=='start':
         info.update(begin=project_command('--begin'),resume=project_command('--discover'),
                     input='Original request on stdin. Resume a matching check first. Only a new request starts another check.')
@@ -689,13 +739,15 @@ def project_guide(stage, result):
         info.update(command=project_command('--current-report',*suffix),
                     returnLinks=['currentReport','obligationArtifacts.TEST_PLAN','obligationArtifacts.EXECUTION_EVIDENCE'])
     if stage in ('scope','freeze','admit'):
+        info['nativeCall']=_review_instruction(result['host'])
         operation={'scope':'--register-scope','freeze':'--freeze-obligation','admit':'--verify-obligation'}[stage]
         if request and binding['design'] and result.get('reviewer') and not result.get('attachmentGaps'):
             info['commandPattern']=project_command('--request',request,*suffix,operation,'ABSOLUTE_INPUT_FILE',
-                                                   '--host-witness','INPUT_SHA256')
+                                                   '--host-witness','INPUT_SHA256','--review-receipt')
         info['instruction']='Only the assigned native reviewer may submit. Replace placeholders using original evidence. Use a fresh literal command with the exact input file hash. No authority is granted here.'
     if stage in ('scope','freeze'):
-        from obligations import INPUT_FORMAT
+        from obligations import ENVIRONMENTS, INPUT_FORMAT
+        info['environments']=list(ENVIRONMENTS)
         info['fieldRules']=INPUT_FORMAT
         info['examples']={
             'prerequisites':[dict(name=None,status=None,reason=None)],
@@ -720,6 +772,7 @@ def project_guide(stage, result):
                     constraints=['Use stable snake_case ids (2–64 characters). Replace OBLIGATION_ID for each plan.',
                                  'Choose FOCUSED, CHANGE or RELEASE. Review the bounded inventories and their sources.',
                                  'Use P00 or P0 for core risks. For an empty confirmed risk list supply emptyReason.',
+                                 'Reuse applicable definitions and test references only. Omit the legacy reuse field.',
                                  'Preserve prior definitions, requirements, risks, failures and scope on a successor.'])
     if stage=='freeze':
         info.update(template=dict(v=1,**binding,script=None,source=dict(file=None,sha256=None,answer=None),
@@ -727,30 +780,45 @@ def project_guide(stage, result):
                     scope=None,applicability=dict(status=None,reason=None),prerequisites=[],dependencies=[],required=None,
                     method=None,evidencePolicy=dict(environment=None,evidence=None,maxAgeSeconds=None))),
                     policy=METHODS,scopePin=scope.get('pin'),
+                    evidenceForms={name:_evidence_form(name,target) for name in ('run','admit')},
                     constraints=['Match the independently registered case exactly. Copy its approved criteria, not the observed results.',
                                  'Use a tracked relative source file, its digest and rationale. Script is an absolute private path.',
                                  'Use ISOLATED for local tests. Production evidence requires a trusted adapter.',
+                                 'For readback, freeze one script with separate primary and read-only modes. Both receipts must name that exact script path and digest, with the active challenge in both commands.',
+                                 'For readback, verify that the test preserves authorized raw evidence for each observation before cleanup, including any required before and after states. An exit code cannot supply these values. If the reviewer cannot inspect them later, stop before execution.',
                                  'Applicability APPLICABLE, UNKNOWN or NOT_APPLICABLE. Lifetime 1–86400 seconds.',
                                  'Rerun oracle uses control and variant maps of booleans. Readback uses values. Semantic review uses claims and a sourceArtifact path.'])
     if stage in ('run','admit'):
         info['frozen']=[{k:r.get(k) for k in ('id','challenge','status','method','evidencePolicy')}
                         for r in (result.get('businessObligations') or {}).get('obligations',[]) if r.get('challenge')]
+        if request:
+            for item in info['frozen']:
+                item['evidenceLocation'] = evidence_location(Path(request).parent, item['challenge'], create=False)
         info['constraints']=['Use the actual active challenge. Never repeat a write for evidence. Check the existing next action first.',
            'Record separate native primary and reviewer runs in chronological order. Sign no result for another actor.',
+           'For readback use the frozen script and challenge for both commands. The independent reviewer must inspect originals in read-only mode.',
            'Two invocations of the same script are a rerun, not independent measurements. Keep raw private files distinct.']
+    if stage in ('run','admit'):
+        info.update(_evidence_form(stage,target))
+    return info
+
+
+def _evidence_form(stage,target):
+    # One shape for the on-demand guide and the blank handoff, without execution state.
     if stage=='run':
-        info.update(receipt=dict(v=1,actor=None,context=None,kind=None,environment=None,objectRef=None,
+        return dict(receipt=dict(v=1,actor=None,context=None,kind=None,environment=None,objectRef=None,
                     candidate=target['commit'],tree=target['tree'],challenge=None,command=None,scriptSha256=None,
                     startedAt=None,finishedAt=None,exitCode=None,outputSha256=None),
+                    timing='Capture actual UTC times with microseconds for each run. Require startedAt < finishedAt. Start independent work after the primary finishes. Never round or invent times.',
                     primary='EXECUTE',independent='Use the frozen evidence kind. Match objectRef. Both commands contain the absolute script and challenge.',
                     format='Keep original output and append POOCHON_OBSERVATION or POOCHON_READBACK followed by a space and JSON with v=1, challenge, values and branch (control/variant) or objectRef (readback). For semantic review follow the semantic evidence rules.')
     if stage=='admit':
-        info.update(template=dict(v=1,challenge=None,proof=dict(raw=None,review=None,gaps=None,
+        return dict(template=dict(v=1,challenge=None,proof=dict(raw=None,review=None,gaps=None,
                     runs=dict(primary=None,readback=None),readback=None,
                     execution=dict(command=None,startedAt=None,finishedAt=None,exitCode=None))),
                     paired='For a rerun replace proof.readback with observations (file with v=1, challenge and observations by branch). Add count=2, replay (reviewer output path) and extracts (control and variant, each a pair of distinct matching raw excerpts) to execution.',
                     paths='Use absolute paths for raw outputs, observations and both receipt files. Use the real primary receipt for execution.')
-    return info
+    raise ValueError('UNKNOWN_EVIDENCE_FORM')
 
 
 def project_entry(args):
@@ -775,6 +843,10 @@ def project_entry(args):
         return project_discover(root,host,session)
     if args.assign==session:
         raise ValueError('REVIEWER_IS_OWNER')
+    # Validate a new destination before either assignment path can pin it.
+    # Cold reads keep the original record. Each submission still needs a live witness.
+    if host=='Codex' and args.assign is not None and not re.fullmatch(_THREAD_ID,args.assign):
+        raise ValueError('REVIEWER_THREAD_REQUIRED')
     if host=='claude-code' and args.assign and not args.assign.startswith(session+'_'):
         # Claude exposes its child ID to the parent. No user-supplied session ID.
         # Selection requires an actual child. Each review still needs its own live call.
@@ -927,7 +999,13 @@ def project_entry(args):
             from display import evidence_recovery
             if host=='claude-code' and not args.request and not readback.get('reviewer'):
                 readback['reviewerSelection']='Start the plugin reviewer and pass only its returned child ID to --assign. Keep the same reviewer for a retest.'
-            if (readback.get('status') in ('LOCAL_HANDOFF','AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED',
+            elif (host=='Codex' and not args.request and not gaps and not readback.get('reviewer')
+                    and readback.get('status') in ('LOCAL_HANDOFF','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED')):
+                readback['reviewerSelection']=CODEX_REVIEWER_SELECTION
+            if not args.request and _unusable_assignment(readback):
+                readback['reviewRecovery']=dict(problem='REVIEWER_THREAD_REQUIRED',owner='ORIGINAL_SESSION',
+                    operation='--continue-reviewer',nativeCall=_review_instruction(host,continuation=True))
+            elif (readback.get('status') in ('LOCAL_HANDOFF','AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED',
                                           'ADVISORY_STRATEGY_RECEIVED','INDEPENDENT_COMPARISON') and
                     not (readback.get('businessObligations') or {}).get('scope')):
                 readback['scopeGuidance']=('For feature, fix or release acceptance, have the reviewer register the requested '
@@ -973,8 +1051,19 @@ def project_entry(args):
             if not args.request and not readback.get('reviewer') and readback.get('status')=='LOCAL_HANDOFF' and not gaps:
                 readback['localAssignmentPattern']=project_command('--local-review','--assign',
                         'CHILD_ID' if host=='claude-code' else 'NATIVE_THREAD_ID','--mission',mission)
-            if readback.get('obligationDesign') and not projection.get('scope') and not gaps:
+            if readback.get('obligationDesign') and not projection.get('scope') and not gaps and not recovery:
                 readback['scopeTemplate']=project_command('--guide','scope','--mission',mission)
+                # Use the same blank form after assignment or recovery. Pass it to the
+                # native reviewer with that receipt, never store it as evidence.
+                if (readback.get('reviewer') and not recovery
+                        and readback.get('status') in ('AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED')):
+                    readback['inputGuide']=project_guide('scope',readback)
+            if (args.register_scope and not gaps and not recovery
+                    and (projection.get('action') or {}).get('status')=='REGISTERED'
+                    and any(row.get('reason')=='AWAITING_FREEZE' for row in projection.get('obligations',[]))):
+                readback['inputGuide']=project_guide('freeze',readback)
+            if args.begin and work == root:
+                readback['projectLibrary'] = _library_names(root, project_key)
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
@@ -1138,6 +1227,8 @@ def current_quality(folder, doc, result, material):
               missionHandoff=result.get('missionHandoff'),executionStatus=result.get('executionStatus'),
               legacyComparison=result.get('legacyComparison'),assuranceSnapshot=result.get('assuranceSnapshot'),
               planSnapshot=result.get('planSnapshot'),reviewerHistory=result.get('reviewerHistory',[]))
+    if (result.get('reviewRecovery') or {}).get('problem')=='REVIEWER_THREAD_REQUIRED':
+        view['reviewRecovery']={'problem':'REVIEWER_THREAD_REQUIRED'}
     if result.get('comparisonIntegrity'):
         view['comparisonIntegrity']=result['comparisonIntegrity']
     if result.get('pendingExtensions'):
@@ -2046,7 +2137,10 @@ def _pending_review(path, header, witness):
                                item.get('input',''),re.S)
             if not match:
                 continue
-            payload=json.loads(match.group(1))
+            try:
+                payload=json.loads(match.group(1))
+            except json.JSONDecodeError as error:
+                raise ValueError('REVIEW_CALL_JSON_REQUIRED') from error
         else:
             continue
         require(Path(payload['workdir']).resolve(strict=True)==Path.cwd().resolve())
@@ -2085,7 +2179,9 @@ def continue_reviewer(args, state_path, state, doc, result, revision, reply, his
         call=host_review_call(doc['thread'],args.continue_reviewer,args.host_witness)
     except (KeyError,TypeError,ValueError,OSError):
         result.update(status='REVIEWER_CONTINUATION_BLOCKED',reviewer=active,
-                      next='Authorize continuation in a literal command from the original native owner session.')
+                      next='Check the existing handoff before submitting only the continuation from the original owner session.',
+                      reviewRecovery=dict(owner='ORIGINAL_SESSION',operation='--continue-reviewer',
+                                          nativeCall=_review_instruction(result['host'],continuation=True)))
         return result
     if records and replacement==active:
         row=records[-1]
@@ -2381,8 +2477,11 @@ def coverage_runs(paths, anchor, raw, replay, execution, now):
         require(isinstance(command,str) and 4<=len(command.strip())<=1200 and
                 anchor['script']['path'] in command and run['challenge'] in command and
                 not re.search(r"(?i)bearer |sk-(?:proj-)?[A-Za-z_0-9-]{18,}|password=|api[_-]?key=",command))
-        require(end<=parse(run['startedAt'])<parse(run['finishedAt'])<=parse(now))
-        end=parse(run['finishedAt'])
+        start,finish=parse(run['startedAt']),parse(run['finishedAt'])
+        if start==finish:
+            raise ValueError('PRIMARY_RUN_TIMES_EQUAL' if kind=='primary' else 'READBACK_RUN_TIMES_EQUAL')
+        require(end<=start<finish<=parse(now))
+        end=finish
         if kind=='primary':
             require(all(run[k]==execution[k] for k in ('command','startedAt','finishedAt','exitCode')))
         files[kind]=ref
@@ -2662,9 +2761,17 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             require(valid_witness(review_witness))
             raw=read(value)
             require(sha256(raw).hexdigest()==args.host_witness)
-        except (KeyError,TypeError,ValueError,OSError,RuntimeError):
+        except (KeyError,TypeError,ValueError,OSError,RuntimeError) as error:
             result.update(status='REVIEWER_CONTINUATION_BLOCKED' if continuations or obligation_input else 'REVIEWER_UNVERIFIED',
-                          reason='REVIEWER_UNVERIFIED',next=REVIEW_GUIDANCE)
+                          reason='REVIEWER_UNVERIFIED',
+                          next='The host could not confirm this submission. Keep the same assigned reviewer and original evidence. '
+                               'Check the exact file digest and active host call before resubmitting only the blocked review. '
+                               'If unavailable, leave it unverified. Do not repeat the test or production action.',
+                          reviewRecovery=dict(owner='ASSIGNED_REVIEWER',nativeCall=_review_instruction(result['host'])))
+            if result['host']=='Codex' and isinstance(error,ValueError) and str(error)=='REVIEW_CALL_JSON_REQUIRED':
+                result['reviewRecovery']['problem']='REVIEW_CALL_JSON_REQUIRED'
+                result['next']=('Check the original Mission for prior admission. The reviewer must use strict JSON '
+                                'with double-quoted keys and values in the native call. ' + result['next'])
             return result
         supplied_review=decode(raw,65536)
 
@@ -2686,6 +2793,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                              legacy_failed=(comparison['status'] in ('FAIL','FAILURE_UNRESOLVED') or
                                             (result.get('coverage') or {}).get('missionVerdict')=='FAIL'),
                              review_witness=review_witness if args.register_scope else None)
+        if args.freeze_obligation and view.get('action', {}).get('challenge'):
+            result['evidenceLocation'] = evidence_location(folder, view['action']['challenge'], create=changed)
         if changed:
             body=wire(state_doc)
             require(len(body)<=1048576 and current(clean=True)==revision)
@@ -3171,6 +3280,80 @@ def _library_asset_checks(root, cases):
     return checks
 
 
+_LIBRARY_LISTING = ('On approval, other sessions in this local Git project can find the collection by name '
+                    'and consult its approved definitions. No result, execution right or private evidence is shared.')
+
+
+def _library_catalog(index, binding):
+    _library_private(index)
+    catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+    pin = catalog.pop('sha256')
+    require(pin == digest(catalog) and catalog['binding'] == binding
+            and set(catalog) == {'v', 'binding', 'shares', 'revocations'}
+            and isinstance(catalog['shares'], dict) and isinstance(catalog['revocations'], dict))
+    return catalog
+
+
+def _library_lineage(root, project, candidate):
+    require(isinstance(candidate, str) and re.fullmatch('[0-9a-f]{40}', candidate))
+    try:
+        require(revision_at(root, root, candidate, project_key=True) == project)
+    except subprocess.SubprocessError as error:
+        raise ValueError('LIBRARY_PROJECT') from error
+
+
+def _library_names(root, project):
+    """List names, not definitions. Locators alone never grant access or establish a result."""
+    names = []
+    listing = dict(status='NONE_LISTED', collections=names)
+    base = Path.home()/'.poochon'/'libraries'
+    directory = base/('project-'+project)
+    try:
+        if not directory.exists() and not directory.is_symlink():
+            return listing
+        require(directory.resolve(strict=True) == directory and not directory.is_relative_to(root))
+        for parent in (base.parent, base, directory):
+            _library_private(parent)
+            require(parent.is_dir())
+        seen = set()
+        remaining = 4 * _LIBRARY_LIMIT
+        for count, entry in enumerate(directory.iterdir(), 1):
+            require(count <= 64)
+            _library_private(entry)
+            name = read(entry, 40).decode('ascii')
+            require(re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,39}', name))
+            binding = digest([project, name])
+            require(entry.name == binding)
+            library = base/binding
+            _library_private(library)
+            lock = library/'lock'
+            _library_private(lock)
+            require(lock.is_file())
+            with os.fdopen(os.open(lock, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                index = library/'approved.json'
+                _library_private(index)
+                remaining -= index.stat().st_size
+                require(remaining >= 0)
+                shares = _library_catalog(index, binding)['shares']
+                if not any(isinstance(s, dict) and s.get('listed') is True for s in shares.values()):
+                    continue
+                for share in shares.values():
+                    require(isinstance(share, dict))
+                    candidate = share['candidate']
+                    if candidate not in seen:
+                        require(len(seen) < 64)
+                        _library_lineage(root, project, candidate)
+                        seen.add(candidate)
+                names.append(name)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+        # Optional suggestions must not break primary Mission access. Never guess a collection.
+        return dict(status='INCOMPLETE', collections=[])
+    if names:
+        listing.update(status='AVAILABLE', collections=sorted(names))
+    return listing
+
+
 def project_library(args):
     """Project only opt-in summaries. All reviewer operations stay in project_entry."""
     from obligations import library_cases, PROFESSIONAL_TYPES
@@ -3209,11 +3392,9 @@ def project_library(args):
         require(not index.is_symlink() and not html.is_symlink())
         catalog = dict(v=1, binding=binding, shares={}, revocations={})
         if index.exists():
-            _library_private(index)
-            catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
-            pin = catalog.pop('sha256')
-            require(pin == digest(catalog) and catalog['binding'] == binding
-                    and set(catalog) == {'v', 'binding', 'shares', 'revocations'})
+            catalog = _library_catalog(index, binding)
+        listing = directory.parent/('project-'+project)
+        locator = listing/binding
         shares = catalog['shares']
 
         def persist():
@@ -3221,12 +3402,6 @@ def project_library(args):
             require(len(raw) <= _LIBRARY_LIMIT)
             html.unlink(missing_ok=True)
             save(index, raw)
-
-        def check_lineage(candidate):
-            try:
-                require(revision_at(root, root, candidate, project_key=True) == project)
-            except subprocess.SubprocessError as error:
-                raise ValueError('LIBRARY_PROJECT') from error
 
         if mission:
             owner = digest(str(root))
@@ -3238,6 +3413,13 @@ def project_library(args):
                 catalog['revocations'][source] = dict(approvedAt=prior['approvedAt'],
                                                         revokedAt=datetime.now(timezone.utc).isoformat())
                 persist()
+                if not any(s.get('listed') is True for s in shares.values()):
+                    # Removal of a stale hint can never be a precondition for revocation.
+                    try:
+                        _library_private(listing)
+                        locator.unlink(missing_ok=True)
+                    except (OSError, ValueError, RuntimeError):
+                        pass
                 return dict(result, status='REVOKED', source=source)
             folder = home/'requests'/owner/digest(actor)/mission
             for parent in (folder.parents[2], folder.parents[1], folder.parent, folder):
@@ -3247,22 +3429,27 @@ def project_library(args):
                 if mission_record(folder/'request.json',1048576).get('host','Codex')!=host:
                     raise ValueError('MISSION_HOST_MISMATCH')
                 projection = _library_source(folder, mission, actor, owner)
-                check_lineage(projection['candidate'])
-                approval = digest([catalog, source, projection])
+                _library_lineage(root, project, projection['candidate'])
+                approval = digest([catalog, source, projection, _LIBRARY_LISTING])
                 if args.preview:
                     return dict(result, status='REVIEW_BEFORE_SHARING', source=source, approvalSha256=approval,
+                                projectDiscovery=_LIBRARY_LISTING,
                                 matched=len(projection['cases']), **projection)
                 require(args.approve == approval)
                 if source in shares:
                     prior = shares[source]
                     require(prior['revision'] <= projection['revision'] and
                             (prior['revision'] != projection['revision'] or prior['scopePin'] == projection['scopePin']))
-                shares[source] = dict(projection, approvedAt=datetime.now(timezone.utc).isoformat())
+                # A name is a lookup hint only. Publish approval last, under the existing lock.
+                listing.mkdir(mode=0o700, exist_ok=True)
+                _library_private(listing)
+                save(locator, args.collection.encode('ascii'))
+                shares[source] = dict(projection, approvedAt=datetime.now(timezone.utc).isoformat(), listed=True)
                 persist()
                 return dict(result, status='SHARED', source=source, matched=len(projection['cases']))
 
         for candidate in {share['candidate'] for share in shares.values()}:
-            check_lineage(candidate)
+            _library_lineage(root, project, candidate)
         cases = library_cases(shares)
         if args.restore_preview:
             changes = _library_restore_preview(args.restore_preview, binding, cases)
