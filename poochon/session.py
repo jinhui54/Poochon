@@ -1,6 +1,6 @@
 """Free local project checks and compatibility with previously authorized designs."""
 from datetime import datetime, timezone
-from hashlib import sha256
+from hashlib import sha1, sha256
 from pathlib import Path
 import fcntl
 import http.client
@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
@@ -3272,9 +3273,53 @@ def _library_restore_preview(path, binding, rows):
     return changes
 
 
+def _library_checkout_state(root, head, run):
+    """Prove raw tracked files match the bound tree without invoking Git filters."""
+    try:
+        tree = run('ls-tree', '-rz', head).split(b'\0')[:-1]
+        index = run('ls-files', '-vz', '--stage').split(b'\0')[:-1]
+        if len(tree) != len(index):
+            return 'LOCAL_CHANGES'
+        # Large, sparse or unusual checkouts remain reviewable without an
+        # unbounded byte scan. Working-tree filters are never invoked here.
+        if len(tree) > 4000:
+            return 'UNKNOWN'
+        if run('ls-files', '-z', '--others', '--exclude-standard'):
+            return 'LOCAL_CHANGES'
+        remaining = 128 * 1024 * 1024
+        for spec, staged in zip(tree, index):
+            tree_info, name = spec.split(b'\t', 1)
+            mode, kind, oid = tree_info.split()
+            if kind != b'blob' or mode not in (b'100644', b'100755') or not staged.startswith(b'H '):
+                return 'UNKNOWN'
+            if staged != b'H ' + mode + b' ' + oid + b' 0\t' + name:
+                return 'LOCAL_CHANGES'
+            path = root / os.fsdecode(name)
+            if not path.is_relative_to(root) or path.resolve(strict=True) != path:
+                return 'UNKNOWN'
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(path, flags), 'rb') as handle:
+                before = os.fstat(handle.fileno())
+                if not stat.S_ISREG(before.st_mode) or before.st_size > min(remaining, 16 * 1024 * 1024):
+                    return 'UNKNOWN'
+                raw = handle.read(before.st_size + 1)
+                after = os.fstat(handle.fileno())
+                if (len(raw) != before.st_size or before.st_mtime_ns != after.st_mtime_ns or
+                        before.st_ctime_ns != after.st_ctime_ns):
+                    return 'UNKNOWN'
+            remaining -= len(raw)
+            blob = sha1(b'blob %d\x00' % len(raw), usedforsecurity=False)
+            blob.update(raw)
+            if blob.hexdigest().encode() != oid or bool(before.st_mode & stat.S_IXUSR) != (mode == b'100755'):
+                return 'LOCAL_CHANGES'
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return 'UNKNOWN'
+    return 'MATCHES_COMMITTED_TREE'
+
+
 def _library_asset_checks(root, cases):
     """Compare tracked test references on request. No scripts, hooks, filters or network."""
-    git = ['/usr/bin/git', '--no-replace-objects', '-c', 'core.hooksPath=/dev/null',
+    git = ['/usr/bin/git', '--no-replace-objects', '--no-optional-locks', '-c', 'core.hooksPath=/dev/null',
            '-c', 'core.fsmonitor=false', '-C', str(root)]
     env = dict(PATH='/usr/bin:/bin', GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='',
                GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_LITERAL_PATHSPECS='1')
@@ -3323,6 +3368,8 @@ def _library_asset_checks(root, cases):
 
     checks, cache = [], {}
     for case in cases:
+        if case['lifecycle'] == 'RETIRED':
+            continue
         for version in case['versions']:
             for source in version['sources']:
                 key = source['candidate'], source['executableRef']
@@ -3332,10 +3379,75 @@ def _library_asset_checks(root, cases):
                     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
                         cache[key] = 'UNAVAILABLE'
                 checks.append(dict(case=case['id'], version=version['version'], source=source['source'],
+                                   scopePin=source['scopePin'],
                                    ref=key[1], original=key[0], current=head, status=cache[key],
                                    revisionChange=revision_change(key[0]), executed=False))
+    unchanged = any(check['status'] == 'SAME_FILE' and check['revisionChange'] != 'TREE_CHANGED' for check in checks)
+    checkout = _library_checkout_state(root, head, run) if unchanged else 'NOT_CHECKED'
     require(run('rev-parse', 'HEAD').decode().strip() == head)
-    return checks
+    return checks, head, checkout
+
+
+def _library_regression_plan(cases, checks, head, checkout):
+    """Triage approved definitions against a tracked revision without reusing evidence."""
+    assets = {(check['case'], check['version'], check['source'], check['scopePin']): check for check in checks}
+    rows = []
+    for case in cases:
+        row = dict(case=case['id'], version=case['selectedVersion'],
+                   impact='NEEDS_REVIEW', selection='REVIEW_BEFORE_SELECTION', reasons=[])
+        rows.append(row)
+        if case['lifecycle'] == 'RETIRED':
+            row.update(impact='EXCLUDED', selection='EXCLUDED', reasons=['RETIRED_BY_CURRENT_LIBRARY'])
+            row['retirement'] = case['versions'][-1]['retirement']
+            continue
+        if case['selectedVersion'] is None:
+            row['reasons'].append('CONFLICTING_OR_INCOMPLETE_DEFINITION_HISTORY')
+            continue
+        version, = [entry for entry in case['versions'] if entry['version'] == case['selectedVersion']]
+        comparisons = [assets[case['id'], version['version'], src['source'], src['scopePin']]
+                       for src in version['sources']]
+        reasons = row['reasons']
+        if case['lifecycle'] == 'UPDATED':
+            reasons.append('CASE_DEFINITION_UPDATED')
+        if any(check['status'] in ('CHANGED', 'LOCAL_CHANGE') for check in comparisons):
+            reasons.append('EXECUTABLE_REFERENCE_CHANGED')
+        if reasons:
+            row.update(impact='AFFECTED', selection='REGRESSION_CANDIDATE')
+        if any(check['status'] in ('NO_REFERENCE', 'UNAVAILABLE') for check in comparisons):
+            reasons.append('EXECUTABLE_REFERENCE_UNVERIFIED')
+        if len({check['ref'] for check in comparisons}) != 1:
+            reasons.append('EXECUTABLE_REFERENCES_DISAGREE')
+        if any(check['revisionChange'] == 'TREE_CHANGED' for check in comparisons):
+            reasons.append('TRACKED_TREE_CHANGED_REVIEW_REQUIREMENTS_RUNTIME_AND_DEPENDENCIES')
+        if any(src.get('historicalFindings') for prior in case['versions'] for src in prior['sources']):
+            reasons.append('HISTORICAL_FINDING_REQUIRES_REVIEW')
+        constraints = [src.get('reviewConstraints') for src in version['sources']]
+        if any(value is None or value['dependencyCount'] for value in constraints):
+            reasons.append('CASE_DEPENDENCIES_REQUIRE_REVIEW')
+        open_prerequisites = sorted({name for value in constraints if value
+                                     for name in value['openPrerequisites']})
+        if open_prerequisites:
+            row.update(selection='PREREQUISITES_OPEN', prerequisites=open_prerequisites)
+            reasons.append('PREREQUISITES_PREVIOUSLY_OPEN')
+        elif version['prerequisites']:
+            reasons.append('PREREQUISITES_REQUIRE_CURRENT_REVIEW')
+        if version['environment'] == 'PRODUCTION':
+            row['selection'] = 'PREREQUISITES_OPEN'
+            reasons.append('PRODUCTION_AUTHORITY_AND_CURRENT_READBACK_REQUIRED')
+        elif version['primaryTestType'] != 'UNIT' or version['method'] not in ('CONTROLLED_COMPARISON', 'STATE_INVARIANT'):
+            reasons.append('DETERMINISTIC_LOCAL_INPUTS_UNVERIFIED')
+        if any(check['status'] == 'LOCAL_CHANGE' for check in comparisons) or checkout == 'LOCAL_CHANGES':
+            reasons.append('UNCOMMITTED_INPUTS_REQUIRE_CURRENT_REVIEW')
+            if row['selection'] == 'REGRESSION_CANDIDATE':
+                row['selection'] = 'REVIEW_BEFORE_SELECTION'
+        if not reasons:
+            if checkout == 'MATCHES_COMMITTED_TREE' and all(check['status'] == 'SAME_FILE' for check in comparisons):
+                row.update(impact='UNAFFECTED', selection='NO_TRACKED_REVISION_TRIGGER')
+                reasons.append('MATCHING_TRACKED_TREE_AND_APPROVED_EXECUTABLE')
+            else:
+                reasons.append('WORKING_COPY_INTEGRITY_UNVERIFIED')
+    return dict(candidate=head, checkout=checkout, basis='TRACKED_REVISION_ONLY',
+                currentEnvironment='NOT_VERIFIED', currentEvidence='NOT_VERIFIED', cases=rows)
 
 
 _LIBRARY_LISTING = ('On approval, other sessions in this local Git project can find the collection by name '
@@ -3583,7 +3695,9 @@ def project_library(args):
         result.update(status='AVAILABLE' if shares else 'EMPTY', cases=selected, matched=len(selected),
                       visibleTotal=len(cases), approvedSources=len(shares))
         if args.check_assets:
-            result['assetChecks'] = _library_asset_checks(root, selected)
+            checks, head, checkout = _library_asset_checks(root, selected)
+            result['assetChecks'] = checks
+            result['regressionPlan'] = _library_regression_plan(selected, checks, head, checkout)
         if args.export:
             require(selected)
             result['export'] = _library_export(args.export, binding, selected)

@@ -36,7 +36,8 @@ class ProjectLibraryTest(unittest.TestCase):
         return result
 
     def register(self, actor=host.OWNER, *, version=1, expected='Only sealed parcels can be collected.',
-                 title='Check pickup <script>alert(0)</script>', frozen=True, case_id='C01'):
+                 title='Check pickup <script>alert(0)</script>', frozen=True, case_id='C01',
+                 method='SINGLE_EXECUTION', environment='ISOLATED', prerequisites=()):
         if actor != host.OWNER:
             opened = self.cli(actor, '--begin', input_text=f'Only inspect this fixture for {actor}.')
             self.mission = opened['mission']
@@ -46,12 +47,14 @@ class ProjectLibraryTest(unittest.TestCase):
         item = dict(
             id='pickup', case=dict(id=case_id, type='API'), objective='Release the prepared object.',
             risk='Wrongly authorize a pickup.', sourceRefs=['request:pickup', '/private/hidden/contract'],
-            scopeStatus='REQUIRED', reason='Check the formal pickup rule.', environment='ISOLATED',
-            method='SINGLE_EXECUTION', prerequisites=[], dependencies=[], steps=['Check the parcel seal.'],
-            oracle=dict(values=dict(released=True)), evidenceRequirements=['Use a fresh readback.'],
+            scopeStatus='REQUIRED', reason='Check the formal pickup rule.', environment=environment,
+            method=method, prerequisites=list(prerequisites), dependencies=[], steps=['Check the parcel seal.'],
+            oracle=(dict(values=dict(released=True)) if method == 'SINGLE_EXECUTION' else
+                    dict(control=dict(released=False), variant=dict(released=True))),
+            evidenceRequirements=['Use a fresh readback.'],
             definition=dict(businessTitle=title, expected=expected, version=version, purpose='Protect handoff.',
                             data='Do not copy original fixture data.', priority='P00', primaryTestType='UNIT',
-                            method=dict(name='SINGLE_EXECUTION', reason='Require a second read.',
+                            method=dict(name=method, reason='Require a second read.',
                                         sourceRefs=['internal:method']),
                             requirementIds=['release_rule'], coreRiskIds=['unsafe_release'],
                             executableRef='tests/pickup.py'))
@@ -219,6 +222,74 @@ class ProjectLibraryTest(unittest.TestCase):
         changed = compare('TREE_CHANGED')
         self.assertNotIn('rules.ini', str(changed))
         self.assertNotIn('revisionChange', str(self.library()))
+
+    def test_regression_plan_has_a_narrow_unchanged_case_and_fails_closed_on_changes(self):
+        test = self.repo / 'tests/pickup.py'
+        test.parent.mkdir()
+        ran = self.root / 'executed'
+        filtered = self.root / 'filtered'
+        test.write_text(f'from pathlib import Path\nPath({str(ran)!r}).touch()\n')
+        configuration = self.repo / 'rules.ini'
+        configuration.write_text('wait=0\n')
+
+        def commit(message):
+            self.git('add', 'tests/pickup.py', 'rules.ini')
+            self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                     '-c', 'commit.gpgsign=false', 'commit', '-qm', message)
+        commit('Record the test entry and config')
+        self.target = dict(commit=self.git('rev-parse', 'HEAD'), tree=self.git('rev-parse', 'HEAD^{tree}'))
+        self.publish(host.OTHER, method='CONTROLLED_COMPARISON')
+        approved, = (self.home/'.poochon/libraries').glob('*/approved.json')
+        saved = approved.read_bytes()
+        state = self.state.read_bytes()
+        (self.repo/'.git/info/attributes').write_text('rules.ini filter=local-fixture\n')
+        self.git('config', 'filter.local-fixture.clean', f'touch "{filtered}"; cat')
+
+        def plan():
+            output = self.library('--check-assets')
+            result = output['regressionPlan']
+            self.assertEqual(self.git('rev-parse', 'HEAD'), result['candidate'])
+            self.assertEqual('TRACKED_REVISION_ONLY', result['basis'])
+            self.assertEqual('NOT_VERIFIED', result['currentEvidence'])
+            self.assertEqual(saved, approved.read_bytes())
+            self.assertEqual(state, self.state.read_bytes())
+            self.assertTrue(all(not check['executed'] for check in output['assetChecks']))
+            self.assertFalse(ran.exists())
+            self.assertFalse(filtered.exists())
+            case, = result['cases']
+            return result['checkout'], case
+
+        checkout, case = plan()
+        self.assertEqual('MATCHES_COMMITTED_TREE', checkout)
+        self.assertEqual(('UNAFFECTED', 'NO_TRACKED_REVISION_TRIGGER'), (case['impact'], case['selection']))
+        self.git('update-index', '--assume-unchanged', 'rules.ini')
+        configuration.write_text('wait=2\n')
+        checkout, case = plan()
+        self.assertEqual(('UNKNOWN', 'NEEDS_REVIEW'), (checkout, case['impact']))
+        self.git('update-index', '--no-assume-unchanged', 'rules.ini')
+        checkout, case = plan()
+        self.assertEqual(('LOCAL_CHANGES', 'NEEDS_REVIEW'), (checkout, case['impact']))
+        self.git('config', '--unset', 'filter.local-fixture.clean')
+        commit('Change a tracked dependency without touching the test')
+        _, case = plan()
+        self.assertEqual('NEEDS_REVIEW', case['impact'])
+        self.assertIn('TRACKED_TREE_CHANGED_REVIEW_REQUIREMENTS_RUNTIME_AND_DEPENDENCIES', case['reasons'])
+        self.assertNotIn('rules.ini', str(case))
+        test.write_text('raise RuntimeError("Still must never run")\n')
+        commit('Change the referenced test')
+        _, case = plan()
+        self.assertEqual(('AFFECTED', 'REGRESSION_CANDIDATE'), (case['impact'], case['selection']))
+
+    def test_regression_plan_keeps_production_and_open_prerequisites_visible(self):
+        self.publish(host.OTHER, method='CONTROLLED_COMPARISON', environment='PRODUCTION',
+                     prerequisites=[dict(name='Read authority', status='UNKNOWN',
+                                         reason='The independent reader has not been verified.')])
+        output = self.library('--check-assets')
+        case, = output['regressionPlan']['cases']
+        self.assertEqual('PREREQUISITES_OPEN', case['selection'])
+        self.assertEqual(['Read authority'], case['prerequisites'])
+        self.assertIn('PRODUCTION_AUTHORITY_AND_CURRENT_READBACK_REQUIRED', case['reasons'])
+        self.assertNotIn('The independent reader has not been verified.', str(output))
 
     def test_scoped_only_mission_has_no_second_comparison_to_start(self):
         # The setup owner's Mission already has a pending comparison. Check

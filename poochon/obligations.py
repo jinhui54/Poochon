@@ -1287,7 +1287,10 @@ def library_projection(state, request, design, reviewers):
         defects = [dict(title=f['title'], cause=f['cause'], recurrenceCount=len(f.get('recurrences', ())))
                    for f in scope.get('findings', ()) if f['obligation'] == identity]
         case.update(version=definition['version'], definitionDigest=semantic, executableRef=asset,
-                    historicalFindings=defects, scopeStatus=item['scopeStatus'])
+                    historicalFindings=defects, scopeStatus=item['scopeStatus'],
+                    reviewConstraints=dict(dependencyCount=len(item['dependencies']),
+                                           openPrerequisites=[p['name'] for p in item['prerequisites']
+                                                              if p['status'] != 'MET']))
         cases.append(case)
     require(cases)
     require_shareable_library_text(cases)
@@ -1312,6 +1315,8 @@ def library_cases(shares, retirements=()):
                                          registeredAt=share['registeredAt'], approvedAt=share['approvedAt'],
                                          executableRef=raw['executableRef'], historicalFindings=raw['historicalFindings'],
                                          scopeStatus=raw['scopeStatus']))
+            if 'reviewConstraints' in raw:
+                entry['sources'][-1]['reviewConstraints'] = raw['reviewConstraints']
     result = []
     for versions in groups.values():
         keys = sorted(versions)
@@ -1324,8 +1329,8 @@ def library_cases(shares, retirements=()):
         for key in keys:
             row = versions[key]
             # Assets and defect history belong to their actual source revision.
-            for field in ('executableRef', 'historicalFindings', 'scopeStatus'):
-                row.pop(field)
+            for field in ('executableRef', 'historicalFindings', 'scopeStatus', 'reviewConstraints'):
+                row.pop(field, None)
             row['sources'].sort(key=lambda r: (r['registeredAt'], r['source']))
             if decision := retired.get(library_definition_key(row)):
                 row['retirement'] = {k: decision[k] for k in ('basis', 'reason', 'approvedAt')}
