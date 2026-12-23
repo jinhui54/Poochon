@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "name": "Poochon",
+  "purpose": "Independent acceptance for AI-built software using original requirements, an independent reviewer and actual evidence.",
+  "website": "https://poochon.lynxworks.ai/",
+  "distribution": {
+    "stage": "public free alpha",
+    "install": "https://poochon.lynxworks.ai/install/",
+    "releasePage": "https://github.com/jinhui54/Poochon/releases/latest",
+    "releaseManifest": "https://github.com/jinhui54/Poochon/releases/latest/download/poochon-release.json",
+    "integrity": "Use the manifest and SHA256SUMS from the same exact release tag. Verify the kit, installer and archive before execution.",
+    "skillPath": "poochon/SKILL.md",
+    "skillVersion": "Use the Skill bundled in the kit for the verified release tag."
+  },
+  "verifiedHosts": [
+    {
+      "product": "Codex",
+      "operatingSystem": "macOS",
+      "requirements": ["Signed-in Codex with Skills and a session identity", "Python 3.10 or newer", "Git and a trusted local checkout", "An independent reviewer and available local evidence for formal acceptance"],
+      "invocations": ["$poochon Verify my work.", "$poochon Verify the fix."]
+    }
+  ],
+  "capabilities": {
+    "released": [
+      "Scoped independent acceptance of a committed revision when the host can obtain actual evidence",
+      "Local evidence-based findings and quality reports",
+      "Targeted repair verification against the original expectation"
+    ],
+    "preview": [
+      "An authorized local test-plan library shared by approved collection within the same trusted Git project and computer account",
+      "Compare an approved test reference and committed project tree to inform the reviewer about retest scope"
+    ],
+    "experimental": [
+      "Optional local Python shortcut for a narrow class of self-contained integer rules"
+    ],
+    "unverified": [
+      "Other hosts or operating systems",
+      "Natural-language discovery, native mentions and installation from a public OpenAI directory"
+    ],
+    "unsupported": [
+      "Inheriting a prior verdict or permissions into another mission",
+      "Automatically modifying application code, accessing production or approving a release",
+      "Validating live payment settlement or business workflows without actual evidence"
+    ]
+  },
+  "authorization": {
+    "installation": "Only with the user's permission, for one user or one project. Use normal permissions.",
+    "localScope": "Only the authorized project, tools and data. Raw evidence stays local.",
+    "remoteDesign": "Optional, subject to service availability and requires authorization of a minimal sanitized brief. Tests run locally. Remote design does not grant release authority.",
+    "activitySharing": "Optional and off by default. Service safety and ledger data are handled separately. See privacy information."
+  },
+  "evidence": [
+    {"url": "https://poochon.lynxworks.ai/task-qa.html", "scope": "Same-version task-management comparison and supplemental browser checks. The checks found no new bug."},
+    {"url": "https://poochon.lynxworks.ai/qa-report.html", "scope": "Historical failure and repair retest; broader release status remained partial."},
+    {"url": "https://poochon.lynxworks.ai/checkout.html", "scope": "Historical independent checkout review using an isolated database and a payment stub."}
+  ],
+  "privacy": "https://poochon.lynxworks.ai/access.html#usage"
+}
