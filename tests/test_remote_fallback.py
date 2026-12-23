@@ -221,7 +221,7 @@ class RemoteFallbackTest(unittest.TestCase):
         self.use_transport(recover="DESIGN")
         self.assertEqual(assigned, self.recover())
         self.cli("--design", "--allow-remote", raw=json.dumps(BRIEF), code=2)
-        self.cli("--local-review", "--assign", base.OTHER, offline=True, code=2)
+        self.cli("--local-review", "--assign", "44444444-4444-4444-8444-444444444444", offline=True, code=2)
         scope = dict(v=1, target=self.target, script=str(self.probe), oracle=base.ORACLE, plan=base.PLAN,
                      source=dict(file=self.source.name, sha256=base.sha256(self.source),
                                  answer="The committed predicate owns the synthetic capacity limit."))

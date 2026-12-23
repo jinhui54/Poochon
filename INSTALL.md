@@ -1,16 +1,16 @@
-# Install Poochon · Free Alpha P04.12
+# Install Poochon · Free Alpha P04.13
 
 Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and Codex with project Skills. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
 
 ## Let Codex install it or use your download
 
-Use this guide only for [P04.12](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.12). Download the [official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/poochon-kit.zip) and use the [matching checksums](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/SHA256SUMS). The kit SHA-256 is `7b3a116d6348b6de95854521ce4d20b8c640a2556ebb2ba92b6abdc046cd88a2`. For offline instructions, open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.12` after installation. The installer checks the inner archive before using it.
+Use this guide only for [P04.13](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.13). Download the [official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.13/poochon-kit.zip) and use the [matching checksums](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.13/SHA256SUMS). The kit SHA-256 is `626a13e92377e1e41db5406469f7b4eae0b3e8b0d054e65f3935a38d3634801b`. For offline instructions, open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.13` after installation. The installer checks the inner archive before using it.
 
-For the latest public version, use the [stable installation page](https://poochon.lynxworks.ai/install/). This guide describes P04.12.
+For the latest public version, use the [stable installation page](https://poochon.lynxworks.ai/install/). This guide describes P04.13.
 
 Open your project in your signed-in Codex. Copy the install prompt below and paste it into that conversation. Codex locates and checks the downloaded files, then asks for any required permission.
 
-> Install Poochon P04.12 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.
+> Install Poochon P04.13 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.13/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.13/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.
 
 ### Terminal alternative for one project only
 
@@ -46,7 +46,7 @@ For opted-in project commands with `--share-usage`, the client sends Poochon a r
 
 ## If you have the separate files
 
-The [installer](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/poochon-install.py) and [client archive](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/poochon-preview.zip) are also available separately. Save the matching pair together, keeping both filenames unchanged. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
+The [installer](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.13/poochon-install.py) and [client archive](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.13/poochon-preview.zip) are also available separately. Save the matching pair together, keeping both filenames unchanged. Check the installer’s origin before running it. It verifies the archive before using the packaged code. Stop on a mismatch.
 
 Open a terminal at the root of the Git project you want to check. Replace `/path/to/` with the folder holding both files. Quote the full script path if it contains spaces.
 

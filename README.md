@@ -16,7 +16,7 @@ In an anonymized isolated review, a green CI run coexisted with a missing owner 
 
 ## Start in Codex
 
-1. [Install the current public release for Codex](https://poochon.lynxworks.ai/install/) or [download the P04.12 kit for this revision](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
+1. [Install the current public release for Codex](https://poochon.lynxworks.ai/install/) or [download the P04.13 kit for this revision](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.13/poochon-kit.zip). [See the stable channel](https://github.com/jinhui54/Poochon/releases/latest) for newer releases.
 2. Open a trusted local Git project in Codex on macOS with Python 3.10+. Ask Codex to install or upgrade Poochon from the official release, verify the package before running it and check which Skill was loaded. Confirm normal permission prompts.
 3. Say `$poochon Verify my work.` and look for a result with evidence and a report link. For a repair say `$poochon Verify the fix.` in the same conversation.
 

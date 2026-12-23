@@ -1,8 +1,10 @@
-# Poochon Free Alpha · P04.12
+# Poochon Free Alpha · P04.13
+
+This release brings approved project checks into new conversations. Reviewers get clearer instructions when a submission needs correction. Each new frozen check has a private destination for original evidence so the host can preserve it before cleaning up temporary files. The host must still save and verify the original records.
 
 Use the [GitHub release index](https://github.com/jinhui54/Poochon/releases) to establish publication. A branch build is for review until its tagged release and assets are public. The stable channel identifies the supported client. The product remains a free alpha.
 
-The [install guide](INSTALL.md) matches client r2.3-preview.3.3-p04.12, the [release manifest](site/preview-3.3-p04.12/poochon-release.json) and [kit checksums](site/preview-3.3-p04.12/SHA256SUMS). The manifest binds the version to seven Skill files, the installer, the inner archive and the outer kit. Each new release uses new assets. Earlier releases retain their original bytes.
+The [install guide](INSTALL.md) matches client r2.3-preview.3.3-p04.13, the [release manifest](site/preview-3.3-p04.13/poochon-release.json) and [kit checksums](site/preview-3.3-p04.13/SHA256SUMS). The manifest binds the version to seven Skill files, the installer, the inner archive and the outer kit. Each new release uses new assets. Earlier releases retain their original bytes.
 
 The local runtime coordinates checks, verifies evidence, decides scope and creates reports. The existing optional remote design protocol stays at version 1. A compatible service update needs no local installation. A changed runtime requires an explicit client upgrade. Professional scope evidence stays local. The public service cannot admit it or change a verdict.
 

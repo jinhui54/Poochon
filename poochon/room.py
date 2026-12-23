@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.12"
+BUILD = "r2.3-preview.3.3-p04.13"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 CLAUDE_PLUGIN_FILES = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",
@@ -311,17 +311,18 @@ def claude_plugin_snapshot(root):
     """Read the seven client files and Claude plugin bytes without following symlinks."""
     root = root.resolve(strict=True)
     raw_files = {}
-    for name in ("poochon/" + item for item in SKILL_FILES):
-        path = root / name
-        require(path.is_file() and path.resolve(strict=True) == path and path.stat().st_size <= 2_000_000)
-        raw_files[name] = path.read_bytes()
     plugin_files = {}
-    listing = (root / "hosts/claude/hooks/local-only.json").exists()
-    for name in CLAUDE_LISTING_FILES if listing else CLAUDE_PLUGIN_FILES:
+    listing = any(os.path.lexists(root / name) for name in
+                  ("hosts/claude/hooks/local-only.json", "hosts/claude/hooks/local_only.py"))
+    inventory = CLAUDE_LISTING_FILES if listing else CLAUDE_PLUGIN_FILES
+    for name in (*("poochon/" + item for item in SKILL_FILES), *inventory):
         path = root / name
+        if not os.path.lexists(path):
+            raise FileNotFoundError(name)
         require(path.is_file() and path.resolve(strict=True) == path and path.stat().st_size <= 2_000_000)
         raw_files[name] = path.read_bytes()
-        plugin_files[name] = hashlib.sha256(raw_files[name]).hexdigest()
+        if name in inventory:
+            plugin_files[name] = hashlib.sha256(raw_files[name]).hexdigest()
     metadata = json.loads(raw_files[".claude-plugin/plugin.json"].decode("utf-8"), object_pairs_hook=unique)
     marketplace = json.loads(raw_files[".claude-plugin/marketplace.json"].decode("utf-8"), object_pairs_hook=unique)
     require(type(metadata) is dict and metadata.get("name") == "poochon"
@@ -358,8 +359,16 @@ def doctor_claude_plugin(release=None):
     try:
         payload, plugin = claude_plugin_snapshot(root)
         result["pluginVersion"] = plugin["pluginVersion"]
-    except (OSError, ValueError, UnicodeError):
+    except (OSError, ValueError, UnicodeError) as exc:
         result["status"] = "USER_MODIFIED"
+        # Report only names from the built-in inventory, never a machine path or arbitrary exception.
+        if isinstance(exc, FileNotFoundError) and len(exc.args) == 1:
+            name = exc.args[0]
+            if name in CLAUDE_LISTING_FILES or name in ("poochon/" + n for n in SKILL_FILES):
+                result.update(missingFile=name, guidance=(
+                    f"Claude Code is missing {name} from this plugin. Stop before testing. "
+                    "Preserve local edits. With user approval, restore the complete verified package "
+                    "in Claude Code and run Doctor again."))
         return result
     official = release.get("claudePlugin") if type(release) is dict else None
     if (type(release) is dict and release.get("status") == "CURRENT" and type(official) is dict
@@ -552,7 +561,12 @@ def doctor(online, check_release=False):
         if local_ok and release["status"] == "DIFFERENT_STABLE_RELEASE":
             next_action = "REVIEW_OFFICIAL_STABLE_KIT_AND_EXPLICIT_UPGRADE"
     claude_plugin = doctor_claude_plugin(release)
-    if os.environ.get("CLAUDECODE") == "1":
+    # A terminal checking the plugin must see the same readiness decision as
+    # the host. A Poochon-specific artifact can restrict use, never prove identity.
+    root = Path(__file__).resolve().parent.parent
+    bundle = any(os.path.lexists(root / name) for name in (
+        CLAUDE_CANDIDATE, "hosts/claude/agents/poochon-reviewer.md"))
+    if os.environ.get("CLAUDECODE") == "1" or bundle:
         plugin_status = claude_plugin["status"]
         if plugin_status not in ("CANDIDATE_UNRELEASED", "OFFICIAL_RELEASE"):
             local_ok = False
@@ -569,6 +583,22 @@ def doctor(online, check_release=False):
         nextAction=next_action,
     ), 0 if (local_ok and remote["status"] in {"UNCHECKED", "SUPPRESSED", "REACHABLE"}
              and release["status"] in {"UNCHECKED", "SUPPRESSED", "CURRENT", "DIFFERENT_STABLE_RELEASE"}) else 2
+
+
+def review_receipt(result):
+    """Short transport for a completed reviewer submission. Keep the full projection in the product."""
+    scope = result.get("businessObligations") or {}
+    action = scope.get("action") or {}
+    if action.get("status") not in {"REGISTERED", "FROZEN", "ADMITTED", "UNCHANGED"}:
+        return result
+    receipt = dict(result, receiptOnly=True,
+                   details="Use the original owner's --continue for full status or --current-report for the three files. "
+                           "A review receipt does not authorize execution.")
+    receipt["businessObligations"] = {
+        key: scope[key] for key in ("action", "verdict", "admittedCount", "openScope") if key in scope}
+    if isinstance(result.get("missionHandoff"), dict):
+        receipt["missionHandoff"] = {k: v for k, v in result["missionHandoff"].items() if k != "tasks"}
+    return receipt
 
 
 class Parser(argparse.ArgumentParser):
@@ -640,6 +670,8 @@ def main():
     op.add_argument('--scope',action='store_true',help='Check approved words and access offline')
     op.add_argument('--assign',help='Bind the actual independent host thread')
     op.add_argument('--continue-reviewer',type=Path,help='Owner authorizes a new native reviewer for this Mission')
+    project.add_argument('--review-receipt',action='store_true',
+                         help='Return the reviewer action and handoff without repeating the full case list')
     project.add_argument('--host-witness',help='SHA-256 of the input to a native host review operation')
     op.add_argument('--freeze',type=Path,help='Reviewer preflight of a script and independent expectations')
     op.add_argument('--retry-execution',type=Path,help='Assigned reviewer records a failed attempt and binds a corrected execution')
@@ -663,6 +695,9 @@ def main():
     run.add_argument('--show',metavar='MISSION')
     trial.add_argument('--related',metavar='MISSION')
     args = parser.parse_args()
+    if args.command == "project" and args.review_receipt and not (
+            args.request and (args.register_scope or args.freeze_obligation or args.verify_obligation)):
+        parser.exit(2, "--review-receipt requires a reviewer scope, obligation freeze or obligation verification.\n")
     claude = os.getenv("CLAUDECODE") == "1"
     if claude:
         # Applies even to sessions started before plugin installation. This can
@@ -710,7 +745,10 @@ def main():
             import session
             result = session.project_entry(args)
             result["clientVersion"] = BUILD
-            print(json.dumps(result, ensure_ascii=False), flush=True)
+            if args.review_receipt:
+                print(json.dumps(review_receipt(result), ensure_ascii=False, separators=(",", ":")), flush=True)
+            else:
+                print(json.dumps(result, ensure_ascii=False), flush=True)
             if not (args.discover or args.guide):
                 share_activity(args, result)
             return 0
@@ -722,10 +760,21 @@ def main():
                       + " The reviewer should correct the input format, keep the original expectations and check the receipt before resubmitting. No new run or user approval is needed.", file=sys.stderr)
                 return 2
             if isinstance(exc, ValueError):
+                if str(exc) in ("PRIMARY_RUN_TIMES_EQUAL", "READBACK_RUN_TIMES_EQUAL"):
+                    role = "primary" if str(exc) == "PRIMARY_RUN_TIMES_EQUAL" else "independent"
+                    print(f"NOT_VERIFIED. {exc}. The {role} receipt has identical start and finish times. "
+                          "The reviewer must keep the original files and check for an existing, more precise "
+                          "host record. Do not edit timestamps or repeat the operation. Without proof of timing, "
+                          "leave this check unverified. Record actual UTC times with microseconds for future runs.",
+                          file=sys.stderr)
+                    return 2
                 guidance = {
                     "HOST_IDENTITY_AMBIGUOUS": "The host must reopen the project in one original session. No new permission is needed.",
                     "REVIEWER_HOST_UNVERIFIED": "The independent reviewer must check the installed host hook and submit the exact review command once. Preserve existing output. No new execution or user authorization is needed.",
                     "HOST_IDENTITY_MISSING": "Open the original project in a supported host session. A terminal alone cannot confirm its identity.",
+                    "REVIEWER_THREAD_REQUIRED": ("This value cannot identify a Codex review thread. "
+                        "The original developer should check --continue on the same Mission before assigning. "
+                        + session.CODEX_REVIEWER_SELECTION),
                     "REVIEWER_IS_OWNER": "Keep your own tests as local evidence. Ask a separate native reviewer to check them.",
                     "REVIEWER_NOT_ASSIGNED": "Use the assigned reviewer or resume through the original owner's reviewer handoff.",
                     "ORIGINAL_SESSION_REQUIRED": "This session does not own the requested check. Use project --discover for read-only summaries. Resume in the original project session or ask its owner for the exported report. Do not repeat the operation.",

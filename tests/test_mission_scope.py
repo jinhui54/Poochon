@@ -29,6 +29,27 @@ class MissionScopeTest(unittest.TestCase):
         result, _ = self.project(verify=self.evidence(plan, challenge, good=True))
         return challenge, result
 
+    def test_scope_and_freeze_name_unknown_environments_without_echo_or_default(self):
+        for invalid in ('private_fixture_name', None, {}, 'isolated', 0):
+            draft = self.scope([self.entry('pickup', 'C01'),
+                                self.entry('parcel', 'C02', environment=invalid)])
+            before = copy.deepcopy(draft)
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(
+                    ValueError, r'obligations\[1\].*environment.*ISOLATED.*PRODUCTION') as error:
+                self.project(register_scope=draft)
+            self.assertNotIn('private_fixture_name', str(error.exception))
+            self.assertEqual(before, draft)
+            plan = self.plan('pickup')
+            plan['obligation']['evidencePolicy']['environment'] = invalid
+            with self.assertRaisesRegex(ValueError, r'evidencePolicy.environment.*ISOLATED.*PRODUCTION'):
+                self.project(freeze=plan)
+        for invalid in ('private_test_label', []):
+            entry = self.entry('pickup', 'C03', method=invalid)
+            with self.assertRaisesRegex(ValueError, r'obligations\[0\].*method') as error:
+                self.project(register_scope=self.scope([entry]))
+            self.assertNotIn('private_test_label', str(error.exception))
+        self.assertEqual(0, self.project()[0]['admittedCount'])
+
     def test_required_verdict_discloses_optional_failure_without_absorbing_it(self):
         entries = [self.entry('pickup', 'C01'), self.entry('parcel', 'C02'),
                    self.entry('labels', 'C03', 'OPTIONAL')]
@@ -201,6 +222,37 @@ class MissionScopeTest(unittest.TestCase):
         self.assertEqual([first['pin']], view['obligations'][0]['admittedPins'])
         _, view = self.verify_pass(parcel)
         self.assertEqual(('PASS', 2), (view['verdict'], view['admittedCount']))
+
+    def test_unadmitted_isolated_reader_revision_preserves_scope_and_rejects_old_proof(self):
+        plan = self.plan('pickup')
+        registered = self.scope([self.entry('pickup', 'C01', oracle=plan['oracle'],
+                                            method='SINGLE_EXECUTION', environment='ISOLATED')])
+        pin = self.project(register_scope=registered)[0]['scope']['pin']
+        first = self.project(freeze=plan)[0]['action']
+        old = self.evidence(plan, first, good=True)
+        original = copy.deepcopy(self.state)
+        self.script = self.write('retaining.py', b'Distinct script preserving the independent readback')
+        with self.assertRaises(ValueError):
+            self.project(freeze=self.plan('pickup'))
+        changed = self.plan('pickup', rev=2)
+        changed['oracle']['values']['released'] = False
+        with self.assertRaises(ValueError):
+            self.project(freeze=changed)
+        self.assertEqual(original, self.state)
+        replacement = self.plan('pickup', rev=2)
+        view, _ = self.project(freeze=replacement)
+        second = view['action']
+        self.assertNotEqual(first['challenge'], second['challenge'])
+        self.assertEqual(first['challenge'], view['history'][0]['challenge'])
+        self.assertEqual((pin, 'NOT_VERIFIED', 0), (view['scope']['pin'], view['verdict'], view['admittedCount']))
+        before = copy.deepcopy(self.state)
+        with self.assertRaises(ValueError):
+            self.project(verify=old)
+        self.assertEqual(before, self.state)
+        current, _ = self.project(verify=self.evidence(replacement, second, good=True))
+        self.assertEqual(('PASS', 1), (current['verdict'], current['admittedCount']))
+        self.assertEqual(original['businessObligations'][0], self.state['businessObligations'][0])
+        self.assertEqual(original['scopeLedger'], self.state['scopeLedger'])
 
     def test_candidate_revision_retests_and_cold_history_needs_original_bytes(self):
         entry = self.entry('pickup', 'C01')

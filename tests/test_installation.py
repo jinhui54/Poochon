@@ -50,6 +50,14 @@ class InstallationTest(unittest.TestCase):
     def test_previous_stable_upgrade_checks_receipt_and_preserves_project_history(self):
         self.check_previous_stable("p04.11", INSTALLER.PREVIEW_P04_11)
 
+    def test_unpublished_candidate_receipt_stays_distinct_from_stable(self):
+        hashes = dict(INSTALLER.PREVIEW_P04_12)
+        expected = hashes.pop(INSTALLER.RECEIPT)
+        self.assertEqual(set(hashes), set(INSTALLER.FILES))
+        self.assertNotEqual(hashes, INSTALLER.content_hashes(INSTALLER.source_files()))
+        data = dict(v=1, version="r2.3-preview.3.3-p04.12", files=hashes)
+        self.assertEqual(hashlib.sha256((json.dumps(data, sort_keys=True) + "\n").encode()).hexdigest(), expected)
+
     def test_prior_stable_upgrade_checks_receipt_and_preserves_project_history(self):
         self.check_previous_stable("p04.10", INSTALLER.PREVIEW_P04_10)
 

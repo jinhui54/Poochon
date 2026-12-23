@@ -1,0 +1,20 @@
+{
+  "archiveSha256": "281dc607ed45baa5f7cd1193a286ac75717b0b4e145991aef4d5a1224e424bb7",
+  "channel": "stable",
+  "installerSha256": "749970a87ba4a92bbe1cab8b78af062774aead333f0b59529b0f9368f9c6654d",
+  "kit": "poochon-kit.zip",
+  "payload": {
+    "ASSURANCE.md": "5caa2d4921b38e1963f6b5fd281fb757f5c3fe3de99052b18bb2a23a806c5b71",
+    "SKILL.md": "6d6c939fe7716159b77bd0d97f285d8a67a4b1109805b775c1a11f874a6dff33",
+    "check.py": "40696eca800885df27e1b1ba027b9e15cc593e78e0e5e364f681a9edc43f5ab4",
+    "display.py": "637b541d73a5384cf2f61cdd78b70539e21c43f3757ec3f25b53d6248c3e103d",
+    "obligations.py": "37b35f5eef82cde2edc22fde9ac7643c9309fc02f12981fc51a2a79b767b2126",
+    "room.py": "5cff4fba574c6a1411ba8e3ddc48d1703e18042237ced2a0f531b32d3521b580",
+    "session.py": "f5569e0e95f552dbd5b2cdf3c94645398c7496462ccc5e051494c0c5f61e76eb"
+  },
+  "protocol": 1,
+  "sha256": "626a13e92377e1e41db5406469f7b4eae0b3e8b0d054e65f3935a38d3634801b",
+  "tag": "r2.3-preview.3.3-p04.13",
+  "v": 1,
+  "version": "r2.3-preview.3.3-p04.13"
+}
