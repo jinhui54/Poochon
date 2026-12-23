@@ -70,6 +70,40 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual('SHARED', result['status'])
         return preview
 
+    def test_reference_check_is_local_and_separate_from_definition_and_result(self):
+        asset = self.repo / 'tests/pickup.py'
+        asset.parent.mkdir()
+        asset.write_text('raise RuntimeError("Never run a stored reference")\n')
+        self.git('add', 'tests/pickup.py')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add existing native test')
+        self.target = dict(commit=self.git('rev-parse', 'HEAD'), tree=self.git('rev-parse', 'HEAD^{tree}'))
+        self.publish(host.OTHER)
+        before = self.library()
+        self.assertNotIn('assetChecks', before)
+
+        def status():
+            current = self.library('--check-assets')
+            self.assertEqual(before['cases'], current['cases'])
+            check, = current['assetChecks']
+            self.assertEqual(check['ref'], 'tests/pickup.py')
+            self.assertEqual(check['case'], 'C01')
+            self.assertEqual(check['executed'], False)
+            return check['status']
+
+        self.assertEqual('SAME_FILE', status())
+        self.assertFalse(self.library('--check-assets', '--search', 'unknown item')['assetChecks'])
+        asset.write_text('changed\n')
+        self.assertEqual('LOCAL_CHANGE', status())
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgsign=false', 'commit', '-qam', 'Update test')
+        self.assertEqual('CHANGED', status())
+        asset.unlink()
+        self.assertEqual('UNAVAILABLE', status())
+        asset.symlink_to(self.repo / 'entry.py')
+        self.assertEqual('UNAVAILABLE', status())
+        self.library('--check-assets', '--revoke', self.mission, actor=host.OTHER, blocked=True)
+
     def test_scoped_only_mission_has_no_second_comparison_to_start(self):
         # The setup owner's Mission already has a pending comparison. Check
         # that it stays pending while a scope-only check has no such action.

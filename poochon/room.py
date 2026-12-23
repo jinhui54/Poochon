@@ -477,6 +477,8 @@ def main():
     library.add_argument("--priority", choices=("P00", "P0", "P1", "P2", "critical"))
     library.add_argument("--type", dest="test_type")
     library.add_argument("--updated", action="store_true")
+    library.add_argument("--check-assets", action="store_true",
+                         help="Compare selected local test files with their source revisions. Never run them.")
     usage = commands.add_parser("usage", allow_abbrev=False, help="Manage optional project activity sharing. Off by default.")
     usage.add_argument("mode", choices=("on", "off", "status"), nargs="?", default="status")
     diagnostics = commands.add_parser("doctor", allow_abbrev=False, help="Check this local installation and Git project.")

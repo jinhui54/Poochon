@@ -1469,26 +1469,67 @@ def snapshot(path):
     return dict(path=str(p),sha256=sha256(read(p,16*1024*1024)).hexdigest())
 
 
+_THREAD_ID = r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+
+
+def _native_records(thread):
+    """Only the named actor's original and resumed Codex transcripts."""
+    require(re.fullmatch(_THREAD_ID, thread))
+    directory = Path.home()/'.codex'/'sessions'
+    require(directory.resolve() == directory)
+    seen = set()
+    for path in directory.glob('*/*/*/rollout-*-' + thread + '*.jsonl'):
+        match = re.fullmatch(r'rollout-.+-' + thread + r'(?:_(' + _THREAD_ID + r'))?\.jsonl', path.name)
+        if not match:
+            continue
+        segment = match.group(1)
+        require(segment not in seen)
+        seen.add(segment)
+        require(path.resolve(strict=True) == path and path.is_file() and path.stat().st_uid == os.getuid()
+                and not path.stat().st_mode & 0o022)
+        with path.open('rb') as stream:
+            head = stream.readline(65537)
+        require(0 < len(head) <= 65536)
+        row = json.loads(head, object_pairs_hook=unique)
+        require(row['type'] == 'session_meta' and row['payload']['id'] == thread)
+        yield path, row['payload'], sha256(head).hexdigest()
+
+
 def native_session(thread):
-    """Read only the metadata of the actual Codex actor named in this operation."""
-    require(re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',thread))
-    directory=Path.home()/'.codex'/'sessions'
-    require(directory.resolve()==directory)
-    path,=directory.glob('*/*/*/rollout-*'+thread+'*.jsonl')
-    require(path.resolve(strict=True)==path and path.stat().st_uid==os.getuid()
-            and not path.stat().st_mode&0o022)
-    with path.open('rb') as log:
-        head=log.readline(65537)
-    require(0<len(head)<=65536)
-    row=json.loads(head,object_pairs_hook=unique)
-    require(row['type']=='session_meta' and row['payload']['id']==thread)
-    return path,row['payload'],sha256(head).hexdigest()
+    """Child ancestry still requires a single unambiguous native record."""
+    record, = _native_records(thread)
+    return record
+
+
+def _check_review_interpreter(prefix):
+    """Accept a direct Python call, optionally under the exact offline profile."""
+    if prefix[:1] == ['env']:
+        require(prefix[1:2] == ['POOCHON_OFFLINE=1'])
+        prefix = prefix[2:]
+        if prefix[:1] == ['/usr/bin/sandbox-exec']:
+            require(prefix[1:3] == ['-p', '(version 1)(allow default)(deny network*)'])
+            prefix = prefix[3:]
+    require(prefix and Path(prefix[0]).is_absolute() and
+            Path(prefix[0]).resolve(strict=True) == Path(sys.executable).resolve(strict=True) and
+            all(re.fullmatch('-[IBESs]+', x) for x in prefix[1:]))
 
 
 def native_review_call(actor, value, witness):
     """Corroborate a current literal native command, not a claim in its input file."""
     require(witness==snapshot(value)['sha256'])
-    path,_,header=native_session(actor)
+    # Never pick the newest transcript. Require a single live, matching
+    # tool call across all segments of the current native session.
+    matches = []
+    for path, _, header in _native_records(actor):
+        pin = _pending_review(path, header, witness)
+        if pin is not None:
+            matches.append(pin)
+    if len(matches) != 1:
+        raise ValueError('REVIEWER_HOST_UNVERIFIED')
+    return matches[0]
+
+
+def _pending_review(path, header, witness):
     with path.open('rb') as log:
         size=log.seek(0,os.SEEK_END)
         log.seek(max(0,size-524288))
@@ -1496,6 +1537,7 @@ def native_review_call(actor, value, witness):
             log.readline()
         lines=log.read(524288).splitlines()
     completed=set()
+    pending=[]
     for line in reversed(lines):
         if not (b'function_call' in line or b'custom_tool_call' in line):
             continue
@@ -1522,17 +1564,12 @@ def native_review_call(actor, value, witness):
         require(Path(payload['workdir']).resolve(strict=True)==Path.cwd().resolve())
         argv=shlex.split(payload['cmd'])
         require(len(argv)>len(sys.argv) and argv[-len(sys.argv):]==sys.argv)
-        prefix=argv[:-len(sys.argv)]
-        if prefix[:1]==['env']:
-            require(prefix[1:2]==['POOCHON_OFFLINE=1'])
-            prefix=prefix[2:]
-        require(prefix and Path(prefix[0]).is_absolute() and
-                Path(prefix[0]).resolve(strict=True)==Path(sys.executable).resolve(strict=True) and
-                all(re.fullmatch('-[IBEs]+',x) for x in prefix[1:]))
+        _check_review_interpreter(argv[:-len(sys.argv)])
         at=datetime.fromisoformat(event['timestamp'].replace('Z','+00:00'))
-        require(0<=(datetime.now(timezone.utc)-at).total_seconds()<=120)
-        return digest([header,item['call_id'],event['timestamp'],witness])
-    raise ValueError('REVIEWER_HOST_UNVERIFIED')
+        if 0 <= (datetime.now(timezone.utc) - at).total_seconds() <= 120:
+            pending.append(digest([header, item['call_id'], event['timestamp'], witness]))
+    require(len(pending) <= 1)
+    return pending[0] if pending else None
 
 
 def reviewer_history(original, state, doc, reply, request):
@@ -2440,6 +2477,55 @@ def _library_restore_preview(path, binding, rows):
     return changes
 
 
+def _library_asset_checks(root, cases):
+    """Compare tracked test references on request. No scripts, hooks, filters or network."""
+    git = ['/usr/bin/git', '--no-replace-objects', '-c', 'core.hooksPath=/dev/null',
+           '-c', 'core.fsmonitor=false', '-C', str(root)]
+    env = dict(PATH='/usr/bin:/bin', GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='',
+               GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_LITERAL_PATHSPECS='1')
+
+    def run(*args, data=None):
+        return subprocess.check_output([*git, *args], env=env, timeout=8, input=data, stderr=subprocess.DEVNULL)
+
+    def blob(revision, ref):
+        require(re.fullmatch('[a-f0-9]{40}', revision))
+        record = run('ls-tree', '-z', revision, '--', ref)
+        info, name = record.split(b'\t')
+        mode, kind, oid = info.split()
+        require(name == os.fsencode(ref) + b'\0' and mode in (b'100644', b'100755') and kind == b'blob')
+        return mode, oid
+
+    def compare(revision, ref):
+        if not ref:
+            return 'NO_REFERENCE'
+        require(re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', ref)
+                and all(not part.startswith('.') for part in ref.split('/')))
+        path = root / ref
+        require(path.resolve(strict=True) == path)
+        mode, oid = blob(head, ref)
+        if run('hash-object', '--no-filters', '--stdin', data=read(path, 16*1024*1024)).strip() != oid:
+            return 'LOCAL_CHANGE'
+        if bool(path.stat().st_mode & 0o100) != (mode == b'100755'):
+            return 'LOCAL_CHANGE'
+        return 'SAME_FILE' if blob(revision, ref) == (mode, oid) else 'CHANGED'
+
+    head = run('rev-parse', 'HEAD').decode().strip()
+    checks, cache = [], {}
+    for case in cases:
+        for version in case['versions']:
+            for source in version['sources']:
+                key = source['candidate'], source['executableRef']
+                if key not in cache:
+                    try:
+                        cache[key] = compare(*key)
+                    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+                        cache[key] = 'UNAVAILABLE'
+                checks.append(dict(case=case['id'], version=version['version'], source=source['source'],
+                                   ref=key[1], original=key[0], current=head, status=cache[key], executed=False))
+    require(run('rev-parse', 'HEAD').decode().strip() == head)
+    return checks
+
+
 def project_library(args):
     """Project only opt-in summaries. All reviewer operations stay in project_entry."""
     from obligations import library_cases, PROFESSIONAL_TYPES
@@ -2456,6 +2542,7 @@ def project_library(args):
     require((args.approve is not None) == (args.share is not None))
     require(len(args.search) <= 240 and (not args.test_type or args.test_type.upper() in PROFESSIONAL_TYPES))
     require(not (mission or args.restore_preview) or not (args.search or args.priority or args.test_type or args.updated))
+    require(not args.check_assets or not (mission or args.restore_preview or args.export))
     try:
         project = revision_at(root, root, project_key=True)
     except subprocess.SubprocessError as error:
@@ -2546,6 +2633,8 @@ def project_library(args):
                 selected.append(case)
         result.update(status='AVAILABLE' if shares else 'EMPTY', cases=selected, matched=len(selected),
                       visibleTotal=len(cases), approvedSources=len(shares))
+        if args.check_assets:
+            result['assetChecks'] = _library_asset_checks(root, selected)
         if args.export:
             require(selected)
             result['export'] = _library_export(args.export, binding, selected)
