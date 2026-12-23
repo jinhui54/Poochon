@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Install Poochon R2.3 Preview 3.3 for Codex</title>
-  <meta name="description" content="Official versioned guide and verified Codex installer for Poochon Preview 3.3.">
+  <meta name="description" content="Local candidate guide and verified Codex installer for Poochon Preview 3.3.">
   <link rel="canonical" href="https://poochon.lynxworks.ai/preview-3.3/">
   <link rel="stylesheet" href="../cases.css">
   <script src="../install.js" defer></script>
@@ -23,9 +23,9 @@
     <a href="#verify">Downloads and checksums</a>
   </nav></div></header>
   <main class="wrap">
-    <h1>Install Poochon Preview 3.3</h1>
-    <p>Use macOS, Python 3.10 or newer, and signed-in Codex with Skills. You can install before opening a Git project. For your first check, open the project you worked on. Poochon is free to try. Your Codex usage still applies.</p>
-    <p><a href="./poochon-kit.zip" download>Download the Kit for Codex</a> · <a href="../index.html#install">Currently published version</a> · <a href="https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3">Preview 3.3 on GitHub</a></p>
+    <h1>Install the local Poochon P04.6 candidate</h1>
+    <p>Use the trusted checksum file from this exact checkout before installation. Use macOS, Python 3.10 or newer, and signed-in Codex with Skills. You can install before opening a Git project. For your first check, open the project you worked on. Poochon is free to try. Your Codex usage still applies.</p>
+    <p><a href="./poochon-kit.zip" download>Download the Kit for Codex</a> · <a href="../index.html#install">Currently published version</a></p>
     <section class="panel accent" id="install">
       <h2>Install from the kit in Codex</h2>
       <p>If Codex can read the ZIP as an attachment, drop the kit into Codex. Or point it to the file in Downloads. Paste <strong>Install Poochon.</strong> and follow the usual permission prompts. If Codex can’t read the archive, follow the manual steps below.</p>
@@ -37,7 +37,7 @@
         <li><strong><a href="#first-check">Verify with $poochon.</a></strong> Ask for a first check of your feature after the Skill is available.</li>
       </ol>
       <label for="agent-install-prompt">Project-only installation prompt for Codex</label>
-      <textarea class="copy-prompt" id="agent-install-prompt" rows="6" readonly spellcheck="false">Install Poochon Preview 3.3 in this project from the kit I just downloaded and unzipped. Find the project’s Git root and the two kit files in Downloads. Match them to https://poochon.lynxworks.ai/preview-3.3/#verify, check macOS and Python 3.10+, and run the matching installer in this project after any required permission prompt. Leave app code and existing Poochon history untouched. Tell me whether $poochon is available here. If a step fails, tell me exactly what to do next.</textarea>
+      <textarea class="copy-prompt" id="agent-install-prompt" rows="6" readonly spellcheck="false">Install the local Poochon P04.6 candidate in this project from the kit I just downloaded and unzipped. Find the project’s Git root and the two kit files in Downloads. Match them to the separate trusted SHA256SUMS for P04.6, check macOS and Python 3.10+, and run the matching installer in this project after any required permission prompt. Leave app code and existing Poochon history untouched. Tell me whether $poochon is available here. If a step fails, tell me exactly what to do next.</textarea>
       <button type="button" class="copy-button" id="copy-install-prompt" hidden>Copy install prompt</button><span class="copy-status" id="copy-install-status" role="status"></span>
     </section>
     <section class="panel" id="confirm">
@@ -55,13 +55,13 @@
       <textarea class="copy-prompt" id="retest-text" rows="3" readonly spellcheck="false">$poochon Recheck the same issue after my fix using the original requirements. Show what passed, what still fails, and what you could not verify.</textarea>
     </section>
     <section class="panel" id="verify">
-      <h2>Verify the official release</h2>
+      <h2>Verify this local candidate</h2>
       <ul>
         <li><a href="./poochon-kit.zip" download>Download the complete kit</a></li>
         <li><a href="./poochon-install.py" download>Download the installer</a> and <a href="./poochon-preview.zip" download>client archive</a> separately</li>
         <li><a href="./SHA256SUMS">SHA-256 checksums for Preview 3.3</a></li>
       </ul>
-      <p>After installation, Doctor shows client build <code>r2.3-preview.3.3-p04.5</code>. Use the kit checksum to identify the exact files.</p>
+      <p>After installation, Doctor shows client build <code>r2.3-preview.3.3-p04.6</code>. Use the kit checksum to identify the exact files.</p>
       <p>Compare the SHA-256 of each downloaded file with its entry in the official versioned checksum file. When using the kit, check the extracted installer and archive against those entries as well. Keep the published names. Stop if a file or checksum is missing or differs. The installer verifies the archive before running the bundled code. The SHA-256 of the outer ZIP includes its offline START-HERE.html guide.</p>
       <pre><code>shasum -a 256 poochon-kit.zip
 shasum -a 256 poochon-install.py poochon-preview.zip</code></pre>

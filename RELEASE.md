@@ -1,6 +1,6 @@
-# R2.3 Preview 3.3
+# R2.3 Preview 3.3 local candidate P04.6
 
-Use the [versioned Codex guide](https://poochon.lynxworks.ai/preview-3.3/) and its matching [SHA-256 checksums](https://poochon.lynxworks.ai/preview-3.3/SHA256SUMS). The [named GitHub prerelease](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3) carries the same files. For the currently offered version, use the [official install entry](https://poochon.lynxworks.ai/#install). GitHub’s latest stable release endpoint does not list prereleases. The kit contains a pinned installer and its local client archive. After installation, Doctor shows client build `r2.3-preview.3.3-p04.5`. Use the versioned kit checksum to identify the exact payload.
+Check the [local candidate guide](INSTALL.md) and [matching manifest](site/preview-3.3/SHA256SUMS). The public release has not changed. For the currently offered version, use the [official install entry](https://poochon.lynxworks.ai/#install). GitHub’s latest stable release endpoint does not list prereleases. The kit contains a pinned installer and its local client archive. After installation, Doctor shows client build `r2.3-preview.3.3-p04.6`. Use the versioned kit checksum to identify the exact payload.
 
 The installation guide offers one instruction to give Codex. The installer detects an unchanged Preview 3.2 install and can explicitly upgrade it on macOS. It preserves local Mission history and rejects custom or unrecognized files. Doctor reports the installed file set and client invocation. It distinguishes known facts from unverified host, isolation and reviewer capabilities. Its optional online probe reads only the public version endpoint.
 

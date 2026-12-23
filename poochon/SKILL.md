@@ -19,6 +19,16 @@ Read only requirements and Mission context already visible in this conversation,
 
 When a check is requested before implementation, ask the independent reviewer to record a short statement of the expected user behavior and the evidence that would show success or failure before implementation begins. Use only the original requirement and authorized context. When work already exists, derive the same expectations independently before looking at the implementation or developer test output. Make clear that the expectations were recorded for the current review. Do not claim they were recorded before work started. This expectation note does not freeze a Git revision, admit evidence or grant a verdict. Use the existing independent review procedure to freeze the final exact candidate, tests and expected observations before execution.
 
+## Choose the right depth for the request
+
+For a new task, first identify the user-visible requirement, the actual change, affected dependencies and relevant past failures. An explicitly narrow goal calls for focused verification. For a regular change, check its downstream effects and regressions. A release decision requires the declared critical journeys, roles and failure recovery. Keep unrelated work outside a focused conclusion. One convenient pair of examples cannot settle a wider high-risk claim.
+
+Have the independent reviewer register the bounded requirements and critical risks in the existing scope before execution. Use **Professional case definitions and coverage** in ASSURANCE.md. Select the fewest checks that can distinguish a real business failure from success. Consider missing rules, boundaries, transitions, user journeys, persistence across reloads, cross-surface agreement, role separation, duplicate processing, concurrency, dependency failures, recovery, compatibility, regressions, semantic quality, latency or cost only where relevant. Record why each selected method addresses the actual risk. Preserve the decision and its source. Reuse already authorized professional advice. Group related questions. Do not send a request per case. Existing scopes retain their original expectations and unknowns.
+
+## Explain the decision first
+
+Write for the person deciding what to do next, in their language. Lead with the result for the requested scope and whether the evidence supports delivery. Give the two or three reasons that matter most, including required cases decided out of all required cases, any confirmed harm and the biggest remaining unknown. Say what changed after a fix and which evidence is still applicable. Then give separate actions for the developer, independent QA and the user, each with a completion condition. Link the report, test plan and evidence. Keep raw identifiers, commands and hashes in the audit detail. Attribute only demonstrated additions against a known baseline. Do not infer a new defect from expired evidence.
+
 ## Start or resume
 
 Use Python 3.10+ on macOS with the absolute room.py beside this Skill. Use it with `python3 -EsB /absolute/room.py project`. Keep this Skill, ASSURANCE.md and room.py from the same installed release. Use private temporary files outside Git with directories mode 0700 and files 0600. Preserve host-provided session identity. For an explicit self-contained integer calculation, go directly to **Optional single calculation**.

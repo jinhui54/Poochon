@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.5"
+BUILD = "r2.3-preview.3.3-p04.6"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 
 

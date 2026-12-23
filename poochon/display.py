@@ -880,8 +880,18 @@ def _quality_findings(projection):
             + facts(("Related case", _current_text(row.get("caseId"))),
                     ("Status", _current_text(states.get(row.get("state")))),
                     ("Cause", _current_text(row.get("cause"))),
+                    ("Repair verification", _current_value(row.get("repairObservedAt"))),
+                    ("Recurrence", _current_label(row.get("recurrenceStatus"))),
+                    ("Prior repair awaiting original evidence", _current_value(row.get("unverifiedRepairReceipt"))),
+                    ("Current evidence validity", _current_value(row.get("repairEvidenceValidity"))),
+                    ("Applies to this version", _current_value(row.get("currentApplicability"))),
+                    ("Current evidence assessment", _current_value(row.get("currentApplicabilityReason"))),
+                    ("Repair receipt", _current_value(row.get("repairReceipt"))),
                     ("Candidate with the original failure", _current_text(candidate.get("commit"))),
                     ("Independent receipt digest", _current_text(row.get("receipt"))))
+            + "".join(facts(("Earlier repair", _current_text(r["repair"])),
+                            ("New failure", _current_text(r["failure"])),
+                            ("Why the same root cause", _current_text(r["basis"]))) for r in row.get("recurrences", []))
             + "</article>"
         )
     return summary + "".join(entries)
@@ -1121,7 +1131,380 @@ def _quality_case_identity(row, *, include_target=False):
     return f'<p class="case-meta">{detail}</p>' if detail else ""
 
 
-def _current_business_cases(projection):
+# A report reads the admitted projection. It cannot change a verdict or admit evidence.
+def _reader_language(view):
+    rows = (view.get("businessObligations") or {}).get("obligations", [])
+    sample = " ".join(_case_name(r) for r in rows) or str(view.get("request") or "")[:320]
+    return len(re.findall(r"[\u3400-\u9fff]", sample)) >= min(8, max(2, len(sample) // 6))
+
+
+def _case_name(row):
+    return ((row.get("definition") or {}).get("businessTitle") or (row.get("case") or {}).get("title")
+            or row.get("objective") or (row.get("case") or {}).get("id") or row["id"])
+
+
+def _case_dimensions(row):
+    definition = row.get("definition") or {}
+    return (definition.get("priority", "Unknown"), row["status"],
+            definition.get("primaryTestType") or (row.get("case") or {}).get("type") or "Unknown")
+
+
+def _attention(row):
+    priority, status, _ = _case_dimensions(row)
+    risk = {"P00": 0, "P0": 1, "P1": 2, "P2": 3}.get(priority, 2)
+    if status in ("DEFERRED", "NOT_APPLICABLE"):
+        return 9, 0
+    if status == "PASS":
+        return 8, risk
+    return (risk if risk < 2 else 2, {"FAIL": 0, "BLOCKED": 1}.get(status, 2))
+
+
+def _rate(numerator, denominator):
+    return f"{numerator}/{denominator} ({numerator / denominator:.1%})" if denominator else "Unknown"
+
+
+def _metric(container, key):
+    value = container.get(key) or {}
+    if value.get("status") == "NOT_APPLICABLE":
+        return "N/A"
+    if value.get("status") != "KNOWN":
+        return "Unknown"
+    return _rate(value.get("numerator"), value.get("denominator"))
+
+
+def _short(value, limit=115):
+    words = " ".join((value or "").split())
+    return escape(words[:limit].rstrip() + ("…" if len(words) > limit else ""))
+
+
+def _case_summary(projection, zh):
+    rows = projection.get("obligations", [])
+    if not projection.get("scope"):
+        return ""
+    declared = set(projection.get("declaredRequired") or [])
+    passed = sum(r["id"] in declared and r["status"] == "PASS" for r in rows)
+    failed = sum(r["id"] in declared and r["status"] == "FAIL" for r in rows)
+    current = projection["scope"].get("candidateBound") is True
+    done = passed + failed
+    professional = projection.get("professional", {})
+    requirements = professional.get("requirements", {})
+    risks = professional.get("coreRisks", {})
+    def item(label, value):
+        if zh and value == "Unknown":
+            value = "未知"
+        return f'<div><span>{label}</span><b>{value}</b></div>'
+    total = item("必验完成" if zh else "Required cases decided",
+                 _rate(done, len(declared)) if current else "Unknown")
+    if professional:
+        total = item("必验完成" if zh else "Required cases decided", _metric(professional["cases"], "requiredCompletion"))
+    registered = f"{len(rows)} 条登记" if zh else f"{len(rows)} registered"
+    metrics = [
+        ("已裁决必验通过率" if zh else "Pass rate of decided cases", _metric(professional["cases"], "adjudicatedPass") if professional else (_rate(passed, done) if current else "Unknown")),
+        ("需求验证覆盖率" if zh else "Requirements verified", _metric(requirements, "verificationCoverage")),
+        ("需求满足率" if zh else "Requirements met", _metric(requirements, "satisfaction")),
+        ("核心风险验证覆盖率" if zh else "Critical risks checked", _metric(risks, "verificationCoverage"))]
+    states = [("PASS","通过"), ("FAIL","失败"), ("BLOCKED","阻塞"), ("NOT_RUN","未执行"),
+              ("NOT_VERIFIED","未验证"), ("DEFERRED","延后"), ("NOT_APPLICABLE","不适用")]
+    counts = []
+    for code, name in states:
+        size = sum(r["status"] == code for r in rows)
+        if code == "NOT_RUN" and not size and any(row.get("reason") in ("AWAITING_FREEZE","AWAITING_EVIDENCE") for row in rows):
+            size = "未知" if zh else "Unknown"
+        if size or code != "NOT_APPLICABLE":
+            counts.append(f'<span>{name if zh else code.replace("_", " ").title()} <b>{size}</b></span>')
+    note = ""
+    if not current:
+        note = "当前版本尚未重新绑定原范围。" if zh else "This scope is not bound to the current revision."
+    elif not done:
+        note = "尚无有效的必验结论。" if zh else "No required case has a current decision."
+    if not professional:
+        note += (" 原登记缺少完整需求和核心风险清单。" if zh else
+                 " The original record has no confirmed requirements or risk inventory.")
+    return ('<div class="completion">' + total + '<div class="distribution"><b>' + registered + '</b>'
+            + "".join(counts) + '</div></div><div class="rates">'
+            + "".join(item(*pair) for pair in metrics) + '</div>'
+            + (f'<p class="case-meta">{note}</p>' if note else ''))
+
+
+def _reason_and_next(view, projection, context, zh):
+    verdict = view.get("verdict")
+    rows = sorted(projection.get("obligations", []), key=_attention)
+    required = [r for r in rows if r.get("required")]
+    pending = [r for r in required if r["status"] not in ("PASS", "FAIL")]
+    failed = next((r for r in rows if r["status"] == "FAIL"), None)
+    standard = _current_text(_quality_next(view, context))
+    if view.get("attachmentGaps") or view.get("status") in ("INPUT_CHANGED","EVIDENCE_UNAVAILABLE"):
+        return (("原始材料缺失或已变化。需要先核对来源，保留此前结论。" if zh else
+                 "Some original material is missing or changed. Check its source before relying on the result."),
+                "Poochon · 找回并核验原记录，无法核验的范围继续保留限制。" if zh else standard)
+    if failed:
+        subject = _short(_case_name(failed)).rstrip("。.")
+        risk = _short(failed.get("risk") or failed.get("objective"))
+        issue = (f"未通过的检查是「{subject}」。影响范围见下方失败记录。" if zh else
+                 f"Failed check: {subject}. See the difference between the expected and observed results below.")
+        if risk:
+            issue = (f"「{subject}」未满足预期。需要防止的后果是{risk.rstrip('。')}。" if zh else
+                     f"Failed check: {subject}. Risk: {risk.rstrip('.')}.")
+        if failed.get("reason") == "CONFLICT" or not _quality_admitted(failed):
+            return issue, ("Poochon · 先核验保留的失败和同版本证据，不能用较新的通过记录抵消失败。" if zh else
+                           "Poochon · Resolve the retained failure against the original evidence before assigning a fix.")
+        return issue, ("Codex · 定位第一处偏差，修复后由 Poochon 按相同预期独立复验。" if zh else
+                       "Codex · Trace the first difference. After the fix, ask Poochon to verify the same requirement.")
+    if verdict == "FAIL":
+        return (("原有独立检查仍有失败。其他通过项不能消除这一差异。" if zh else
+                 "The original independent check failed. Other passing checks do not resolve it."),
+                "Codex · 先查原始失败，改动后由独立评审按原预期复验。" if zh else standard)
+    if projection.get("openScope") and projection.get("scope"):
+        return (("这份计划对应此前版本。原有结论不能直接用于当前版本。" if zh else
+                 "The plan belongs to a different revision. Its results cannot establish readiness here."),
+                "Poochon · 核对当前改动与影响，重新绑定适用案例。" if zh else
+                "Poochon · Review the changes and bind the relevant cases to this revision.")
+    if pending:
+        stale = sum(r.get("reason") in ("EVIDENCE_EXPIRED", "EVIDENCE_INVALIDATED") for r in pending)
+        production = [r for r in pending if r.get("reason") == "PRODUCTION_AUTHORITY_UNVERIFIED"]
+        subject = _short(_case_name(pending[0])).rstrip("。.")
+        if stale and production:
+            blocked = sum(r["status"] == "BLOCKED" for r in pending)
+            return ((f"{blocked} 项必验受阻，其中 {len(production)} 项缺少生产执行授权或独立读回依据。另有 {stale} 项证据需要复核，尚无依据认定缺陷复发。" if zh else
+                     f"{blocked} required checks are blocked, including {len(production)} awaiting production authority or independent readback. {stale} need evidence revalidation. Expiry alone does not establish recurrence."),
+                    "项目负责人先核对已有操作和授权。Poochon 复核过期证据，不重复提交生产操作。" if zh else
+                    "Owner · Confirm prior operations and authority. Poochon should recheck stale evidence without repeating any production write.")
+        if stale:
+            reasons = (f"{stale} 项证据已到期或无法核实。历史复验仍保留，没有新的失败就不能认定缺陷复发。" if zh else
+                       f"{stale} required checks need fresh or restored evidence. That does not show a defect returned.")
+            return reasons, ("Poochon · 先核对原件、适用版本和有效期，仅补必要的独立验证。" if zh else
+                             "Poochon · Check the original evidence, version and validity window before repeating any check.")
+        if production:
+            return ((f"{len(pending)} 项必验尚缺结论，其中 {len(production)} 项缺少可信的生产执行或独立读回依据。已有结果不能证明实际交付。" if zh else
+                     f"{len(pending)} required checks remain undecided. {len(production)} need authorized production evidence and independent readback."),
+                    "项目负责人核对现有授权，独立评审先确认原操作状态。不要重复提交。" if zh else
+                    "Owner and reviewer · Check existing authority and read back any prior operation before acting.")
+        return ((f"仍有 {len(pending)} 项必验缺少结论。优先核实「{subject}」。" if zh else
+                 f"{len(pending)} required checks still need a decision. Start with {subject}."),
+                "Poochon · 按下方前置条件和原判据补验，先解除阻塞。" if zh else standard)
+    profile = projection.get("professional") or {}
+    for kind in ("requirements", "coreRisks"):
+        inventory = profile.get(kind)
+        if not inventory:
+            continue
+        unresolved = [item for item in inventory["items"] if item["status"] == "NOT_VERIFIED"]
+        if not inventory["confirmedComplete"] or unresolved:
+            issue = _short(unresolved[0]["title"]) if unresolved else ("本轮范围" if zh else "the scope of this change")
+            return ((f"已完成的检查不足以确认全部要求。仍需核实「{issue}」。" if zh else
+                     f"The existing checks leave a gap. Confirm {issue}."),
+                    "Poochon · 请独立评审核对本轮清单，补齐缺失的必验案例并按原预期取证。" if zh else
+                    "Poochon · Confirm the inventory with the reviewer. Add missing required checks before testing against the original criteria.")
+    if verdict == "PASS":
+        return (("已确认的必验范围通过。结论仅适用于本轮列出的行为与环境。" if zh else
+                 "All required checks passed for the agreed scope. This conclusion applies only to the listed behavior and environment."),
+                "项目负责人确认交付范围，保留未评估事项。" if zh else
+                "Owner · Confirm whether the checked scope is sufficient for your intended delivery.")
+    if view.get("scopedVerdict") == "PASS" or any(r["status"] == "PASS" for r in rows):
+        return (("已核对的部分符合预期。完整范围或其余必要证据仍待确认。" if zh else
+                 "The checked behavior matched the expectation. The full scope or remaining evidence still needs review."),
+                "Poochon · 核实未覆盖的要求及原对照，保留已通过部分。" if zh else standard)
+    return (("当前还没有可用于交付的独立结论。请查看下方仍缺的依据。" if zh else
+             "There is no independent result for delivery yet. Review what is still missing below."),
+            "Poochon · 根据已有授权和原要求，继续核对缺失的计划或证据。" if zh else standard)
+
+
+def _reader_summary(view, projection, context, topic, execution_status, zh):
+    verdict = view.get("verdict")
+    scope = projection.get("scope") or projection.get("declaredRequired")
+    mode = (projection.get("professional") or {}).get("strategy")
+    decision = {"PASS":("通过","Passed"),"FAIL":("不通过","Failed"),
+                "PARTIAL":("部分通过","Partially verified")}.get(verdict, ("尚未验证","Not verified"))[not zh]
+    reason, action = _reason_and_next(view, projection, context, zh)
+    recommend = _current_release_recommendation(view, scope)
+    if zh:
+        recommend = ("本次专项检查通过，未评估整体发布。" if mode == "FOCUSED" else "仅限已验范围，交付由业务负责人决定。") if verdict == "PASS" else (
+            "暂缓交付，先排除已确认的失败。" if verdict == "FAIL" else "目前缺少足够的交付依据，暂不建议放行。")
+    elif mode == "FOCUSED" and verdict == "PASS":
+        recommend = "This focused check passed. Wider release readiness was not assessed."
+    audit = ('<details class="compact"><summary>' + ("状态与观测明细" if zh else "Execution and observation details")
+             + '</summary><div class="summary-facts">'
+             + f'<p><strong>Execution</strong>{_current_state(execution_status, code=True)}</p>'
+             + f'<p><strong>Business acceptance</strong>{_current_state(view.get("acceptance"), code=True)}</p>'
+             + _current_result_counts(view, projection) + '</div><p>' + _current_text(_quality_next(view, context)) + '</p></details>')
+    labels = ("本轮主题", "测试结论", "发布建议", "下一步") if zh else ("Business topic", "Overall verdict", "Release recommendation", "Next step")
+    findings = {r["id"]: r["state"] for r in projection.get("findings", [])}
+    confirmed = sum(s in ("RESOLVED","OPEN") for s in findings.values())
+    repaired = sum(s == "RESOLVED" for s in findings.values())
+    headline = (f"历史确认 {confirmed} 个缺陷，已复验修复 {repaired} 个。" if zh else
+                f"{confirmed} confirmed findings on record, {repaired} resolved on retest.") if confirmed else ""
+    confirmed_again = sum(r.get("recurrenceStatus") == "CONFIRMED" for r in projection.get("findings", []))
+    if confirmed_again:
+        headline += f"已独立确认 {confirmed_again} 个缺陷复发。" if zh else f" Confirmed recurrences · {confirmed_again}."
+    return ('<section class="summary">' + (f'<p class="case-meta"><b>{labels[0]}</b> · {_short(topic)}</p>' if topic else "")
+            + f'<h2 class="case-meta">{labels[1]}</h2><p class="verdict {_QUALITY_STATES.get(verdict, (None, "pending"))[1]}">{decision}</p>'
+            + f'<p>{reason}</p>' + (f'<p>{headline}</p>' if headline else '') + _case_summary(projection, zh) + audit
+            + f'<div class="next"><h3>{labels[2]}</h3><p>{recommend}</p><h3>{labels[3]}</h3><p>{action}</p></div></section>')
+
+
+def _case_key(row):
+    return (row.get("case") or {}).get("id") or row["id"]
+
+
+def _case_prose(row, zh):
+    definition = row.get("definition")
+    if not definition:
+        return ""
+    method = definition["method"]
+    labels = (("业务场景", "案例版本", "测试目的", "测试数据", "预期结果", "专业方法", "选用依据", "需求", "核心风险", "现有执行资产")
+              if zh else ("Business case", "Definition version", "Purpose", "Data", "Expected outcome",
+                          "Method", "Why this method", "Requirements", "Critical risks", "Existing test reference"))
+    values = (definition["businessTitle"], str(definition["version"]), definition["purpose"], definition["data"],
+              definition["expected"], method["name"].replace("_"," ").title(), method["reason"],
+              ", ".join(definition["requirementIds"]), ", ".join(definition["coreRiskIds"]), definition.get("executableRef"))
+    return facts(*[(key, _current_text(value)) for key, value in zip(labels, values) if value])
+
+
+def _contribution(view, projection, zh):
+    rows = projection.get("obligations", [])
+    findings = {item["id"]: item for item in projection.get("findings", [])}
+    confirmed = [r for r in findings.values() if r["state"] in ("OPEN","RESOLVED")]
+    fixed = sum(r["state"] == "RESOLVED" for r in confirmed)
+    accepted = [r for r in rows if _quality_admitted(r) and r["status"] in ("PASS","FAIL")]
+    items = []
+    if any(f.get("recurrenceStatus") == "NEEDS_REVIEW" for f in confirmed):
+        items.append("新的失败证据已保留，是否属于相同根因还需独立复核。" if zh else
+                     "New failure evidence is retained. The reviewer still needs to establish whether the root cause matches.")
+    if any(f.get("unverifiedRepairReceipt") for f in findings.values()):
+        items.append("曾有修复回执，但原件无法核实。请先恢复原始证据。" if zh else
+                     "A repair was recorded but the original cannot be verified. Restore the original evidence first.")
+    if any(f.get("currentApplicability") == "UNKNOWN" for f in confirmed if f["state"] == "RESOLVED"):
+        items.append("历史修复仍有记录，但新版本或当前时点仍需验证。" if zh else
+                         "The repair remains on record. Its applicability now needs verification.")
+    if accepted:
+        items.append(("有有效证据的业务检查包括" if zh else "Independently checked ")
+                     + ("、" if zh else " · ").join(_case_name(r)[:82] for r in sorted(accepted, key=_attention)[:2]))
+    elif view.get("checks"):
+        items.append("独立比对了原对照与变体的实际观测，详见下方差异。" if zh else
+                     "The independent comparison checked the original and changed behavior. See observations below.")
+    selected = next((r for r in sorted(rows, key=_attention) if r.get("definition")), None)
+    if selected:
+        method = selected["definition"]["method"]
+        items.append(f'{_case_key(selected)} · {method["name"].replace("_"," ").title()} · {method["reason"]}')
+    elif fixed:
+        items.append(("已解决的问题包括" if zh else "Resolved on retest · ") +
+                     ("、" if zh else " · ").join(r["title"] for r in confirmed if r["state"] == "RESOLVED")[:185])
+    elif not accepted and rows:
+        items.append(("关键待查范围包括" if zh else "Still to verify ")
+                     + ("、" if zh else " · ").join(_case_name(r)[:82] for r in sorted(rows, key=_attention)[:2]))
+    unknown = ("缺少同版本开发自测清单，新增覆盖及独立新增缺陷数未知。" if zh else
+               "Additional coverage and newly discovered defects are unknown without a matching developer self-test baseline.")
+    if not items:
+        return ""
+    return ('<section><h2>' + ("本次质量工作与历史发现" if zh else "What the independent checks established") + '</h2>'
+            + _quality_list(items[:4]) + '<p class="case-meta">' + unknown + '</p></section>')
+
+
+def _instructions(projection, zh):
+    rows = sorted(projection.get("obligations", []), key=_attention)
+    pending = [r for r in rows if r.get("required") and r["status"] not in ("PASS","NOT_APPLICABLE","DEFERRED")]
+    def production(row):
+        return (row.get("environment") or (row.get("evidencePolicy") or {}).get("environment")) == "PRODUCTION"
+    def keys(subset):
+        return ", ".join(escape(_case_key(r)) for r in subset if re.fullmatch(r"[A-Za-z0-9._:-]+", _case_key(r)))
+    def task(role, instruction, records):
+        priority = _case_dimensions(records[0])[0]
+        return (f'<article><h3>{role} · {escape(priority)}</h3><p>{_short(_case_name(records[0]))}</p>'
+                + f'<p class="task" tabindex="0">{instruction}</p></article>')
+    work = []
+    failures = [r for r in rows if r["status"] == "FAIL" and r.get("reason") == "ADMITTED_FAILURE"
+                and _quality_admitted(r) and r.get("environment") == "ISOLATED"]
+    if failures:
+        labels = keys(failures)
+        work.append(task("Codex", (
+            f"在隔离项目检查 {labels} 已接纳的失败和第一处预期偏差。只在获准的本地范围修复，保留原判据。提交修复版本及回归结果给独立评审，不访问生产。"
+            if zh else f"Trace the first expected vs. actual difference for {labels} in the admitted failures. Fix only within approved local scope. Keep original expectations. Return the candidate and regression evidence for independent retest. No production access."), failures))
+    if pending:
+        labels = keys(pending)
+        work.append(task("Poochon", (
+            f"$poochon 继续当前任务，逐项核对 {labels} 的未决原因、原判据与证据。只在已授权的隔离环境补验，未获授权或原件不足的事项保留限制。返回每项独立结论及剩余缺口，不执行生产操作。"
+            if zh else f"$poochon Continue this task. Check prerequisites, criteria and existing evidence for {labels}. Verify only necessary gaps in the authorized isolated environment. Return independent results or the specific missing evidence for each. No production actions."), pending))
+    held = [r for r in pending if production(r)]
+    if held:
+        work.append('<article><h3>' + ("你 · 授权边界" if zh else "You · Authority") + '</h3><p>' + keys(held)
+                    + (" 需确认已有操作状态及独立只读核验资格。授权和证据均核实前保留阻塞，不重复写入。" if zh else
+                       " require confirmation of prior operations and independent read-only access. Keep blocked until both authority and evidence are verified. Do not repeat writes.") + '</p></article>')
+    deferred = [r for r in rows if r["status"] == "DEFERRED"]
+    if deferred:
+        work.append('<article><h3>' + ("延后事项" if zh else "Deferred work") + '</h3>'
+                    + _quality_list([_case_key(r) + " · " + _case_name(r) for r in deferred]) + '</article>')
+    if not work:
+        return ""
+    hint = ("选中指令即可复制。交接不改变权限。" if zh else "Select task text to copy. Existing permissions still apply.") if pending or failures else ""
+    return '<section><h2>' + ("谁来处理" if zh else "Who acts next") + '</h2><p class="case-meta">' + hint + '</p>' + "".join(work) + '</section>'
+
+
+def _professional_process(projection, zh):
+    profile = projection.get("professional", {})
+    rows = projection.get("obligations", [])
+    mode = {"FOCUSED":("专项验证","Focused verification"),"CHANGE":("变更验收","Change assurance"),
+            "RELEASE":("发布验收","Release assurance")}.get(profile.get("strategy"), ("未记录","Unknown"))[not zh]
+    title = "风险与测试策略" if zh else "Risk and test strategy"
+    lines = [f'<section><h2>{title} · {mode}</h2>']
+    for kind, label in (("requirements","需求" if zh else "Requirements"),("coreRisks","核心风险" if zh else "Critical risks")):
+        inventory = profile.get(kind, {})
+        status = _metric(inventory, "verificationCoverage")
+        if zh:
+            status = {"Unknown":"未知","N/A":"不适用"}.get(status, status)
+        description = label + " · " + status
+        if kind == 'requirements':
+            rate = _metric(inventory, "designCoverage")
+            description += (" · 设计覆盖 " + ("未知" if rate == "Unknown" else rate) if zh else " · Design coverage " + rate)
+        lines.append(f'<h3>{description}</h3>')
+        if inventory.get("emptyReason"):
+            lines.append('<p>' + _current_text(inventory["emptyReason"]) + '</p>')
+        lines.append(_quality_list([f'{entry["id"]} · {entry["title"]} · {entry["status"]} · '
+                                   + (", ".join(entry["caseIds"]) or ("未关联必验案例" if zh else "No required case mapped"))
+                                   for entry in inventory.get("items", [])]))
+    chosen = []
+    for row in rows:
+        definition = row.get("definition") or {}
+        method = definition.get("method")
+        if method:
+            chosen.append(f'{_case_key(row)} · {method["name"].replace("_", " ").title()} · {method["reason"]} · {row["status"]}')
+    if chosen:
+        lines.append('<details><summary>' + ("选择依据及结果" if zh else "Methods, rationale and outcome") + '</summary>' + _quality_list(chosen) + '</details>')
+    if rows:
+        frozen = sum(bool(row.get("challenge") or row.get("planFreeze")) for row in rows)
+        admitted = sum(bool(_quality_admitted(row)) for row in rows)
+        lines.append(f'<p>已冻结判据 {frozen} 项，当前有正式证据 {admitted} 项。单独的设计交叉评审和跨任务复用数量未知。</p>' if zh else
+                     f'<p>{frozen} cases have frozen criteria. {admitted} have admitted evidence. Separate design cross-review and cross-task reuse counts are unknown.</p>')
+    return "".join(lines) + '</section>'
+
+
+def _process_summary(view, projection, zh):
+    design = view.get("designReceipt") or {}
+    remote = design.get("source") == "REMOTE_QI"
+    actual = sum(len(_quality_admitted(r)) for r in projection.get("obligations", []))
+    timings = {item["label"]:item["value"] for item in view.get("processTiming", []) if item.get("label") and "value" in item}
+    rows = []
+    if remote:
+        count = len(design.get("uses") or [])
+        rows.append(("Private QI", (f"沿用原设计中记录的 {count} 项方法建议。是否增加检出需对照证据。" if zh else
+                                   f"The design receipt identifies {count} method references. Their incremental value needs a baseline.")))
+    if actual:
+        rows.append(("宿主与独立评审" if zh else "Host and independent reviewer",
+                    (f"当前有 {actual} 份已接纳的执行与核验记录。" if zh else f"{actual} current execution and review receipts were admitted.")))
+    if projection.get("scope"):
+        rows.append(("Poochon", "按原判据核对当前版本与证据。过期的通过记录只保留在历史中。" if zh else
+                     "Checked the registered criteria against current evidence. Expired passes remain historical."))
+    for key, title, unit in (("Total native host execution","宿主执行合计","s"),
+                             ("Total independent rerun or readback","独立复跑或读回","s"),
+                             ("Remote QI requests for this report","本次报告新请求",""),
+                             ("Actual cost","任务实际费用","USD")):
+        if key in timings or key == "Actual cost":
+            rows.append((title if zh else key, (metric(timings[key], " "+unit) if key in timings else ("未知" if zh else "Unknown"))))
+    if not rows:
+        return ""
+    return '<section><h2>' + ("工作分工与用量" if zh else "Contributions and cost") + '</h2>' + facts(*rows) + '</section>'
+
+
+
+def _current_business_cases(projection, zh=False):
     rows = projection.get("obligations", [])
     declared = projection.get("declaredRequired")
     if not rows and declared is None:
@@ -1165,21 +1548,68 @@ def _current_business_cases(projection):
                  ("Scope rationale", _current_value(scope.get("reason")))) if scope else "")
         + '</section>'
     )
-    cards = []
-    for row in rows:
+    cards, filters, rules = [], [], []
+    dimensions = [_case_dimensions(r) for r in rows]
+    labels = ("优先级", "结果", "类型") if zh else ("Priority", "Result", "Type")
+    tokens = {}
+    for index, name in enumerate(labels):
+        options = []
+        for slot, value in enumerate(sorted({d[index] for d in dimensions})):
+            token = f"f{index}v{slot}"
+            tokens[index, value] = token
+            options.append(f'<option value="{token}">{escape(value.replace("_"," "))}</option>')
+            rules.append(f'.cases:has(option[value="{token}"]:checked) .case:not(.{token})' + '{display:none}')
+        if len(options) > 1:
+            filters.append(f'<label>{name}<select data-d="{index}"><option value="">{"全部" if zh else "All"}</option>' + "".join(options) + '</select></label>')
+    for row in sorted(rows, key=_attention):
         bound = _quality_admitted(row)
         title, objective = (row.get("case") or {}).get("title"), row.get("objective")
         description = f'<p class="lines">{text(objective)}</p>' if title and objective and title != objective else ""
-        conclusion = description + _current_case_status(row) + _current_obligation_assertions(row)
+        conclusion = _current_case_status(row) + description + _case_prose(row, zh)
+        if row.get("risk"):
+            conclusion += '<p><b>' + ("风险" if zh else "Risk") + '</b> · ' + text(row["risk"]) + '</p>'
+        if row.get("steps"):
+            conclusion += '<h3>' + ("步骤" if zh else "Steps") + '</h3>' + _quality_list(row["steps"])
         if row.get("scopeStatus") in ("OPTIONAL", "REQUIRED") and not row.get("challenge"):
             conclusion += ('<p>The test plan is frozen. The execution challenge is pending.</p>' if row.get("planFreeze")
                            else '<p>The test plan is awaiting the independent reviewer’s freeze.</p>')
+        conclusion += _current_obligation_assertions(row)
         notes = [r.get("restrictions") for r in bound if r.get("restrictions")]
         if notes:
             conclusion += '<p>Evidence limits</p>' + _quality_list(list(dict.fromkeys(notes)))
-        cards.append(f'<article><h3>{escape(_current_case_title(row))}</h3>{_current_case_metadata(row)}{conclusion}</article>')
-    detail = ('<section><h2>Current acceptance cases</h2>' + "".join(cards) + '</section>') if cards else ""
-    return coverage + detail
+        earlier = [r for r in projection.get("history", []) if r["id"] == row["id"]]
+        if earlier or row.get("receipts") or row.get("prerequisites"):
+            audit = _quality_obligation_plan(row, english=not zh) if row.get("challenge") or row.get("planFreeze") else ""
+            audit += _quality_obligation_evidence(dict(row, receipts=bound), english=not zh)
+            audit += ('<p>完整历史和原始证据见「质量过程」。</p>' if zh else
+                      '<p>See Quality Process for the original evidence and prior versions.</p>')
+            conclusion += '<details><summary>' + ("前置条件、证据与历史" if zh else "Prerequisites, evidence and history") + '</summary>' + audit + '</details>'
+        priority, status, kind = _case_dimensions(row)
+        classes = " ".join(tokens[i,value] for i,value in enumerate((priority,status,kind)))
+        heading = _current_case_title(row) if not row.get("definition") else f"{_case_key(row)} · {_case_name(row)}"
+        cards.append(f'<details class="case {classes}"><summary>{_current_state(status)} · {escape(heading)}'
+                     + f'<small>{escape(priority)} · {escape(kind)}</small></summary>{_current_case_metadata(row)}{conclusion}</details>')
+    if not cards:
+        return coverage
+    for values in sorted(set(dimensions)):
+        relevant = [i for i in range(3) if len({d[i] for d in dimensions}) > 1]
+        match = "".join(f':has(select[data-d="{i}"] option:is([value=""],[value="{tokens[i,values[i]]}"]):checked)' for i in relevant)
+        rules.append(".cases" + match + " .empty{display:none}")
+    body = '<style>@media screen{' + "".join(rules) + '}</style><section class="cases"><h2>'
+    body += ("全部案例" if zh else "Current acceptance cases") + '</h2>'
+    matrix = []
+    for priority in ("P00","P0","P1","P2","Unknown"):
+        group = [state for rank,state,_ in dimensions if rank == priority]
+        if group or (priority != "Unknown" and projection.get("professional")):
+            results = " · ".join(f"{key.replace('_', ' ')} {group.count(key)}" for key in
+                                ("PASS","FAIL","BLOCKED","NOT_RUN","NOT_VERIFIED","DEFERRED","NOT_APPLICABLE") if key in group)
+            matrix.append(f'<p><b>{priority} · {len(group)}</b> {results}</p>')
+    body += '<details><summary>' + ("按风险分级" if zh else "Results by priority") + '</summary>' + "".join(matrix) + '</details>'
+    body += '<div class="filters">' + "".join(filters) + '</div>' + "".join(cards)
+    body += '<p class="empty">' + ("没有匹配项，请调整筛选。" if zh else "No match. Adjust your filters.") + '</p>'
+    body += '</section>'
+    return body + '<details><summary>' + ("范围及断言统计" if zh else "Scope and assertion counts") + '</summary>' + coverage + '</details>'
+
 
 
 def _current_case_title(row):
@@ -1529,12 +1959,20 @@ def render_obligation_artifact(view, kind):
     sections = [f'<section class="summary"><h2>当前候选</h2>{overview}{identity}</section>']
     if plan:
         sections.append(_quality_original(view.get("request")))
+        professional = projection.get("professional")
+        if professional:
+            for field, title_text in (("requirements", "本轮需求"), ("coreRisks", "核心风险")):
+                inventory = professional[field]
+                lines = [f'{i["id"]} · {i["title"]} · ' + ", ".join(i["caseIds"]) for i in inventory["items"]]
+                sections.append(f'<section><h2>{title_text}</h2>' + _quality_list(lines) +
+                                f'<p>{text(inventory.get("emptyReason") or ("清单已确认" if inventory["confirmedComplete"] else "范围待确认"))}</p></section>')
     for historical, rows in ((False, projection.get("obligations", [])), (True, projection.get("history", []))):
         for row in rows:
             heading = _quality_case_heading(row)
             revision = _quality_case_identity(row, include_target=historical)
             if plan:
                 detail = ('<p class="pending">历史版本</p>' if historical else "") + _quality_obligation_plan(row)
+                detail += _case_prose(row, True)
                 step_list = _quality_list(row.get("steps"))
                 if step_list:
                     detail += f'<article><h3>执行步骤</h3>{step_list}</article>'
@@ -1636,24 +2074,17 @@ def render_current_quality(view):
             ("Original remote outcome", outcome), ("Original model cost", cost), *pre_dispatch,
         ) + '</section>'
     request = view.get("request")
-    topic = request.strip().splitlines()[0] if isinstance(request, str) and request.strip() else None
-    if topic:
-        topic = re.split(r"(?<=[.!?])\s+|(?<=[。！？])", topic, maxsplit=1)[0]
-        topic = topic[:159].rstrip() + "…" if len(topic) > 160 else topic
-    acceptance_scope = scope or projection.get("declaredRequired")
-    summary = (
-        '<section class="summary"><h2>Overall verdict</h2>'
-        f'<p class="verdict">{_current_state(view.get("verdict"), code=True)}</p>'
-        '<div class="summary-facts">'
-        f'<p><strong>Execution</strong>{_current_state(execution_status, code=True)}</p>'
-        f'<p><strong>Business acceptance</strong>{_current_state(view.get("acceptance"), code=True)}</p>'
-        + _current_result_counts(view, projection) + '</div>'
-        + (f'<article><h3>Business topic</h3><p>{_current_text(topic)}</p></article>' if topic else '')
-        + '<div class="next"><h3>Release recommendation</h3>'
-        f'<p>{_current_release_recommendation(view, acceptance_scope)}</p></div>'
-        f'<article><h3>Next step</h3><p class="lines">{_current_text(_quality_next(view, context))}</p></article>'
-        + "</section>"
-    )
+    topic = None
+    if isinstance(request, str):
+        user_text = re.sub(r"\[\$poochon\]\([^\n]*?\)|\$poochon\b|&#(?:x20|32);", " ", request, flags=re.I)
+        for line in user_text.splitlines():
+            line = line.strip(" #*\t")
+            if not line or re.search(r"(?:/Users/|/home/|file:|\bmission-[0-9a-f]{12,})", line):
+                continue
+            topic = re.split(r"(?<=[.!?])\s+|(?<=[。！？])", line, maxsplit=1)[0]
+            break
+    zh = _reader_language(view)
+    summary = _reader_summary(view, projection, context, topic, execution_status, zh)
     attachment_gaps = view.get("attachmentGaps")
     attachment_items = [
         f"Original attachment {index + 1} is missing or changed." if type(index) is int and index >= 0 else index
@@ -1681,12 +2112,15 @@ def render_current_quality(view):
         '<h2 class="print-heading">Test Results</h2>' + summary
         + remote_details
         + (f'<section><h2>Attachment gaps</h2>{attached}</section>' if attached else "")
-        + _current_business_cases(projection)
-        + _current_comparison(view)
+        + _contribution(view, projection, zh)
         + _quality_result_links(view.get("artifactLinks"), current_links, current_legacy)
+        + _current_business_cases(projection, zh)
+        + _instructions(projection, zh)
+        + _current_comparison(view)
+        + '<details><summary>' + ("已确认缺陷、历史失败和复验" if zh else "Findings, previous failures and retests") + '</summary>'
         + _quality_historical_failures(projection)
         + _current_retest(view)
-        + _quality_defects_and_engineering(view, context, projection)
+        + _quality_defects_and_engineering(view, context, projection) + "</details>"
         + (f'<section><h2>Supplemental evidence and outstanding work</h2><p>These notes are outside the admitted evidence.</p>{observations}</section>' if observations else "")
     )
 
@@ -1724,6 +2158,11 @@ def render_current_quality(view):
     provenance = ('<section><h2>Business obligations and original evidence</h2>' + "".join(obligations) + '</section>') if obligations else ''
     work = (
         '<h2 class="print-heading">Quality Process</h2>'
+        + _professional_process(projection, zh)
+        + _process_summary(view, projection, zh)
+        + '<details><summary>' + ("原设计建议、执行时间与费用明细" if zh else "Design advice, execution time and cost details") + '</summary>'
+        + _quality_contribution(view, context) + '</details>'
+        + '<details><summary>' + ("原始需求、证据与技术记录" if zh else "Original request, evidence and technical audit") + '</summary>'
         + f'<section><h2>Mission and provenance</h2>{identity}</section>'
         + _quality_original(view.get("request"), english=True)
         + _quality_handoff(view)
@@ -1731,7 +2170,6 @@ def render_current_quality(view):
         + _quality_scope_history(projection.get("scopeHistory"), english=True)
         + _quality_reviewer_history(view.get("reviewerHistory"))
         + (f'<section><h2>Proposed test plan</h2>{assignment}</section>' if assignment else "")
-        + _quality_contribution(view, context)
         + _quality_qi_capabilities(view, context)
         + supplemental
         + _quality_historical_context(view.get("historicalContext"), links if scope else None,
@@ -1741,9 +2179,12 @@ def render_current_quality(view):
         + _quality_history(view.get("attempts"), attempts=True)
         + (f'<section><h2>Local evidence and historical reports</h2>{_quality_links(current_links, current_legacy, english=True)}</section>'
            if not scope else "")
+        + "</details>"
     )
     head = _QUALITY_DOCUMENT.replace('<html lang="zh-CN">', '<html lang="en">').replace(
         'Poochon 当前质量报告', 'Poochon Quality Report')
+    if zh:
+        head = head.replace('<html lang="en">', '<html lang="zh-CN">')
     return head + _QUALITY_TABS + f'<div id="outcome">{results}</div><div id="work">{work}</div></main></body></html>'
 
 
@@ -1754,6 +2195,17 @@ _QUALITY_DOCUMENT = """<!doctype html>
 <meta name="robots" content="noindex, nofollow"><title>Poochon 当前质量报告</title>
 <style>
 :root{color-scheme:light}
+.completion,.rates{display:grid;gap:.65rem;padding:.6rem 0}.completion{grid-template-columns:1fr 2fr;align-items:center}
+.completion b,.rates b,.case small{display:block}.completion>div:first-child b{font-size:1.2rem}
+.distribution{display:flex;flex-wrap:wrap;gap:.25rem .8rem}.distribution span{white-space:nowrap}.distribution span b{display:inline}
+.rates{grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid #d5dfe8}.rates span,.completion span{font-size:.84rem;color:#46596a}
+.compact summary{font-size:.89rem;color:#365674}.next p+h3{margin-top:.6rem}
+@media screen{@supports selector(:has(*)){.cases>.empty{display:block}}}.empty{display:none}.task{padding:.8rem;background:#f0f6fa;border-left:3px solid #225899;user-select:all}
+.case small{font-weight:450;margin-left:1.2rem}.filters{display:flex;flex-wrap:wrap;gap:.4rem}
+.filters label{gap:.35rem;padding:.35rem 0;border:0;font-size:.85rem}.filters select{padding:.45rem;border-radius:.38rem;border:1px solid #abbdcd;background:white;color:inherit}
+@media(max-width:42rem){.rates{grid-template-columns:repeat(2,1fr)}.completion{grid-template-columns:1fr}}
+
+
 *{box-sizing:border-box}
 body{margin:0;background:#f3f5f8;color:#182c40;font:16px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
 main{width:min(100%,54rem);margin:auto;padding:1.5rem 1.25rem 3rem}

@@ -935,7 +935,7 @@ def obligation_artifacts(folder, doc, revision, view, result=None):
                     available=False
                 links.append(dict(label=f"{obligation['id']} · {path.name}",kind='EXECUTION_EVIDENCE',
                                   sha256=evidence['sha256'],available=available,href=path.as_uri() if available else None))
-    fields=('id','revision','case','scopeStatus','objective','risk','sourceRefs','prerequisites','dependencies',
+    fields=('id','revision','case','definition','scopeStatus','objective','risk','sourceRefs','prerequisites','dependencies',
             'scope','statusReason','applicability','required','method','evidencePolicy','challenge','planDigest',
             'target','frozenAt','steps','oracle','script','source','evidenceRequirements','planFreeze')
     plans=[{key:row[key] for key in fields if key in row} for row in view['obligations']]
@@ -1017,6 +1017,11 @@ def assurance_handoff(result, view, comparison):
     complete=not view['openScope'] and not required_pending and (
         comparison['status'] in ('NONE','PASS','FAIL') or
         comparison['status']=='OPEN' and disposition.get('status') in ('DEFERRED','NOT_APPLICABLE'))
+    profile=view.get('professional') or {}
+    missing=[entry['id'] for name in ('requirements','coreRisks')
+             for entry in profile.get(name,{}).get('items',[]) if entry['status']=='NOT_VERIFIED']
+    incomplete=bool(profile) and (bool(missing) or not all(profile[k]['confirmedComplete'] for k in ('requirements','coreRisks')))
+    complete=complete and not incomplete
     state='COMPLETED' if complete else 'PARTIALLY_EXECUTED' if admitted else 'BLOCKED' if blocked else 'NOT_STARTED'
     if result.get('status')=='RESPONSE_UNKNOWN':
         action='Recover the existing design response by request ID before any new dispatch.'
@@ -1028,6 +1033,8 @@ def assurance_handoff(result, view, comparison):
         action=f"{blocked['recovery']}: {blocked['expected']}"
     elif view['openScope']:
         action='Have the independent reviewer register the complete acceptance scope.'
+    elif incomplete:
+        action='Review the bounded requirements and risks. Add missing required cases before further verification.'
     elif comparison['status'] in ('OPEN','FAILURE_UNRESOLVED') and not complete:
         action='Review the original comparison and preserve its evidence before determining its current disposition.'
     else:

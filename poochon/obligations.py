@@ -22,6 +22,8 @@ OBSERVATION = b'POOCHON_OBSERVATION '
 READBACK = b'POOCHON_READBACK '
 SCOPE_STATUSES = {'REQUIRED', 'OPTIONAL', 'DEFERRED', 'NOT_APPLICABLE'}
 CASE_TYPES = {'FUNCTION', 'INTEGRATION', 'API', 'E2E', 'SEMANTIC', 'VISUAL', 'PERSISTENCE'}
+PROFESSIONAL_TYPES = CASE_TYPES | {'UNIT', 'DATA', 'PERFORMANCE'}
+PRIORITIES = {'P00', 'P0', 'P1', 'P2'}
 
 
 def _load(value):
@@ -168,10 +170,66 @@ def _graph(dependencies):
     return order
 
 
+def _professional_input(scope):
+    professional = scope['professional']
+    require(type(professional) is dict and set(professional) == {'strategy', 'requirements', 'coreRisks'}
+            and professional['strategy'] in ('FOCUSED', 'CHANGE', 'RELEASE'))
+    inventories = {}
+    for kind in ('requirements', 'coreRisks'):
+        inventory = professional[kind]
+        fields = {'confirmedComplete', 'sourceRefs', 'items'}
+        require(type(inventory) is dict and fields <= inventory.keys() <= fields | {'emptyReason'}
+                and type(inventory['confirmedComplete']) is bool
+                and type(inventory['sourceRefs']) is list and len(inventory['sourceRefs']) <= 16
+                and (not inventory['sourceRefs'] or _refs(inventory['sourceRefs']))
+                and type(inventory['items']) is list and len(inventory['items']) <= 64)
+        require(not inventory['confirmedComplete'] or _refs(inventory['sourceRefs']))
+        if 'emptyReason' in inventory:
+            require(kind == 'coreRisks' and inventory['confirmedComplete'] and not inventory['items']
+                    and _text(inventory['emptyReason'], 8, 500))
+        if inventory['confirmedComplete'] and not inventory['items']:
+            require(kind == 'coreRisks' and 'emptyReason' in inventory)
+        seen = set()
+        for entry in inventory['items']:
+            fields = {'id', 'title', 'sourceRefs'} | ({'priority'} if kind == 'coreRisks' else set())
+            require(type(entry) is dict and set(entry) == fields and _id(entry['id'])
+                    and entry['id'] not in seen and _text(entry['title'], 4, 240)
+                    and _refs(entry['sourceRefs']))
+            if kind == 'coreRisks':
+                require(entry['priority'] in ('P00', 'P0'))
+            seen.add(entry['id'])
+        inventories[kind] = seen
+    for item in scope['obligations']:
+        definition = item.get('definition')
+        require(type(definition) is dict and set(definition) in (
+            {'businessTitle', 'expected', 'purpose', 'data', 'priority', 'version',
+             'primaryTestType', 'method', 'requirementIds', 'coreRiskIds'},
+            {'businessTitle', 'expected', 'purpose', 'data', 'priority', 'version',
+             'primaryTestType', 'method', 'requirementIds', 'coreRiskIds', 'executableRef'}))
+        require(all(_text(definition[key], 4, 1500) for key in
+                    ('businessTitle', 'expected', 'purpose', 'data'))
+                and type(definition['version']) is int and definition['version'] > 0
+                and definition['priority'] in PRIORITIES
+                and definition['primaryTestType'] in PROFESSIONAL_TYPES)
+        method = definition['method']
+        require(type(method) is dict and set(method) == {'name', 'reason', 'sourceRefs'}
+                and method['name'] in METHODS and method['name'] == item.get('method', 'SINGLE_EXECUTION')
+                and _text(method['reason'], 4, 500) and _refs(method['sourceRefs']))
+        require('reuse' not in item)
+        if 'executableRef' in definition:
+            require(_text(definition['executableRef'], 4, 500))
+        for kind, field in (('requirements', 'requirementIds'), ('coreRisks', 'coreRiskIds')):
+            links = definition[field]
+            require(type(links) is list and len(links) <= 64 and len(set(links)) == len(links)
+                    and all(_id(identity) and identity in inventories[kind] for identity in links))
+        if item['scopeStatus'] == 'REQUIRED':
+            require(definition['requirementIds'])
+
+
 def _scope_input(value):
     scope = _load(value)
     keys = {'v', 'target', 'request', 'design', 'revision', 'previous', 'reason', 'obligations'}
-    require(keys <= scope.keys() <= keys | {'legacyDisposition','frozenPlans','findings'})
+    require(keys <= scope.keys() <= keys | {'legacyDisposition','frozenPlans','findings','professional'})
     require(type(scope['target']) is dict and set(scope['target']) == {'commit', 'tree'}
             and all(_text(value, 40, 64) and re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', value)
                     for value in scope['target'].values())
@@ -188,7 +246,7 @@ def _scope_input(value):
     obligations = scope['obligations']
     fields = {'id', 'objective', 'risk', 'sourceRefs', 'scopeStatus', 'reason', 'case'}
     optional = {'environment', 'method', 'prerequisites', 'dependencies', 'steps', 'oracle', 'evidenceRequirements',
-                'reuse'}
+                'reuse', 'definition'}
     require(type(obligations) is list and 1 <= len(obligations) <= 64)
     for item in obligations:
         require(type(item) is dict and fields <= item.keys() <= fields | optional)
@@ -211,6 +269,9 @@ def _scope_input(value):
                     and all(_digest(value) for value in reuse.values()))
     require(len({item['id'] for item in obligations}) == len(obligations)
             and len({item['case']['id'].casefold() for item in obligations}) == len(obligations))
+    require(all(('definition' in item) == ('professional' in scope) for item in obligations))
+    if 'professional' in scope:
+        _professional_input(scope)
     _graph({item['id']: item.get('dependencies', []) for item in obligations})
     by_id = {item['id']: item for item in obligations}
     plans = scope.get('frozenPlans', {})
@@ -234,10 +295,19 @@ def _scope_input(value):
             require(set(oracle) == {'claims'} and _fields(oracle['claims'], boolean))
     findings = scope.get('findings', [])
     require(type(findings) is list and len(findings) <= 64)
+    related_pins = []
     for finding in findings:
-        require(type(finding) is dict and set(finding) == {'id','obligation','receipt','title','cause'}
+        require(type(finding) is dict and set(finding) - {'recurrences'} == {'id','obligation','receipt','title','cause'}
                 and _id(finding['id']) and finding['obligation'] in by_id and _digest(finding['receipt'])
                 and _text(finding['title'], 4, 240) and _text(finding['cause'], 8, 1200))
+        links = finding.get('recurrences', [])
+        require(type(links) is list and len(links) <= 32)
+        for link in links:
+            require(type(link) is dict and set(link) == {'repair', 'failure', 'basis'}
+                    and _digest(link['repair']) and _digest(link['failure']) and _text(link['basis'], 12, 800))
+            related_pins.append(link['failure'])
+        related_pins.append(finding['receipt'])
+    require(len(related_pins) == len(set(related_pins)))
     require(len({row['id'] for row in findings}) == len(findings)
             and len({row['receipt'] for row in findings}) == len(findings))
     return scope
@@ -261,6 +331,20 @@ def _scope_successor(scope, ledger):
                         and item['risk'] == earlier['risk'] and set(earlier['sourceRefs']) <= set(item['sourceRefs']))
     if previous:
         old_scope = previous['scope']
+        if 'professional' in old_scope:
+            require('professional' in scope)
+            for kind in ('requirements', 'coreRisks'):
+                old_inventory = old_scope['professional'][kind]
+                new_inventory = scope['professional'][kind]
+                require(not old_inventory['confirmedComplete'] or new_inventory['confirmedComplete'])
+                require(set(old_inventory['sourceRefs']) <= set(new_inventory['sourceRefs']))
+                old_entries = {entry['id']: entry for entry in old_inventory['items']}
+                new_entries = {entry['id']: entry for entry in new_inventory['items']}
+                require(all(new_entries.get(identity) == entry for identity, entry in old_entries.items()))
+            for old_item in old_scope['obligations']:
+                if 'definition' in old_item:
+                    require(old_item['id'] in present
+                            and present[old_item['id']].get('definition') == old_item['definition'])
         old_cases = {item['id']: item for item in old_scope['obligations']}
         for identity, conditions in old_scope.get('frozenPlans', {}).items():
             require(scope.get('frozenPlans', {}).get(identity) == conditions and identity in present)
@@ -268,7 +352,12 @@ def _scope_successor(scope, ledger):
             require(all(old[key] == new.get(key) for key in ('method','environment','steps','oracle','dependencies','evidenceRequirements'))
                     and {row['name'] for row in old['prerequisites']} == {row['name'] for row in new['prerequisites']})
         findings = {row['id']: row for row in scope.get('findings', [])}
-        require(all(findings.get(row['id']) == row for row in old_scope.get('findings', [])))
+        for prior in old_scope.get('findings', []):
+            following = findings.get(prior['id'])
+            require(following and all(following.get(key) == value for key, value in prior.items()
+                                      if key != 'recurrences'))
+            links = prior.get('recurrences', [])
+            require(following.get('recurrences', [])[:len(links)] == links)
 
 
 def _scope_ledger(state, request):
@@ -284,7 +373,7 @@ def _scope_ledger(state, request):
                 and record['pin'] == session.digest({key: value for key, value in record.items() if key != 'pin'}))
         if 'reviewWitness' in record:
             require(_digest(record['reviewWitness']))
-        if scope.get('frozenPlans') or scope.get('findings'):
+        if scope.get('frozenPlans') or scope.get('findings') or 'professional' in scope:
             require('reviewWitness' in record)
         _scope_successor(scope, validated)
         validated.append(record)
@@ -298,7 +387,7 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
         require(reviewer == ledger[-1]['reviewer'])
         return ledger[-1], False
     _scope_successor(scope, ledger)
-    if scope.get('frozenPlans') or scope.get('findings'):
+    if scope.get('frozenPlans') or scope.get('findings') or 'professional' in scope:
         require(_digest(review_witness))
     required = {item['id'] for item in scope['obligations'] if item['scopeStatus'] == 'REQUIRED'}
     for row in rows:
@@ -310,9 +399,20 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
     for row in _scope_reuse(scope, rows):
         sealed = _row_view(row, target, current, now, scoped=True)
         require(any(receipt['evidenceState'] == 'ADMITTED' for receipt in sealed['receipts']))
-    previous_findings = {row['id'] for row in ledger[-1]['scope'].get('findings', [])} if ledger else set()
+    previous_findings = {f['id']: f for f in ledger[-1]['scope'].get('findings', [])} if ledger else {}
+    prior_view = None
     for finding in scope.get('findings', []):
-        if finding['id'] in previous_findings:
+        prior = previous_findings.get(finding['id'], {})
+        links = finding.get('recurrences', [])
+        old_count = len(prior.get('recurrences', []))
+        if len(links) > old_count:
+            require(prior and len(links) == old_count + 1)
+            if prior_view is None:
+                prior_view = _scoped_project(rows, ledger, target, design, current, now)
+            earlier, = [r for r in prior_view['findings'] if r['id'] == finding['id']]
+            require(earlier['state'] == 'RESOLVED' and links[-1]['repair'] == earlier['repairReceipt']
+                    and links[-1]['failure'] in earlier['pendingFailurePins'])
+        if prior:
             continue
         row, = [row for row in rows if row['plan']['obligation']['id'] == finding['obligation']
                 and any(p['decision'] == 'FAIL' and p['pin'] == finding['receipt'] for p in row['proofs'])]
@@ -333,6 +433,8 @@ def _scope_view(record, *, history=False):
                 registeredAt=record['registeredAt'])
     if 'reviewWitness' in record:
         view['reviewWitness'] = record['reviewWitness']
+    if history and 'professional' in scope:
+        view['professional'] = scope['professional']
     if history:
         view['obligations'] = [{key: item[key] for key in ('id', 'case', 'scopeStatus', 'objective', 'reason')}
                                for item in scope['obligations']]
@@ -358,6 +460,8 @@ def _match_scope(row, scope, *, reuse=False):
             and all(frozen[key] == item[key] for key in ('objective', 'risk'))
             and set(frozen['sourceRefs']) == set(item['sourceRefs']))
     required = {entry['id'] for entry in scope['obligations'] if entry['scopeStatus'] == 'REQUIRED'}
+    if 'definition' in item:
+        require(item['definition']['method']['name'] == frozen['method'])
     if plan['requiredObligations'] is not None:
         declared = set(plan['requiredObligations'])
         require(declared <= required if reuse else declared == required)
@@ -644,8 +748,79 @@ def _live_scope_row(row, ledger, bound):
 def _scope_row_metadata(view, record):
     scope = record['scope']
     item = next(item for item in scope['obligations'] if item['id'] == view['id'])
+    if 'definition' in item:
+        view['definition'] = item['definition']
     view.update(case=item['case'], registered=True, scopeRevision=scope['revision'], scopePin=record['pin'],
                 scopeStatus=item['scopeStatus'], scopeReason=item['reason'])
+
+
+def _professional_metric(numerator, denominator, *, known=True, empty_applicable=False):
+    if not known:
+        return dict(numerator=None, denominator=None, percent=None, status='UNKNOWN')
+    if denominator == 0:
+        return dict(numerator=0, denominator=0, percent=None,
+                    status='NOT_APPLICABLE' if empty_applicable else 'UNKNOWN')
+    return dict(numerator=numerator, denominator=denominator,
+                percent=round(100 * numerator / denominator, 1), status='KNOWN')
+
+
+def _professional_decision(row):
+    decision = row['status']
+    if decision in ('PASS', 'FAIL') and any(
+            receipt['decision'] == decision and receipt['evidenceState'] == 'ADMITTED'
+            and receipt['pin'] in row['admittedPins'] for receipt in row['receipts']):
+        return decision
+    return 'NOT_VERIFIED'
+
+
+def _professional_view(scope, states, bound):
+    professional = scope['professional']
+    rows = list(states.values())
+    required = [row for row in rows if row['scopeStatus'] == 'REQUIRED']
+    completed = [row for row in required if _professional_decision(row) in ('PASS', 'FAIL')]
+    cases = dict(registered=len(rows), required=len(required),
+                 optional=sum(row['scopeStatus'] == 'OPTIONAL' for row in rows),
+                 deferred=sum(row['scopeStatus'] == 'DEFERRED' for row in rows),
+                 notApplicable=sum(row['scopeStatus'] == 'NOT_APPLICABLE' for row in rows),
+                 requiredCompletion=_professional_metric(len(completed), len(required), known=bound),
+                 adjudicatedPass=_professional_metric(sum(_professional_decision(row) == 'PASS' for row in completed),
+                                                      len(completed), known=bound))
+    result = dict(strategy=professional['strategy'], cases=cases)
+    for kind in ('requirements', 'coreRisks'):
+        inventory = professional[kind]
+        entries = []
+        for entry in inventory['items']:
+            linked = [row for row in required if entry['id'] in row['definition'][
+                'requirementIds' if kind == 'requirements' else 'coreRiskIds']]
+            status = 'NOT_VERIFIED'
+            if bound and linked:
+                if any(_professional_decision(row) == 'FAIL' for row in linked):
+                    status = 'FAIL'
+                elif all(_professional_decision(row) == 'PASS' for row in linked):
+                    status = 'PASS'
+            entries.append(dict(entry, caseIds=sorted(row['case']['id'] for row in linked), status=status,
+                                designCovered=bool(linked)))
+        complete = inventory['confirmedComplete']
+        eligible = complete and bound
+        count = len(entries)
+        view = dict(confirmedComplete=complete, registered=count, sourceRefs=inventory['sourceRefs'], items=entries)
+        if 'emptyReason' in inventory:
+            view['emptyReason'] = inventory['emptyReason']
+        if kind == 'requirements':
+            view.update(designCoverage=_professional_metric(sum(entry['designCovered'] for entry in entries), count,
+                                                            known=eligible),
+                        verificationCoverage=_professional_metric(sum(entry['status'] != 'NOT_VERIFIED' for entry in entries),
+                                                                  count, known=eligible),
+                        satisfaction=_professional_metric(sum(entry['status'] == 'PASS' for entry in entries),
+                                                          count, known=eligible))
+        else:
+            view.update(verificationCoverage=_professional_metric(sum(entry['status'] != 'NOT_VERIFIED' for entry in entries),
+                                                                  count, known=eligible, empty_applicable=complete),
+                        controlled=sum(entry['status'] == 'PASS' for entry in entries),
+                        exposed=sum(entry['status'] == 'FAIL' for entry in entries),
+                        unknown=sum(entry['status'] == 'NOT_VERIFIED' for entry in entries))
+        result[kind] = view
+    return result
 
 
 def _scoped_project(rows, ledger, target, design, current, now, action=None, *, legacy_failed=False):
@@ -754,17 +929,86 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                                                                                 for row in states.values()),
                scope=dict(_scope_view(record), candidateBound=bound),
                scopeHistory=[_scope_view(entry, history=True) for entry in ledger[:-1]])
-    if scope.get('findings'):
-        receipts = {receipt['pin']: receipt for row in [*states.values(),*history] for receipt in row['receipts']}
-        out['findings'] = []
-        for finding in scope['findings']:
-            receipt = receipts.get(finding['receipt'])
-            require(receipt and receipt['decision'] == 'FAIL')
-            case = states[finding['obligation']]
-            reviewed = bool(receipt.get('checks'))
-            fixed = bound and case['status'] == 'PASS' and case['target'] != receipt['candidate']
-            out['findings'].append(dict(finding, caseId=case['case']['id'], candidate=receipt['candidate'],
-                                        state=('RESOLVED' if fixed else 'OPEN') if reviewed else 'REVIEW_REQUIRED'))
+    if scope.get("findings"):
+        receipts = {receipt["pin"]: receipt for row in [*states.values(), *history]
+                    for receipt in row["receipts"]}
+        origins = {proof["pin"]: row for row in rows for proof in row["proofs"]}
+        out["findings"] = []
+        for finding in scope["findings"]:
+            original = receipts.get(finding["receipt"])
+            require(original and original["decision"] == "FAIL")
+            case = states[finding["obligation"]]
+            links = finding.get("recurrences", [])
+            latest = receipts[links[-1]["failure"]] if links else original
+            reviewed = bool(original.get("checks")) and bool(latest.get("checks"))
+            repair = missing = None
+            pending = []
+            if reviewed:
+                first = origins[finding["receipt"]]
+                compatible = lambda row: (
+                    row["plan"]["obligation"]["id"] == finding["obligation"]
+                    and row["plan"]["obligation"]["method"] == first["plan"]["obligation"]["method"]
+                    and row["plan"]["obligation"]["scope"] == first["plan"]["obligation"]["scope"]
+                    and row["plan"]["obligation"]["evidencePolicy"]["environment"] ==
+                        first["plan"]["obligation"]["evidencePolicy"]["environment"]
+                    and row["plan"]["obligation"]["objective"] == first["plan"]["obligation"]["objective"]
+                    and row["plan"]["obligation"]["risk"] == first["plan"]["obligation"]["risk"]
+                    and row["plan"]["oracle"] == first["plan"]["oracle"]
+                    and row["plan"]["steps"] == first["plan"]["steps"])
+                candidates = [receipt for receipt in receipts.values()
+                              if receipt["decision"] == "PASS"
+                              and receipt["candidate"] != latest["candidate"]
+                              and _instant(receipt["observedAt"]) > _instant(latest["observedAt"])
+                              and compatible(origins[receipt["pin"]])]
+                candidates.sort(key=lambda receipt: (_instant(receipt["observedAt"]), receipt["pin"]), reverse=True)
+                for candidate in candidates:
+                    conflicts = [receipt for receipt in receipts.values()
+                                 if receipt["decision"] == "FAIL" and receipt["candidate"] == candidate["candidate"]
+                                 and compatible(origins[receipt["pin"]])]
+                    if not conflicts:
+                        if not candidate.get("checks"):
+                            missing = candidate
+                            break
+                        repair = candidate
+                        break
+            if repair:
+                policy = origins[repair["pin"]]["plan"]["obligation"]["evidencePolicy"]
+                age = (now - _instant(repair["observedAt"])).total_seconds()
+                pending = [r["pin"] for r in case["receipts"] if r["pin"] in case["admittedPins"]
+                           and r["decision"] == "FAIL" and r.get("checks")
+                           and _instant(r["observedAt"]) > _instant(repair["observedAt"])
+                           and compatible(origins[r["pin"]])]
+                validity = ("STALE" if not 0 <= age <= policy["maxAgeSeconds"] else
+                            "SUPERSEDED" if repair["candidate"] != target else "VALID")
+                applies = bound and repair["candidate"] == target and validity == "VALID" and (
+                    repair["pin"] in case["admittedPins"])
+                reason = ("ADMITTED_REPAIR" if applies else "SCOPE_CANDIDATE_CHANGED" if not bound or
+                          repair["candidate"] != target else "REPAIR_NOT_ADOPTED" if validity == "VALID"
+                          else "REPAIR_EVIDENCE_" + validity)
+            elif missing:
+                validity, applies, reason = "UNVERIFIABLE", False, "RESTORE_REPAIR_ORIGINALS"
+            else:
+                validity, applies, reason = None, False, "NO_CONFIRMED_REPAIR"
+            out["findings"].append(dict(
+                finding, caseId=case["case"]["id"], candidate=original["candidate"],
+                state="RESOLVED" if repair else "OPEN" if reviewed and not missing else "REVIEW_REQUIRED",
+                pendingFailurePins=pending, unverifiedRepairReceipt=missing["pin"] if missing else None,
+                recurrenceStatus=("CONFIRMED" if links and not repair and not missing and reviewed else
+                                  "NEEDS_REVIEW" if pending else "NO_CONFIRMED_RECURRENCE"),
+                repairReceipt=repair["pin"] if repair else None,
+                repairCandidate=repair["candidate"] if repair else None,
+                repairObservedAt=repair["observedAt"] if repair else None,
+                repairEvidenceValidity=validity,
+                currentApplicability="APPLICABLE" if applies else "UNKNOWN",
+                currentApplicabilityReason=reason))
+    if 'professional' in scope:
+        out['professional'] = _professional_view(scope, states, bound)
+        inventories = (out['professional']['requirements'], out['professional']['coreRisks'])
+        if out['verdict'] == 'PASS' and any(
+                not inventory['confirmedComplete'] or
+                any(entry['status'] != 'PASS' for entry in inventory['items'])
+                for inventory in inventories):
+            out['verdict'] = 'PARTIAL'
     if action:
         out['action'] = action
     return out
