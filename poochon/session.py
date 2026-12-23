@@ -768,6 +768,9 @@ def current_quality(folder, doc, result, material):
         for kind,artifact in result.get('obligationArtifacts',{}).items()
     ]
     current=result['status']=='INDEPENDENT_COMPARISON' and result['verdict'] in ('PASS','FAIL')
+    # Aged base observations stay hidden. Checked additions have their own
+    # applicability and can retain an adverse result on the same revision.
+    coverage=result.get('coverage')
     obligations=result.get('businessObligations')
     historical_context={}
     if obligations and obligations.get('scope') and context:
@@ -780,10 +783,10 @@ def current_quality(folder, doc, result, material):
         history=Path(legacy)
         require(history.parent==folder and re.fullmatch(r'[a-f0-9]{64}\.html', history.name))
     view=dict(mission=result['mission'],candidate=result['candidate'],request=doc['original'],projectRef=doc.get('project'),
-              status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations else 'NOT_VERIFIED',
+              status=result['status'],verdict=result.get('missionVerdict',result['verdict']) if current or obligations or coverage else 'NOT_VERIFIED',
               scopedVerdict=result['verdict'],acceptance=result.get('acceptance','OPEN'),
               reviewer=result.get('reviewer'),cutoff=recorded_until,
-              checks=result.get('checks',[]) if current else [],coverage=result.get('coverage') if current else None,
+              checks=result.get('checks',[]) if current else [],coverage=coverage,
               previous=result.get('previous',[]),attempts=result.get('attempts',[]),
               attachmentGaps=result['attachmentGaps'],assignment=result.get('assignment'),legacy=Path(legacy).as_uri() if legacy else None,
               links=links,artifactLinks=artifact_links,context=context,businessObligations=obligations,
@@ -1926,8 +1929,10 @@ def summarize_coverage(base, base_output, comparisons, as_of):
     unresolved=' '.join(g for g in coverage_gaps(gaps) if g not in matched) if matched else gaps
     failed=base['decision']=='FAIL' or any(o['status'] in ('FAIL','CONFLICT') for o in obligations)
     age=(as_of-datetime.fromisoformat(base['proof']['checkedAt'])).total_seconds()
-    return dict(missionVerdict='FAIL' if failed else 'PARTIAL',baseVerdict=base['decision'],
-                baseReport=str(base_output),baseFresh=0<=age<=86400,unresolved=unresolved,
+    base_fresh=0<=age<=86400
+    applicable=base_fresh or any(row['status']=='PASS' for row in obligations)
+    return dict(missionVerdict='FAIL' if failed else 'PARTIAL' if applicable else 'NOT_VERIFIED',
+                baseVerdict=base['decision'],baseReport=str(base_output),baseFresh=base_fresh,unresolved=unresolved,
                 obligations=obligations,extensions=extensions)
 
 
@@ -2118,6 +2123,12 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         times=[item['proof']['checkedAt'] for item in (*history,*extensions)
                if item.get('decision') in ('PASS','FAIL') and item.get('proof')
                and item.get('pin')==digest([item['anchor'],item['proof'],item['decision']])]
+        # A frozen challenge is a recorded event even before any proof.
+        # The timestamp carries no execution or verdict authority.
+        times.extend(item['anchor']['frozenAt'] for item in history
+                     if item.get('anchor',{}).get('request')==result['requestSha256']
+                     and item['anchor'].get('target')==item['target']
+                     and item['anchor'].get('frozenAt'))
         if times:
             result['comparisonRecordTimes']=times
     roles=reviewer_history(original_reviewer,state_doc,doc,reply,result['requestSha256'])
@@ -2417,15 +2428,16 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             result.update(coverage=current_coverage,report=str(report_path),missionVerdict=current_coverage['missionVerdict'])
             from display import coverage_failure
             problem=coverage_failure(current_coverage)
-            if problem:
-                result['next']=problem[1]
             if coverage!=current_coverage:
                 result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED',reportHistorical=True,
                               next='Some comparisons have expired. The report is an archived version; renew the affected coverage.')
             elif not coverage['baseFresh']:
                 result.update(verdict='NOT_VERIFIED',next='The base comparison is historical. Use only the current independently reviewed coverage.')
+            if problem:
+                result['next']=problem[1]
         elif not 0<=age<=86400:
-            result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED')
+            result.update(status='REVIEW_OUTDATED',verdict='NOT_VERIFIED',
+                          next='Review the evidence again. No current verdict.')
         if changed:
             state_doc['coverageExtensions']=extensions
             payload=wire(state_doc)

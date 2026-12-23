@@ -232,6 +232,8 @@ class RecoverableAcceptanceTest(unittest.TestCase):
             if command == "--current-report":
                 page = Path(result["currentReport"]["path"]).read_text()
                 self.assertIn("Check existing host runs", page)
+                frozen = json.loads(before)["runs"][-1]["anchor"]["frozenAt"]
+                self.assertIn("Records through " + frozen, page)
                 self.assertNotIn("Run the frozen tests", page)
         self.assertTrue(Path(attempt["recovery"]["stderr"]).exists())
 

@@ -391,6 +391,25 @@ class CoverageExtensionTest(unittest.TestCase):
         self.assertNotIn("Execution complete", page)
         self.assertEqual(before, self.state.read_bytes())
 
+    def test_aged_base_does_not_hide_a_retained_extension_failure(self):
+        clock = self.write("clocked-cli.py", f"PRODUCT_PATH = {str(base.CLI.parent)!r}\n" + CLOCKED_CLI)
+        self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = "0"
+        with patch.object(base, "CLI", clock):
+            self.complete_base()
+            failed, _, _ = self.complete_extension("open_hours", "hours", HOURS_GAP, desk="backup")
+            original = Path(failed["report"]).read_bytes()
+            state = self.state.read_bytes()
+            self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = str(25 * 60 * 60)
+            expired = self.cold_read()
+            self.assertEqual(("NOT_VERIFIED", "FAIL"), (expired["verdict"], expired["missionVerdict"]))
+            self.assertFalse(expired["coverage"]["baseFresh"])
+            self.assertIn("Review the failed additional check", expired["next"])
+            page = self.assert_projection(expired, action="Review the failed additional check")
+            self.assertIn("Additional check failed", page)
+            self.assertIn("Historical", page)
+            self.assertEqual(original, Path(expired["report"]).read_bytes())
+            self.assertEqual(state, self.state.read_bytes())
+
     def test_expired_success_stays_stale_when_another_obligation_gets_fresh_evidence(self):
         clock = self.write("clocked-cli.py", f"PRODUCT_PATH = {str(base.CLI.parent)!r}\n" + CLOCKED_CLI)
         self.env["FIXTURE_CLOCK_OFFSET_SECONDS"] = "0"
@@ -417,6 +436,9 @@ class CoverageExtensionTest(unittest.TestCase):
             self.assertEqual(self.obligations(expired), {"parcel_undamaged": "STALE"})
             self.assertIn(PARCEL_GAP, expired["coverage"]["unresolved"])
             self.assertEqual(self.saved_files(), before_expiry)
+            self.assertEqual("NOT_VERIFIED", expired["missionVerdict"])
+            stale_page = self.assert_projection(expired)
+            self.assertNotIn("The checked behavior matched", stale_page)
 
             fresh, _, _ = self.complete_extension("open_hours", "later-hours", HOURS_GAP)
             self.assertEqual(self.obligations(fresh), {"parcel_undamaged": "STALE", "open_hours": "PASS"})
@@ -426,6 +448,8 @@ class CoverageExtensionTest(unittest.TestCase):
             self.assertNotEqual(fresh["report"], first["report"])
             self.assertIn("证据过期，待复核", Path(fresh["report"]).read_text())
             self.assertEqual(self.cold_read()["coverage"], fresh["coverage"])
+            self.assertEqual("PARTIAL", fresh["missionVerdict"])
+            self.assertIn("Open hours", self.assert_projection(fresh))
             self.assertEqual(historical_report.read_bytes(), historical_bytes)
 
     def test_rejects_unassigned_reviewer_wrong_candidate_stale_source_and_replayed_markers(self):
