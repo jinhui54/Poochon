@@ -104,6 +104,39 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual('UNAVAILABLE', status())
         self.library('--check-assets', '--revoke', self.mission, actor=host.OTHER, blocked=True)
 
+    def test_unchanged_test_file_does_not_clear_an_indirect_change(self):
+        tests = self.repo / 'tests'
+        tests.mkdir(exist_ok=True)
+        (tests / 'pickup.py').write_text('raise RuntimeError("Do not execute")')
+        def commit(message):
+            self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                     '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', message)
+        self.git('add', 'tests/pickup.py')
+        commit('Add an independent check')
+        self.target = dict(commit=self.git('rev-parse','HEAD'), tree=self.git('rev-parse','HEAD^{tree}'))
+        self.publish(host.OTHER)
+        before = self.library()
+        state = self.state.read_bytes()
+        def compare(expected):
+            output = self.library('--check-assets')
+            row, = output['assetChecks']
+            self.assertEqual('SAME_FILE', row['status'])
+            self.assertEqual(expected, row['revisionChange'])
+            self.assertFalse(row['executed'])
+            self.assertEqual('NOT_VERIFIED', output['verdict'])
+            self.assertEqual(before['cases'], output['cases'])
+            self.assertEqual(state, self.state.read_bytes())
+            return row
+        compare('SAME_COMMIT')
+        commit('A new revision of the same tree')
+        compare('SAME_TREE')
+        (self.repo / 'rules.ini').write_text('decision=changed')
+        self.git('add', 'rules.ini')
+        commit('Change the underlying rule and leave the check untouched')
+        changed = compare('TREE_CHANGED')
+        self.assertNotIn('rules.ini', str(changed))
+        self.assertNotIn('revisionChange', str(self.library()))
+
     def test_scoped_only_mission_has_no_second_comparison_to_start(self):
         # The setup owner's Mission already has a pending comparison. Check
         # that it stays pending while a scope-only check has no such action.

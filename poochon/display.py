@@ -1561,6 +1561,54 @@ def _instructions(projection, zh, view=None):
     return '<section><h2>' + ("谁来处理" if zh else "Who acts next") + '</h2><p class="case-meta">' + hint + '</p>' + "".join(work) + '</section>'
 
 
+def _selection_reasons(projection, zh):
+    """Explain the registered scope and current evidence without re-deciding it."""
+    scope = projection.get("scope") or {}
+    if not scope:
+        return ""
+    if scope.get("candidateBound") is not True:
+        return "<p>" + ("仅有旧范围。请先核对本次变化并绑定新候选。" if zh else
+                        "Earlier scope only. Review the change and bind the current revision first.") + "</p>"
+    lines = ["<h3>" + ("本次影响与回归选择" if zh else "Change impact and regression choices") + "</h3>",
+             "<p>" + _current_text(scope.get("reason")) + "</p>"]
+    reasons = []
+    for row in projection.get("obligations", []):
+        label = {"DEFERRED": ("已延期", "Deferred"), "NOT_APPLICABLE": ("不适用", "Not applicable"),
+                 "OPTIONAL": ("可选", "Optional")}.get(row.get("scopeStatus"), ("必验", "Required"))
+        if row.get("scopeReason"):
+            reasons.append(" · ".join((label[not zh], _case_key(row), row["scopeReason"])))
+    if reasons:
+        lines.append("<details><summary>" + ("选测与排除依据" if zh else "Reasons for inclusion or exclusion")
+                     + "</summary>" + _quality_list(reasons) + "</details>")
+    return "".join(lines)
+
+
+def _evidence_limits(projection, zh):
+    lines = []
+    for row in projection.get("obligations", []):
+        if not row.get("challenge"):
+            continue
+        age = (row.get("evidencePolicy") or {}).get("maxAgeSeconds")
+        if not age:
+            continue
+        if _quality_admitted(row):
+            state = "本轮有效证据" if zh else "Current evidence"
+        elif row.get("reason") == "EVIDENCE_EXPIRED":
+            state = "证据过期，需重新验证" if zh else "Evidence expired. Verify again"
+        elif row.get("reason") == "EVIDENCE_INVALIDATED":
+            state = "原件无法核对，先恢复证据" if zh else "Evidence invalidated. Recover originals first"
+        else:
+            state = "没有当前接纳证据" if zh else "No current evidence"
+        limit = f"证据时限 {age} 秒" if zh else f"Evidence limit {age} s"
+        lines.append(f"{state} · {_case_key(row)} · {limit}")
+    if not lines:
+        return ""
+    return ("<details><summary>" + ("证据有效范围" if zh else "Evidence limits") + "</summary><p>"
+            + ("时限从实际观察起算。测试脚本不变也不能证明新版本或新环境有效。" if zh else
+               "Age starts at observation. An unchanged test file cannot verify a new build or environment.")
+            + "</p>" + _quality_list(lines) + "</details>")
+
+
 def _professional_process(projection, zh):
     profile = projection.get("professional", {})
     rows = projection.get("obligations", [])
@@ -1568,6 +1616,7 @@ def _professional_process(projection, zh):
             "RELEASE":("发布验收","Release assurance")}.get(profile.get("strategy"), ("未记录","Unknown"))[not zh]
     title = "风险与测试策略" if zh else "Risk and test strategy"
     lines = [f'<section><h2>{title} · {mode}</h2>']
+    lines.append(_selection_reasons(projection, zh))
     for kind, label in (("requirements","需求" if zh else "Requirements"),("coreRisks","核心风险" if zh else "Critical risks")):
         inventory = profile.get(kind, {})
         status = _metric(inventory, "verificationCoverage")
@@ -1591,6 +1640,7 @@ def _professional_process(projection, zh):
             chosen.append(f'{_case_key(row)} · {method["name"].replace("_", " ").title()} · {method["reason"]} · {row["status"]}')
     if chosen:
         lines.append('<details><summary>' + ("选择依据及结果" if zh else "Methods, rationale and outcome") + '</summary>' + _quality_list(chosen) + '</details>')
+    lines.append(_evidence_limits(projection, zh))
     if rows:
         frozen = sum(bool(row.get("challenge") or row.get("planFreeze")) for row in rows)
         admitted = sum(bool(_quality_admitted(row)) for row in rows)

@@ -2510,6 +2510,22 @@ def _library_asset_checks(root, cases):
         return 'SAME_FILE' if blob(revision, ref) == (mode, oid) else 'CHANGED'
 
     head = run('rev-parse', 'HEAD').decode().strip()
+    # The same test can exercise a changed dependency. Compare committed
+    # trees independently of the approved file. Do not enumerate private paths.
+    trees = {}
+    def tree(commit):
+        if commit not in trees:
+            require(re.fullmatch('[a-f0-9]{40}', commit))
+            value = run('rev-parse', '--verify', commit+'^{tree}').decode().strip()
+            require(re.fullmatch('[a-f0-9]{40}', value))
+            trees[commit] = value
+        return trees[commit]
+
+    def revision_change(original):
+        if original == head:
+            return 'SAME_COMMIT'
+        return 'SAME_TREE' if tree(original) == tree(head) else 'TREE_CHANGED'
+
     checks, cache = [], {}
     for case in cases:
         for version in case['versions']:
@@ -2521,7 +2537,8 @@ def _library_asset_checks(root, cases):
                     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
                         cache[key] = 'UNAVAILABLE'
                 checks.append(dict(case=case['id'], version=version['version'], source=source['source'],
-                                   ref=key[1], original=key[0], current=head, status=cache[key], executed=False))
+                                   ref=key[1], original=key[0], current=head, status=cache[key],
+                                   revisionChange=revision_change(key[0]), executed=False))
     require(run('rev-parse', 'HEAD').decode().strip() == head)
     return checks
 
