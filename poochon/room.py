@@ -587,6 +587,9 @@ def main():
             share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
             if isinstance(exc, ValueError):
                 message = {
+                    "HOST_IDENTITY_MISSING": "The coding host did not provide a session identity. Run this from Codex or Claude Code through the installed Skill, not from a separate terminal.",
+                    "REVIEWER_IS_DEVELOPER": "The development session cannot review its own work. Start a separate Poochon reviewer and assign its identity.",
+                    "REVIEWER_HOST_UNVERIFIED": "The host did not confirm which reviewer ran this command. Check that the Poochon plugin is enabled, then have the assigned reviewer run the exact command once, alone, from the project root with the absolute Python path and --host-witness.",
                     "COVERAGE_READBACK_CONFLICT": "Preserve both runs and review the difference. The current comparison is unchanged.",
                     "COVERAGE_EXTENSION_BLOCKED": "This candidate needs its original independent comparison. Keep new observations as unadmitted evidence.",
                     "FROZEN_DESIGN_SCOPE_MISMATCH": "These checks differ from the original design. Keep its expectations and verdict. Review the new scope separately.",

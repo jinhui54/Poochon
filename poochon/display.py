@@ -1236,8 +1236,14 @@ def _case_summary(projection, zh):
             + (f'<p class="case-meta">{note}</p>' if note else ''))
 
 
+def _host_name(view):
+    """Name the coding host that owns the repair. Records without a host came from Codex."""
+    return {"claude-code": "Claude Code"}.get(view.get("host"), "Codex")
+
+
 def _reason_and_next(view, projection, context, zh):
     verdict = view.get("verdict")
+    host = _host_name(view)
     rows = sorted(projection.get("obligations", []), key=_attention)
     required = [r for r in rows if r.get("required")]
     pending = [r for r in required if r["status"] not in ("PASS", "FAIL")]
@@ -1269,12 +1275,12 @@ def _reason_and_next(view, projection, context, zh):
         if failed.get("environment") != "ISOLATED" or failed.get("reason") != "ADMITTED_FAILURE":
             return issue, ("Poochon · 先查验失败原件和操作授权。" if zh else
                            "Poochon · Check the source evidence and authority before assigning a fix.")
-        return issue, (f"Codex · 先修复 {ref} 的实际偏差。Poochon 按原预期独立复验。" if zh else
-                       f"Codex · Trace the first expected vs. actual difference for {ref}. Have Poochon independently retest the fix.")
+        return issue, (f"{host} · 先修复 {ref} 的实际偏差。Poochon 按原预期独立复验。" if zh else
+                       f"{host} · Trace the first expected vs. actual difference for {ref}. Have Poochon independently retest the fix.")
     if verdict == "FAIL":
         return (("原有独立检查仍有失败。其他通过项不能消除这一差异。" if zh else
                  "The original independent check failed. Other passing checks do not resolve it."),
-                "Codex · 先查原始失败，改动后由独立评审按原预期复验。" if zh else standard)
+                f"{host} · 先查原始失败，改动后由独立评审按原预期复验。" if zh else standard)
     if projection.get("openScope") and projection.get("scope"):
         return (("这份计划对应此前版本。原有结论不能直接用于当前版本。" if zh else
                  "The plan belongs to a different revision. Its results cannot establish readiness here."),
@@ -1519,6 +1525,8 @@ def _handoff_case(row, findings, zh):
 
 def _instructions(projection, zh, view=None):
     view = view or {}
+    host = _host_name(view)
+    skill = "/poochon:poochon" if host == "Claude Code" else "$poochon"
     rows = sorted(projection.get("obligations", []), key=_attention)
     pending = [row for row in rows if row.get("required") and row.get("status") not in ("PASS", "NOT_APPLICABLE", "DEFERRED")]
     findings = projection.get("findings") or []
@@ -1555,14 +1563,14 @@ def _instructions(projection, zh, view=None):
                 and not any(item.get("caseId") == _case_key(row) and item.get("state") == "RESOLVED"
                             and item.get("receipt") == _handoff_receipt(row).get("pin") for item in findings)]
     if failures:
-        intro = ("Codex：仅在已授权本地范围定位和修复以下已接纳的当前失败。不要把过期、缺证、等待、已解决或权限事项当作代码修复。" if zh else
-                 "Codex: diagnose and fix only the admitted current failures within authorized local scope. Do not treat stale, absent, waiting, resolved or authority cases as code fixes.")
+        intro = (f"{host}：仅在已授权本地范围定位和修复以下已接纳的当前失败。不要把过期、缺证、等待、已解决或权限事项当作代码修复。" if zh else
+                 f"{host}: diagnose and fix only the admitted current failures within authorized local scope. Do not treat stale, absent, waiting, resolved or authority cases as code fixes.")
         footer = ("提交修复候选及针对原失败的回归证据给 Poochon 独立复验；不执行生产操作。" if zh else
                   "Return the repair candidate and regression evidence for independent retest by Poochon. No production actions.")
-        work.append(task("Codex", "codex", [context, intro] + [_handoff_case(row, findings, zh) for row in failures] + [footer], failures))
+        work.append(task(host, "codex", [context, intro] + [_handoff_case(row, findings, zh) for row in failures] + [footer], failures))
     if pending:
-        intro = ("$poochon：按以下各案原独立判据继续当前 Mission。失败项在修复候选绑定后独立复验；未验证项先核原件、时效、身份及授权，缺项保持原状态。" if zh else
-                 "$poochon: continue this Mission against each original independent criterion. Retest failures on a bound repair candidate; first check originals, freshness, identity and authority for unverified cases, retaining their status when evidence is absent.")
+        intro = (f"{skill}：按以下各案原独立判据继续当前 Mission。失败项在修复候选绑定后独立复验；未验证项先核原件、时效、身份及授权，缺项保持原状态。" if zh else
+                 f"{skill}: continue this Mission against each original independent criterion. Retest failures on a bound repair candidate; first check originals, freshness, identity and authority for unverified cases, retaining their status when evidence is absent.")
         footer = ("逐案返回独立结论、原始证据及剩余缺口；不降低原冻结判据，不执行生产操作。" if zh else
                   "Return an independent conclusion, original evidence and remaining gap for each case. Preserve the original frozen criteria. No production actions.")
         work.append(task("Poochon", "poochon", [context, intro] + [_handoff_case(row, findings, zh) for row in pending] + [footer], pending))

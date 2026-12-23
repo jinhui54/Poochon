@@ -24,8 +24,18 @@ NON_PAIR_STRATEGIES = {'STATE_INVARIANT','BUSINESS_JOURNEY','INDEPENDENT_READBAC
                        'SEMANTIC_REVIEW','CROSS_SURFACE','SINGLE_EXECUTION'}
 
 
+def host_session():
+    """The active coding host and its main session. A reviewer needs separate host evidence."""
+    codex=os.environ.get('CODEX_THREAD_ID') or os.environ.get('CODEX_SESSION_ID')
+    if codex:
+        return 'codex',codex
+    if os.environ.get('CLAUDECODE')=='1' and os.environ.get('CLAUDE_CODE_SESSION_ID'):
+        return 'claude-code',os.environ['CLAUDE_CODE_SESSION_ID']
+    raise ValueError('HOST_IDENTITY_MISSING')
+
+
 def service_connection(timeout):
-    """Use the Codex host's managed loopback proxy when it is configured."""
+    """Use the coding host's managed loopback proxy when it is configured."""
     configured = getproxies_environment().get('https')
     if not configured:
         return http.client.HTTPSConnection(HOST, timeout=timeout)
@@ -483,8 +493,8 @@ def project_entry(args):
     from display import render_project
     os.umask(0o077)
     root=Path.cwd().resolve()
-    session=os.environ.get('CODEX_THREAD_ID') or os.environ.get('CODEX_SESSION_ID')
-    require(session and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}',session))
+    host,session=host_session()
+    require(re.fullmatch(r'[a-zA-Z0-9_-]{6,128}',session))
     require((root/'.git').exists() and not (root/'.git').is_symlink())
     require(not args.brief or args.begin)
     require(not args.local_review or args.assign)
@@ -521,7 +531,13 @@ def project_entry(args):
                 args.request.name=='request.json' and args.request.is_relative_to(Path.home()/'.poochon/requests'))
         origin=decode(read(args.request,1048576),1048576)
         session=origin['thread']
-        require(actor!=session and args.mission==origin['mission'])
+        if host=='claude-code':
+            # Subagents share the main session's environment. Only the host record separates them.
+            actor=claude_review_call(obligation_input or args.freeze or args.verify or
+                                     args.retry_execution or args.extend,args.host_witness)[0]
+        if actor==session:
+            raise ValueError('REVIEWER_IS_DEVELOPER')
+        require(args.mission==origin['mission'])
     work=args.candidate_worktree or root
     def current(ancestor=None,source=None,clean=False):
         return revision_at(root,work,ancestor,source,clean=clean)
@@ -576,6 +592,7 @@ def project_entry(args):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if args.begin and not packet.exists():
             save(packet,wire(dict(v=1,mission=mission,project=project,thread=session,
+                **({'host':host} if host!='codex' else {}),
                 candidate=revision['commit'],tree=revision['tree'],original=msg,files=files,
                 origin='AGENT_SUPPLIED_LOCAL',contractDigest=digest([msg,files]))))
         doc=decode(read(packet,1048576),1048576)
@@ -625,7 +642,9 @@ def project_entry(args):
                 or has_dispatch or (folder/'local-assignment').exists()
                 or (has_pre_dispatch and not (pinfile.exists() or args.review))):
             if args.local_review:
-                require(not gaps and args.assign!=session
+                if args.assign==session:
+                    raise ValueError('REVIEWER_IS_DEVELOPER')
+                require(not gaps
                         and re.fullmatch('[a-zA-Z0-9_-]{6,128}',args.assign))
                 record=folder/'local-assignment'
                 if not record.exists():
@@ -782,6 +801,8 @@ def current_quality(folder, doc, result, material):
     if result.get('remoteAttempt'):
         view.update(remoteAttempt=result['remoteAttempt'],reviewMode=result.get('reviewMode'),
                     localFallbackAvailable=result['localFallbackAvailable'])
+    if doc.get('host'):
+        view['host']=doc['host']
     view['snapshot']=digest(view)
     return dict(archive_project_html(folder,'current-quality-v1',render_current_quality(view)),snapshot=view['snapshot'])
 
@@ -1514,6 +1535,72 @@ def _check_review_interpreter(prefix):
             all(re.fullmatch('-[IBESs]+', x) for x in prefix[1:]))
 
 
+def _claude_records(session, kind):
+    """Private records written by the installed Claude Code hook for this session only."""
+    require(re.fullmatch('[a-zA-Z0-9_-]{1,96}',session))
+    folder=Path.home()/'.poochon'/'hosts'/'claude-code'/session
+    if not folder.exists():
+        return
+    require(folder.resolve()==folder)
+    for path in folder.glob(kind+'-*.json'):
+        state=path.lstat()
+        require(not path.is_symlink() and state.st_uid==os.getuid() and not state.st_mode&0o077)
+        row=json.loads(read(path),object_pairs_hook=unique)
+        require(row['v']==1 and (kind=='done' or row['session']==session))
+        yield path,row
+
+
+def claude_actor(session, agent, kind):
+    if agent is None:
+        return session
+    # A fork inherits the developer's conversation. Only the clean reviewer agent qualifies.
+    require(isinstance(kind,str) and kind.split(':')[-1]=='poochon-reviewer')
+    return session+'_'+agent
+
+
+def claude_review_call(value, witness):
+    """Bind the running command to one live tool call recorded by Claude Code."""
+    if not witness or witness!=snapshot(value)['sha256']:
+        raise ValueError('REVIEWER_HOST_UNVERIFIED')
+    session=host_session()[1]
+    try:
+        completed={row['call'] for _,row in _claude_records(session,'done')}
+        matches=[]
+        for path,row in _claude_records(session,'call'):
+            if row['call'] in completed or witness not in row['command']:
+                continue
+            age=(datetime.now(timezone.utc)-datetime.fromisoformat(row['at'])).total_seconds()
+            if not 0<=age<=120:
+                continue
+            argv=shlex.split(row['command'])
+            require(Path(row['cwd']).resolve(strict=True)==Path.cwd().resolve())
+            require(len(argv)>len(sys.argv) and argv[-len(sys.argv):]==sys.argv)
+            _check_review_interpreter(argv[:-len(sys.argv)])
+            matches.append((claude_actor(session,row['agent'],row['agentType']),
+                            digest([row['session'],row['agent'],row['call'],row['at'],witness])))
+        match,=matches
+    except (KeyError,TypeError,ValueError,OSError) as error:
+        raise ValueError('REVIEWER_HOST_UNVERIFIED') from error
+    return match
+
+
+def claude_child(owner, reviewer):
+    """The host started this clean reviewer from the owner's session."""
+    pins=[digest(row) for _,row in _claude_records(owner,'agent')
+          if claude_actor(owner,row['agent'],row['agentType'])==reviewer]
+    pin,=pins
+    return pin
+
+
+def host_review_call(actor, value, witness):
+    """Use the evidence of the host that is running this command."""
+    if host_session()[0]=='claude-code':
+        found,pin=claude_review_call(value,witness)
+        require(found==actor)
+        return pin
+    return native_review_call(actor,value,witness)
+
+
 def native_review_call(actor, value, witness):
     """Corroborate a current literal native command, not a claim in its input file."""
     require(witness==snapshot(value)['sha256'])
@@ -1594,7 +1681,7 @@ def continue_reviewer(args, state_path, state, doc, result, revision, reply, his
     replacement=data['reviewer']
     require(replacement!=doc['thread'])
     try:
-        call=native_review_call(doc['thread'],args.continue_reviewer,args.host_witness)
+        call=host_review_call(doc['thread'],args.continue_reviewer,args.host_witness)
     except (KeyError,TypeError,ValueError,OSError):
         result.update(status='REVIEWER_CONTINUATION_BLOCKED',reviewer=active,
                       next='Authorize continuation in a literal command from the original native owner session.')
@@ -1605,9 +1692,12 @@ def continue_reviewer(args, state_path, state, doc, result, revision, reply, his
     else:
         require(data['previous']==active and replacement not in permitted)
         try:
-            _,meta,child=native_session(replacement)
-            origin=meta['source']['subagent']['thread_spawn']
-            require(origin['parent_thread_id']==doc['thread'] and origin['depth']>0)
+            if host_session()[0]=='claude-code':
+                child=claude_child(doc['thread'],replacement)
+            else:
+                _,meta,child=native_session(replacement)
+                origin=meta['source']['subagent']['thread_spawn']
+                require(origin['parent_thread_id']==doc['thread'] and origin['depth']>0)
         except (KeyError,TypeError,ValueError,OSError):
             result.update(status='REVIEWER_CONTINUATION_BLOCKED',reviewer=active,
                           next='Use an actual native independent reviewer and an owner command visible in the local host. Preserve the original review.')
@@ -2071,8 +2161,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
     review_witness=None
     if obligation_input or continuations and args.request:
         try:
-            review_witness=native_review_call(actor,obligation_input or args.freeze or args.retry_execution or args.verify or args.extend,
-                                              args.host_witness)
+            review_witness=host_review_call(actor,obligation_input or args.freeze or args.retry_execution or args.verify or args.extend,
+                                            args.host_witness)
         except (KeyError,TypeError,ValueError,OSError):
             result.update(status='REVIEWER_CONTINUATION_BLOCKED',
                           next='Use the current independent native reviewer to bind the exact operation.')
@@ -2549,9 +2639,9 @@ def project_library(args):
     from display import render_library, library_terms
 
     os.umask(0o077)
-    actor = os.getenv('CODEX_THREAD_ID') or os.getenv('CODEX_SESSION_ID')
+    actor = host_session()[1]
     root = Path.cwd().resolve()
-    require(actor and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
+    require(re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
             and (root/'.git').exists() and not (root/'.git').is_symlink())
     require(re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,39}', args.collection))
     mission = args.share or args.preview or args.revoke

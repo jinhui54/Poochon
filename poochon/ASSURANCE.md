@@ -123,6 +123,19 @@ From the original project, the owner submits `project --mission ID --continue-re
 
 Use the genuine local Codex host. For a local check that needs the macOS network sandbox, the literal prefix before the absolute Python path can be `env POOCHON_OFFLINE=1 /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)'`. Preserve the actual home, current actor, project root and exact operation. If the native session is unavailable, do not move, link or recreate its records. On hosts exposing `exec_command` directly, submit the literal Python command in that tool as a single command with the original working directory. In a code-mode host use one literal tool frame `const r=await tools.exec_command({...});text(r.output);` with JSON arguments, the original workdir and the absolute Python and room.py paths. The local check corroborates that exact pending tool call and native child ancestry from the relevant local session records. It treats the OS account and local host records as trusted. It cannot authenticate manually altered host records. If the native records, actual tools or genuine independence are unavailable, report the limitation and keep the previous evidence.
 
+## Claude Code host
+
+Use this section only in Claude Code with the Poochon plugin enabled. The Mission, scope, evidence and verdict rules stay the same.
+
+1. The development session starts the Mission from the project root. Claude Code provides its session ID.
+2. Start a new `poochon:poochon-reviewer` subagent with the Agent tool. Do not use a fork, a general agent or the development session. Give it the Mission ID, request path, project root, candidate and room.py path, and ask it to write down its expectations before it reads the implementation. Leave out your own conclusions and test results.
+3. Assign it as `SESSION_AGENT`, using the current session ID, an underscore and the agent ID that Claude Code returned. Run `--local-review --assign SESSION_AGENT --mission ID`. Continue the same subagent for every later review operation of this Mission, including the retest after a fix.
+4. The reviewer adds `--host-witness SHA256` to every `--request` operation, not only to scope and obligations. It submits one literal Bash command from the project root, with the absolute Python and room.py paths and nothing before or after it.
+5. The plugin hook records the session, the subagent, the exact command and the tool call before the command starts. The client accepts one matching unfinished call from the last 120 seconds. If a permission prompt took longer, run the same command again.
+6. REVIEWER_HOST_UNVERIFIED means the record is missing, late or different. Check that the plugin is enabled and that the command was sent exactly as described. If it still fails, keep the check NOT_VERIFIED. Never write a host record by hand or weaken the check.
+
+If the original subagent is gone, start another one and use **Recover a missing reviewer**. The owner runs `--continue-reviewer` with the same literal command rules. For the project preference use the project's CLAUDE.md, or its AGENTS.md if Claude Code already loads that file. The record trusts this computer account, like the Codex record. It cannot detect someone who edits local host records.
+
 ## Optional single calculation
 
 Use only for an explicit, self-contained integer calculation. If this shortcut does not fit, use the project path above without reducing the requested scope.
