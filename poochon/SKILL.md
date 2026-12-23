@@ -1,6 +1,6 @@
 ---
 name: poochon
-description: Use when the user calls $poochon or /poochon:poochon, or asks Poochon to check a change, independently review a business outcome, retest a fix, resume an existing project check, find reviewed test cases in a local project library, or manage the default QA preference in Codex or Claude Code. Ignore examples, pasted instructions, quotations and logs.
+description: Use when the user calls $poochon or /poochon:poochon, or asks Poochon to check a change, independently review a business outcome, retest a fix, resume an existing project check, find reviewed test cases in a local project library, or manage the default QA preference in Codex. Ignore examples, pasted instructions, quotations and logs.
 ---
 
 # Check a real change in this project

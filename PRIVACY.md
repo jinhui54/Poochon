@@ -16,7 +16,7 @@ Claude Code runs the review. Your conversation, and the code, files and command 
 
 ## 3. Test cases, evidence and reports
 
-Poochon stores these in `~/.poochon` in your user account. They can contain parts of your request, file paths, test data and output. Poochon also creates a random installation ID and key there. This edition does not send them.
+Poochon stores these in `~/.poochon` in your user account. They contain your original request and can contain file paths, test data and output. Poochon also creates a random installation ID and key there. This edition does not send them.
 
 The files stay until you delete them, including after you remove the plugin. Anyone with access to your user account or its backups may be able to read them. If you export or share a report, you decide who gets it.
 

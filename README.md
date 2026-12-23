@@ -4,11 +4,18 @@
 
 Your coding agent builds. Poochon independently verifies.
 
-When Claude Code finishes a change, Poochon has a separate reviewer test the committed result against what you originally asked for. The reviewer decides what should happen before looking at the code, adds checks that the developer's own tests left out, and runs them on your machine. You get a QA report that shows what passed, what failed, what could not be verified, and the evidence for each.
+When Claude Code finishes a change, Poochon has a separate reviewer test the committed result against what you originally asked for. The reviewer decides what should happen before looking at the code, can add checks that the developer's own tests left out, and runs them on your machine. You get a QA report that shows what passed, what failed, what could not be verified, and the evidence for each.
 
 ## Pre-release status
 
-This version is submitted for review and is not the public release. It will be replaced by a tested build before it is offered to users. Known issues:
+This version is submitted for review and is not the public release. It will be replaced by a tested build before it is offered to users. The project's own marketplace opens with that build, so its install command below does not work yet. To try this version:
+
+```
+git clone --branch claude-plugin https://github.com/jinhui54/Poochon.git poochon-plugin
+claude --plugin-dir ./poochon-plugin
+```
+
+Known issues:
 
 - A new Claude Code session cannot resume an earlier check. Continue in the original conversation, or read the exported report.
 - An ordinary request may run a focused check without registering the full scope. Ask for "complete acceptance" to get the full test plan.
@@ -30,13 +37,13 @@ Start in the conversation where you described the feature.
 
 1. **Check finished work:** "Use Poochon to check that the change I just committed does what I asked for."
 2. **Retest a fix:** "Use Poochon to verify the fix for the failure it found."
-3. **Decide on a release:** "Ask Poochon whether this change is ready to ship and what is still unverified."
+3. **Get the full set of reports:** "Use Poochon for complete acceptance of this change, with a test plan, the evidence and a quality report."
 
 You can also call the Skill with `/poochon:poochon`. See real reports for [a task manager](https://poochon.lynxworks.ai/task-qa.html) and [an edit permission bug](https://poochon.lynxworks.ai/qa-report.html). Both come from earlier runs outside this plugin and state their own limits.
 
 ## Install, update and remove
 
-From the Poochon marketplace on GitHub, which the Poochon project runs:
+If you installed Poochon from Claude's plugin directory, manage it there. You can also install it from the Poochon project's own marketplace on GitHub, which Anthropic does not run. The commands below are for that marketplace:
 
 ```
 claude plugin install poochon --marketplace jinhui54/Poochon
