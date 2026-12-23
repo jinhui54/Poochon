@@ -20,15 +20,15 @@ You define what you need. Codex builds it. Poochon verifies it.
 - [Agent discovery description](https://poochon.lynxworks.ai/agent.json)
 - [Rolling GitHub release manifest](https://github.com/jinhui54/Poochon/releases/latest/download/poochon-release.json)
 
-- [P04.11 install guide and checksums](https://poochon.lynxworks.ai/preview-3.3-p04.11/#install)
-- [Official Codex Kit](https://poochon.lynxworks.ai/preview-3.3-p04.11/poochon-kit.zip)
-- [GitHub P04.11 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.11)
+- [P04.12 install guide and checksums](https://poochon.lynxworks.ai/preview-3.3-p04.12/#install)
+- [Official Codex Kit](https://poochon.lynxworks.ai/preview-3.3-p04.12/poochon-kit.zip)
+- [GitHub P04.12 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.12)
 - [Download help and feedback](https://poochon.lynxworks.ai/access.html)
 
 Use signed-in Codex on macOS with Python 3.10+ and a trusted local Git project for checks. Use the installation prompt on the official site. Codex can retrieve the release kit or use a verified download. Install for the current user or one project, never both. Confirm the loaded Skill separately. If necessary, reopen the project.
 - [Stable release](https://github.com/jinhui54/Poochon/releases/latest)
-- [Published release manifest](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.11/poochon-release.json)
-- [Safe upgrades](https://poochon.lynxworks.ai/preview-3.3-p04.11/#existing-skill)
+- [Published release manifest](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/poochon-release.json)
+- [Safe upgrades](https://poochon.lynxworks.ai/preview-3.3-p04.12/#existing-skill)
 Compatible remote design changes need no installation. Local changes use a verified upgrade between checks. Preserve edits and stop if the installer cannot recognize the current files.
 
 ## First check

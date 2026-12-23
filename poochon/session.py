@@ -511,7 +511,8 @@ def project_discover(root, host, actor):
     home = Path.home()/'.poochon'/'requests'
     store = home/project
     result = dict(status='PROJECT_DISCOVERY',remote='NOT_CALLED',dispatch='NOT_SENT',
-                  verdict='NOT_VERIFIED',scope='HISTORICAL_METADATA_ONLY',missions=[])
+                  verdict='NOT_VERIFIED',scope='HISTORICAL_METADATA_ONLY',missions=[],
+                  projectLibrary=_library_names(root,project_key))
     if not store.exists():
         return result
     for directory in (home.parent, home, store):
@@ -720,6 +721,7 @@ def project_guide(stage, result):
                     constraints=['Use stable snake_case ids (2–64 characters). Replace OBLIGATION_ID for each plan.',
                                  'Choose FOCUSED, CHANGE or RELEASE. Review the bounded inventories and their sources.',
                                  'Use P00 or P0 for core risks. For an empty confirmed risk list supply emptyReason.',
+                                 'Reuse applicable definitions and test references only. Omit the legacy reuse field.',
                                  'Preserve prior definitions, requirements, risks, failures and scope on a successor.'])
     if stage=='freeze':
         info.update(template=dict(v=1,**binding,script=None,source=dict(file=None,sha256=None,answer=None),
@@ -975,6 +977,8 @@ def project_entry(args):
                         'CHILD_ID' if host=='claude-code' else 'NATIVE_THREAD_ID','--mission',mission)
             if readback.get('obligationDesign') and not projection.get('scope') and not gaps:
                 readback['scopeTemplate']=project_command('--guide','scope','--mission',mission)
+            if args.begin and work == root:
+                readback['projectLibrary'] = _library_names(root, project_key)
             return readback
         pinfile=folder/'review-pin'
         if (args.design or args.recover or args.request or args.assign or args.continue_reviewer
@@ -3171,6 +3175,80 @@ def _library_asset_checks(root, cases):
     return checks
 
 
+_LIBRARY_LISTING = ('On approval, other sessions in this local Git project can find the collection by name '
+                    'and consult its approved definitions. No result, execution right or private evidence is shared.')
+
+
+def _library_catalog(index, binding):
+    _library_private(index)
+    catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+    pin = catalog.pop('sha256')
+    require(pin == digest(catalog) and catalog['binding'] == binding
+            and set(catalog) == {'v', 'binding', 'shares', 'revocations'}
+            and isinstance(catalog['shares'], dict) and isinstance(catalog['revocations'], dict))
+    return catalog
+
+
+def _library_lineage(root, project, candidate):
+    require(isinstance(candidate, str) and re.fullmatch('[0-9a-f]{40}', candidate))
+    try:
+        require(revision_at(root, root, candidate, project_key=True) == project)
+    except subprocess.SubprocessError as error:
+        raise ValueError('LIBRARY_PROJECT') from error
+
+
+def _library_names(root, project):
+    """List names, not definitions. Locators alone never grant access or establish a result."""
+    names = []
+    listing = dict(status='NONE_LISTED', collections=names)
+    base = Path.home()/'.poochon'/'libraries'
+    directory = base/('project-'+project)
+    try:
+        if not directory.exists() and not directory.is_symlink():
+            return listing
+        require(directory.resolve(strict=True) == directory and not directory.is_relative_to(root))
+        for parent in (base.parent, base, directory):
+            _library_private(parent)
+            require(parent.is_dir())
+        seen = set()
+        remaining = 4 * _LIBRARY_LIMIT
+        for count, entry in enumerate(directory.iterdir(), 1):
+            require(count <= 64)
+            _library_private(entry)
+            name = read(entry, 40).decode('ascii')
+            require(re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,39}', name))
+            binding = digest([project, name])
+            require(entry.name == binding)
+            library = base/binding
+            _library_private(library)
+            lock = library/'lock'
+            _library_private(lock)
+            require(lock.is_file())
+            with os.fdopen(os.open(lock, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                index = library/'approved.json'
+                _library_private(index)
+                remaining -= index.stat().st_size
+                require(remaining >= 0)
+                shares = _library_catalog(index, binding)['shares']
+                if not any(isinstance(s, dict) and s.get('listed') is True for s in shares.values()):
+                    continue
+                for share in shares.values():
+                    require(isinstance(share, dict))
+                    candidate = share['candidate']
+                    if candidate not in seen:
+                        require(len(seen) < 64)
+                        _library_lineage(root, project, candidate)
+                        seen.add(candidate)
+                names.append(name)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+        # Optional suggestions must not break primary Mission access. Never guess a collection.
+        return dict(status='INCOMPLETE', collections=[])
+    if names:
+        listing.update(status='AVAILABLE', collections=sorted(names))
+    return listing
+
+
 def project_library(args):
     """Project only opt-in summaries. All reviewer operations stay in project_entry."""
     from obligations import library_cases, PROFESSIONAL_TYPES
@@ -3209,11 +3287,9 @@ def project_library(args):
         require(not index.is_symlink() and not html.is_symlink())
         catalog = dict(v=1, binding=binding, shares={}, revocations={})
         if index.exists():
-            _library_private(index)
-            catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
-            pin = catalog.pop('sha256')
-            require(pin == digest(catalog) and catalog['binding'] == binding
-                    and set(catalog) == {'v', 'binding', 'shares', 'revocations'})
+            catalog = _library_catalog(index, binding)
+        listing = directory.parent/('project-'+project)
+        locator = listing/binding
         shares = catalog['shares']
 
         def persist():
@@ -3221,12 +3297,6 @@ def project_library(args):
             require(len(raw) <= _LIBRARY_LIMIT)
             html.unlink(missing_ok=True)
             save(index, raw)
-
-        def check_lineage(candidate):
-            try:
-                require(revision_at(root, root, candidate, project_key=True) == project)
-            except subprocess.SubprocessError as error:
-                raise ValueError('LIBRARY_PROJECT') from error
 
         if mission:
             owner = digest(str(root))
@@ -3238,6 +3308,13 @@ def project_library(args):
                 catalog['revocations'][source] = dict(approvedAt=prior['approvedAt'],
                                                         revokedAt=datetime.now(timezone.utc).isoformat())
                 persist()
+                if not any(s.get('listed') is True for s in shares.values()):
+                    # Removal of a stale hint can never be a precondition for revocation.
+                    try:
+                        _library_private(listing)
+                        locator.unlink(missing_ok=True)
+                    except (OSError, ValueError, RuntimeError):
+                        pass
                 return dict(result, status='REVOKED', source=source)
             folder = home/'requests'/owner/digest(actor)/mission
             for parent in (folder.parents[2], folder.parents[1], folder.parent, folder):
@@ -3247,22 +3324,27 @@ def project_library(args):
                 if mission_record(folder/'request.json',1048576).get('host','Codex')!=host:
                     raise ValueError('MISSION_HOST_MISMATCH')
                 projection = _library_source(folder, mission, actor, owner)
-                check_lineage(projection['candidate'])
-                approval = digest([catalog, source, projection])
+                _library_lineage(root, project, projection['candidate'])
+                approval = digest([catalog, source, projection, _LIBRARY_LISTING])
                 if args.preview:
                     return dict(result, status='REVIEW_BEFORE_SHARING', source=source, approvalSha256=approval,
+                                projectDiscovery=_LIBRARY_LISTING,
                                 matched=len(projection['cases']), **projection)
                 require(args.approve == approval)
                 if source in shares:
                     prior = shares[source]
                     require(prior['revision'] <= projection['revision'] and
                             (prior['revision'] != projection['revision'] or prior['scopePin'] == projection['scopePin']))
-                shares[source] = dict(projection, approvedAt=datetime.now(timezone.utc).isoformat())
+                # A name is a lookup hint only. Publish approval last, under the existing lock.
+                listing.mkdir(mode=0o700, exist_ok=True)
+                _library_private(listing)
+                save(locator, args.collection.encode('ascii'))
+                shares[source] = dict(projection, approvedAt=datetime.now(timezone.utc).isoformat(), listed=True)
                 persist()
                 return dict(result, status='SHARED', source=source, matched=len(projection['cases']))
 
         for candidate in {share['candidate'] for share in shares.values()}:
-            check_lineage(candidate)
+            _library_lineage(root, project, candidate)
         cases = library_cases(shares)
         if args.restore_preview:
             changes = _library_restore_preview(args.restore_preview, binding, cases)

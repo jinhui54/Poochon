@@ -214,7 +214,6 @@ def _professional_input(scope):
         require(type(method) is dict and set(method) == {'name', 'reason', 'sourceRefs'}
                 and method['name'] in METHODS and method['name'] == item.get('method', 'SINGLE_EXECUTION')
                 and _text(method['reason'], 4, 500) and _refs(method['sourceRefs']))
-        require('reuse' not in item)
         if 'executableRef' in definition:
             require(_text(definition['executableRef'], 4, 500))
         for kind, field in (('requirements', 'requirementIds'), ('coreRisks', 'coreRiskIds')):
@@ -303,6 +302,10 @@ def _scope_input(value):
         require(item.get('environment', 'ISOLATED') in ('ISOLATED', 'PRODUCTION')
                 and item.get('method', 'SINGLE_EXECUTION') in METHODS)
         if 'reuse' in item:
+            if 'professional' in scope:
+                raise session.ReviewInputError(
+                    f'obligations[{index}] Remove reuse. Reference a reviewed definition instead of importing '
+                    'an older result. Check current evidence before deciding whether another run is needed.')
             reuse = item['reuse']
             require(type(reuse) is dict and set(reuse) == {'challenge', 'planDigest'}
                     and all(_digest(value) for value in reuse.values()))

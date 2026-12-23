@@ -22,7 +22,7 @@
 <meta name="twitter:description" content="Professional QA for your AI coding projects. Add missing test cases, find bugs missed by existing tests, and get evidence-based reports with real test results.">
 <meta name="twitter:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta name="twitter:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Poochon", "url": "https://poochon.lynxworks.ai/", "operatingSystem": "macOS", "applicationCategory": "DeveloperApplication", "softwareVersion": "r2.3-preview.3.3-p04.11", "downloadUrl": "https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.11/poochon-kit.zip", "softwareRequirements": "Codex with Skills, Git and Python 3.10+", "description": "Independent software acceptance for Codex projects. Check missing test cases, verify fixes and review evidence in a local QA report.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Poochon", "url": "https://poochon.lynxworks.ai/", "operatingSystem": "macOS", "applicationCategory": "DeveloperApplication", "softwareVersion": "r2.3-preview.3.3-p04.12", "downloadUrl": "https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/poochon-kit.zip", "softwareRequirements": "Codex with Skills, Git and Python 3.10+", "description": "Independent software acceptance for Codex projects. Check missing test cases, verify fixes and review evidence in a local QA report.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -49,7 +49,7 @@
       <li>Verify with <code>$poochon</code></li>
     </ol>
     <p class="hero-foot">Free open alpha. No Poochon signup or API key.</p>
-    <p class="hero-requirements"><a href="./preview-3.3-p04.11/#install">P04.11 · Setup requirements</a> · Codex usage still applies.</p>
+    <p class="hero-requirements"><a href="./preview-3.3-p04.12/#install">P04.12 · Setup requirements</a> · Codex usage still applies.</p>
   </div>
 
   <section class="hero-preview" aria-label="Poochon QA capabilities">
@@ -62,13 +62,13 @@
     <div class="preview-panel" id="preview-start" role="tabpanel" aria-labelledby="preview-tab-start" tabindex="0">
       <header class="preview-panel-head">
         <h2>Add QA to your Codex workflow.</h2>
-        <a href="./preview-3.3-p04.11/#install">P04.11 guide</a>
+        <a href="./preview-3.3-p04.12/#install">P04.12 guide</a>
       </header>
       <ol class="start-walkthrough">
         <li>
           <div class="stage-content">
             <h3>Download Poochon</h3>
-            <a class="kit-file" href="./preview-3.3-p04.11/poochon-kit.zip" download data-install-click data-download-kit>
+            <a class="kit-file" href="./preview-3.3-p04.12/poochon-kit.zip" download data-install-click data-download-kit>
               <span><code>poochon-kit.zip</code><small>Or let Codex fetch the kit</small></span><span aria-hidden="true">↓</span>
             </a>
           </div>
@@ -163,8 +163,8 @@
     <li>Start verifying with <a href="#first-check"><code>$poochon</code></a> once Codex confirms installation.</li>
   </ol>
   <p class="copy-status" id="download-copy-status" role="status"></p>
-  <p class="download-recovery">Already have an older Poochon Skill? <a href="./preview-3.3-p04.11/#existing-skill">See the safe upgrade steps.</a></p>
-  <a href="./preview-3.3-p04.11/#install">Open the versioned installation guide <span aria-hidden="true">↗</span></a>
+  <p class="download-recovery">Already have an older Poochon Skill? <a href="./preview-3.3-p04.12/#existing-skill">See the safe upgrade steps.</a></p>
+  <a href="./preview-3.3-p04.12/#install">Open the versioned installation guide <span aria-hidden="true">↗</span></a>
 </section>
 <section class="section wrap" id="cases"><div class="section-intro"><h2>Examples</h2><p>See what a check can test and what an example report looks like.</p></div><div class="case-grid"><article class="case-card"><div class="case-num">01 <span>COMMERCE</span></div><div class="case-art price" aria-hidden="true"><b>$29.00</b><i>→</i><b>$39.00</b></div><h3>Checkout price changed after confirmation</h3><p>A confirmed price could drift before checkout. An independent reviewer found the mismatch. A local scoped retest checked the guard.</p><a href="./checkout.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">02 <span>CONTINUITY</span></div><div class="case-art work" aria-hidden="true"><span>Saved revision</span><b>✓</b><span>Current summary</span><b>?</b></div><h3>Previously saved work appeared to disappear after a question</h3><p>The current summary vanished after an ordinary question, while the saved revision remained. The coding agent found it. A local scoped retest followed.</p><a href="./work.html">Explore the case ↗</a></article><article class="case-card"><div class="case-num">03 <span>BUSINESS LOGIC</span></div><div class="case-art rebate" aria-hidden="true"><b>97.45%</b><i>≠</i><b>97.5%</b></div><h3>Rounded values caused an incorrect rebate</h3><p>A controlled regression shows why eligibility must use the exact rate, even when the display rounds to the threshold.</p><a href="./rebate.html">Explore the case ↗</a></article></div></section>
 <section class="section wrap example-demo" aria-labelledby="technical-demo">
@@ -181,16 +181,16 @@
         <li><strong>Open your project in Codex.</strong> Copy the install prompt and paste it into the conversation for that project.</li>
         <li><strong>Find <code>$poochon</code> in Codex.</strong> Select it and paste your first verification request. If you don’t see it, reopen the project and check again.</li>
       </ol>
-      <p class="small">Prefer to skip the download? Copy the install prompt and let Codex fetch the verified kit. <a href="./preview-3.3-p04.11/#existing-skill">Already installed? Check for updates.</a></p>
+      <p class="small">Prefer to skip the download? Copy the install prompt and let Codex fetch the verified kit. <a href="./preview-3.3-p04.12/#existing-skill">Already installed? Check for updates.</a></p>
       <div class="install-links">
-        <a href="./preview-3.3-p04.11/poochon-kit.zip" download data-install-click data-download-kit>Download the kit <span aria-hidden="true">↓</span></a>
-        <a href="./preview-3.3-p04.11/#install">Install, check versions or remove <span aria-hidden="true">↗</span></a>
+        <a href="./preview-3.3-p04.12/poochon-kit.zip" download data-install-click data-download-kit>Download the kit <span aria-hidden="true">↓</span></a>
+        <a href="./preview-3.3-p04.12/#install">Install, check versions or remove <span aria-hidden="true">↗</span></a>
       </div>
     </div>
     <div class="setup-prompts">
       <div class="prompt-panel">
         <label for="install-prompt">Install prompt</label>
-        <textarea id="install-prompt" rows="6" readonly spellcheck="false">Install Poochon P04.11 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.11/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.11/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.</textarea>
+        <textarea id="install-prompt" rows="6" readonly spellcheck="false">Install Poochon P04.12 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.12/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.</textarea>
         <button type="button" class="prompt-copy" data-copy-target="install-prompt" data-copy-status="install-copy-status" hidden>Copy install prompt</button>
         <p class="copy-status" id="install-copy-status" role="status"></p>
       </div>
