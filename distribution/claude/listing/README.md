@@ -62,6 +62,7 @@ Claude Code itself uses Anthropic's cloud models. Your conversation, and the cod
 
 - A pass covers the tested behavior, commit and environment. It does not prove the project is free of bugs.
 - Reviewer records trust your computer account. They cannot detect someone who edits them by hand.
+- The local check, Doctor, compares the installed files with a record inside the plugin. It finds ordinary changes, but not some edits to that record, or files and record changed together. It does not prove where the plugin came from.
 - A missing reviewer or missing evidence is reported as unverified, not as a pass.
 - A new Claude Code session can list earlier checks in the same project. To continue one, return to the conversation where it started.
 
