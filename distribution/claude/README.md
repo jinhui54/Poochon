@@ -22,8 +22,8 @@ The same build goes to the `claude-plugin` branch, which both the project's own 
 
 1. Build from the accepted release commit with a higher version. Claude Code offers an update only when the version changes. The build stops while a `[[PLACEHOLDER]]` is open.
 2. Run `python3 distribution/claude/check_install.py --old OLDER_BUILD --new NEW_BUILD`. Every check must pass.
-3. Push the build to `claude-plugin`. A `--prerelease` build may go there for directory review. Note the commit.
-4. Have an independent reviewer accept that commit in Claude Code on a Mac, installed from git and not from a local folder.
+3. Push the build to `claude/plugin-candidate`, which the directory does not track. Have an independent reviewer accept that commit in Claude Code on a Mac, installed from git and not from a local folder.
+4. Push the same commit to `claude-plugin`. A `--prerelease` build may go there earlier for directory review.
 5. After release approval, copy `marketplace.json` to `.claude-plugin/` on `main` and add `"sha": "<accepted commit>"` to its `source`. Users then get only the accepted build, even if the branch moves. **This makes the plugin installable by the public.**
 6. In the Anthropic directory, keep "Auto-publish passing versions" off. Select Publish only when the Versions page shows the accepted commit.
 
