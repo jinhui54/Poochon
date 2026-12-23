@@ -713,12 +713,35 @@ def evidence_location(folder, challenge, *, create):
                 instruction='Check prior activity first. Before cleanup, retain authorized inputs, outputs and required before/after states here. Keep both actors separate. Never overwrite or infer a result from the directory.')
 
 
-def project_guide(stage, result):
+def _obligation_revision_choices(projection):
+    """Report the existing freeze revision rule for the current scope."""
+    if not (projection.get('scope') or {}).get('candidateBound'):
+        return {}
+    recorded = {}
+    current = projection.get('obligations', [])
+    for row in [*projection.get('history', []), *current]:
+        if 'revision' in row:
+            identity = row['id']
+            recorded[identity] = max(row['revision'], recorded.get(identity, 0))
+    choices = {}
+    for row in current:
+        if row['scopeStatus'] not in ('REQUIRED', 'OPTIONAL'):
+            continue
+        identity = row['id']
+        last = recorded.get(identity)
+        choices[identity] = (dict(recorded=last, unchangedPlan=last, revisedPlan=last+1)
+                             if last else dict(recorded=None, firstPlan=1))
+    return choices
+
+
+def project_guide(stage, result, candidate_worktree=None):
     """Describe existing inputs. A template is not a plan, authority or an execution receipt."""
     from obligations import CASE_TYPES, METHODS, PRIORITIES, PROFESSIONAL_TYPES, SCOPE_STATUSES
     target=result['candidate']
     mission=result.get('mission')
     suffix=['--mission',mission] if mission else []
+    if candidate_worktree is not None:
+        suffix += ['--candidate-worktree', str(candidate_worktree)]
     request=result.get('request')
     scope=(result.get('businessObligations') or {}).get('scope') or {}
     binding=dict(target=target,request=result.get('requestSha256'),design=result.get('obligationDesign'))
@@ -780,8 +803,10 @@ def project_guide(stage, result):
                     scope=None,applicability=dict(status=None,reason=None),prerequisites=[],dependencies=[],required=None,
                     method=None,evidencePolicy=dict(environment=None,evidence=None,maxAgeSeconds=None))),
                     policy=METHODS,scopePin=scope.get('pin'),
+                    obligationRevisions=_obligation_revision_choices(result.get('businessObligations') or {}),
                     evidenceForms={name:_evidence_form(name,target) for name in ('run','admit')},
                     constraints=['Match the independently registered case exactly. Copy its approved criteria, not the observed results.',
+                                 'For the selected obligation, keep its recorded revision when the entire frozen plan stays unchanged. Use the next revision for a changed plan. A new obligation starts at 1. Case definition versions are separate.',
                                  'Use a tracked relative source file, its digest and rationale. Script is an absolute private path.',
                                  'Use ISOLATED for local tests. Production evidence requires a trusted adapter.',
                                  'For readback, freeze one script with separate primary and read-only modes. Both receipts must name that exact script path and digest, with the active challenge in both commands.',
@@ -831,8 +856,9 @@ def project_entry(args):
     if args.guide:
         require(not any((args.share_usage,args.report_material,args.export_report,args.report_project,
             args.report_task,args.allow_remote,args.design_strategy,args.extension,args.local_review,
-            args.brief,args.request,args.candidate_worktree,args.review_sha256,args.attachment,args.host_witness)))
+            args.brief,args.request,args.review_sha256,args.attachment,args.host_witness)))
         if not args.mission:
+            require(not args.candidate_worktree)
             return project_guide(args.guide,dict(host=host,candidate=revision_at(root,root)))
         args.reopen=True
     if args.discover:
@@ -987,6 +1013,8 @@ def project_entry(args):
         if not args.candidate_worktree and locator.exists():
             work=Path(read(locator,4096).decode())
             revision=current(doc['candidate'])
+        elif args.guide and args.candidate_worktree:
+            revision=current(doc['candidate'])
         gaps=[i for i,f in enumerate(doc['files']) if selected(Path(f['path']))!=f or not f['sha256']]
         result=dict(status='LOCAL_HANDOFF',host=host,mission=mission,candidate=revision,initial=doc['candidate'],
                     request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
@@ -1046,22 +1074,26 @@ def project_entry(args):
                 readback.update(comparisonStatus='NONE' if absent else readback['status'],
                                 comparisonVerdict=readback['verdict'], status='SCOPE_'+handoff['state'],
                                 verdict=readback['missionVerdict'], next=handoff['nextAction'])
+            guide_worktree = work if work != root else None
             if args.guide:
-                return project_guide(args.guide,readback)
+                return project_guide(args.guide,readback,guide_worktree)
             if not args.request and not readback.get('reviewer') and readback.get('status')=='LOCAL_HANDOFF' and not gaps:
                 readback['localAssignmentPattern']=project_command('--local-review','--assign',
                         'CHILD_ID' if host=='claude-code' else 'NATIVE_THREAD_ID','--mission',mission)
             if readback.get('obligationDesign') and not projection.get('scope') and not gaps and not recovery:
-                readback['scopeTemplate']=project_command('--guide','scope','--mission',mission)
+                scope_args=['--guide','scope','--mission',mission]
+                if guide_worktree is not None:
+                    scope_args += ['--candidate-worktree', str(guide_worktree)]
+                readback['scopeTemplate']=project_command(*scope_args)
                 # Use the same blank form after assignment or recovery. Pass it to the
                 # native reviewer with that receipt, never store it as evidence.
                 if (readback.get('reviewer') and not recovery
                         and readback.get('status') in ('AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED')):
-                    readback['inputGuide']=project_guide('scope',readback)
+                    readback['inputGuide']=project_guide('scope',readback,guide_worktree)
             if (args.register_scope and not gaps and not recovery
                     and (projection.get('action') or {}).get('status')=='REGISTERED'
                     and any(row.get('reason')=='AWAITING_FREEZE' for row in projection.get('obligations',[]))):
-                readback['inputGuide']=project_guide('freeze',readback)
+                readback['inputGuide']=project_guide('freeze',readback,guide_worktree)
             if args.begin and work == root:
                 readback['projectLibrary'] = _library_names(root, project_key)
             return readback
@@ -1092,7 +1124,7 @@ def project_entry(args):
                     raise
                 reviewed=dict(result,status='EVIDENCE_UNAVAILABLE',acceptance='OPEN',
                     next='The existing evidence or design could not be verified. Preserve the historical records and inspect the missing or changed source.')
-            if (not args.current_report and not obligation_input and args.candidate_worktree
+            if (not args.current_report and not args.guide and not obligation_input and args.candidate_worktree
                     and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED',
                                                'AWAITING_EVIDENCE','INDEPENDENT_COMPARISON','REVIEWER_CONTINUED')):
                 save(locator,str(work).encode())
@@ -1363,6 +1395,16 @@ def quality_process(result):
                                  ('standardRateUSD','Recorded Private QI rate estimate','USD')):
             if type(design.get(field)) in (int,float):
                 timing.append(dict(label=label,value=design[field],unit=unit))
+    professional=projection.get('professional') or {}
+    if scope.get('candidateBound') and scope.get('reviewer'):
+        requirements=(professional.get('requirements') or {}).get('registered')
+        risks=(professional.get('coreRisks') or {}).get('registered')
+        if type(requirements) is int and requirements > 0:
+            fact(1,'REVIEWER','CURRENT',f'The independent reviewer registered {requirements} requirements for this scope.')
+        if type(risks) is int and risks > 0:
+            fact(3,'REVIEWER','CURRENT',f'The independent reviewer registered {risks} core risks for this scope.')
+        if professional.get('strategy') in ('FOCUSED','CHANGE','RELEASE'):
+            fact(4,'REVIEWER','CURRENT','The independent reviewer selected the verification strategy for this scope.')
     if receipts:
         fact(2,'HOST','RECORDED','Admitted evidence is bound to the candidate and the project’s native tools.')
         fact(6,'HOST','RECORDED',f'{len(receipts)} current receipts record host execution and independent observations.')
@@ -1381,7 +1423,10 @@ def quality_process(result):
         fact(7,'PUBLIC_CLIENT','CURRENT','The client validated current receipts and applied the registered scope.')
     if result.get('missionHandoff'):
         fact(8,'PUBLIC_CLIENT','CURRENT','The client identified the next action, its owner and recovery conditions.')
-    if invocation.get('request')=='NONE':
+    local_only=(not invocation and not remote_design and not result.get('remoteAttempt')
+                and result.get('reviewMode')=='LOCAL_REVIEW'
+                and result.get('remote')=='NOT_CALLED' and result.get('dispatch')=='NOT_SENT')
+    if invocation.get('request')=='NONE' or local_only:
         timing.append(dict(label='Remote QI requests for this report',value=0,unit='calls'))
         if not remote_design:
             fact(4,'PRIVATE_QI','NOT_RUN','This report did not request remote design.')

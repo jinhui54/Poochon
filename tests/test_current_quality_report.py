@@ -132,6 +132,37 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertEqual(session.quality_process(result)[2], "2026-01-01T08:03:20Z")
         self.assertIsNone(session.quality_process({})[2])
 
+    def test_incomplete_or_conflicting_remote_state_does_not_imply_zero_new_requests(self):
+        import session
+        for evidence in (
+            dict(remote="NOT_CALLED"),
+            dict(remote="NOT_CALLED", dispatch="CLAIMED"),
+            dict(remote="UNKNOWN", dispatch="NOT_SENT"),
+            dict(remote="NOT_CALLED", dispatch="NOT_SENT", remoteAttempt=dict(outcome="UNKNOWN")),
+            dict(remote="NOT_CALLED", dispatch="NOT_SENT", qiInvocation=dict(request="DESIGN_POST_ATTEMPTED")),
+            dict(remote="NOT_CALLED", dispatch="NOT_SENT", qualityDesign=dict(source="REMOTE_QI")),
+        ):
+            with self.subTest(evidence=evidence):
+                facts, timing, _ = session.quality_process(dict(reviewMode="LOCAL_REVIEW", **evidence))
+                self.assertNotIn("Remote QI requests for this report", [item["label"] for item in timing])
+                self.assertFalse(any(fact["state"] == "NOT_RUN" for fact in facts))
+
+    def test_professional_scope_attribution_requires_current_candidate_binding(self):
+        import session
+        projection = dict(
+            scope=dict(candidateBound=True, reviewer="reviewer", reviewWitness="1" * 64),
+            professional=dict(requirements=dict(registered=2), coreRisks=dict(registered=1), strategy="FOCUSED"),
+        )
+        result = dict(businessObligations=projection, reviewMode="LOCAL_REVIEW", remote="NOT_CALLED", dispatch="NOT_SENT")
+        for bound in (True, False):
+            with self.subTest(bound=bound):
+                projection["scope"]["candidateBound"] = bound
+                facts, _, _ = session.quality_process(result)
+                self.assertEqual([item["id"] for item in facts if item["role"] == "REVIEWER"],
+                                 ["QI01", "QI03", "QI04"] if bound else [])
+                self.assertEqual([(item["id"], item["state"]) for item in facts if item["role"] == "PRIVATE_QI"],
+                                 [("QI04", "NOT_RUN")])
+
     def test_paired_check_needs_evidence_lookup_in_both_languages(self):
         for request, prompt in (("Check delivery.", "Check existing host runs"),
                                 ("检查送达状态。", "先核对宿主")):
@@ -484,6 +515,25 @@ class CurrentQualityReportTest(unittest.TestCase):
         self.assertEqual(original, {name: (self.folder / name).read_bytes() for name in original})
         self.assertFalse((self.folder / "runs.json").exists())
         self.assertFalse((self.folder / "active-worktree").exists())
+
+    def test_local_review_report_records_zero_new_remote_requests_and_preserves_prior_report(self):
+        waiting_path = Path(self.current()["currentReport"]["path"])
+        waiting_bytes = waiting_path.read_bytes()
+        self.assertNotIn(b"Remote QI requests for this report", waiting_bytes)
+        reviewer = "22222222-2222-4222-8222-222222222222"
+        self.cli("--local-review", "--assign", reviewer, "--mission", self.opened["mission"])
+        result = self.current()
+        self.assertEqual((result["reviewMode"], result["remote"], result["dispatch"]),
+                         ("LOCAL_REVIEW", "NOT_CALLED", "NOT_SENT"))
+        self.assertNotIn("qiInvocation", result)
+        self.assertNotIn("remoteAttempt", result)
+        self.assertEqual(reviewer, result["reviewer"])
+        page = Path(result["currentReport"]["path"]).read_text()
+        self.assertIn("Remote QI requests for this report</dt><dd>0 calls", page)
+        self.assertIn("Private QI · Not executed · This report did not request remote design.", page)
+        self.assertIn("Actual cost</dt><dd>Unknown", page)
+        self.assertNotIn("Original remote design attempt", page)
+        self.assertEqual(waiting_bytes, waiting_path.read_bytes())
 
     def test_material_is_candidate_bound_and_changed_original_is_unavailable(self):
         reference = self.root / "prior-plan.md"

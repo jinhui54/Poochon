@@ -6,6 +6,7 @@ runs the unmodified CLI in a private home without any native session records.
 
 import copy
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -142,6 +143,20 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertEqual(result["verdict"], "NOT_VERIFIED")
         self.assertEqual(result["reviewer"], reviewer)
         self.assertEqual((result["dispatch"], result["remote"]), ("NOT_SENT", "NOT_CALLED"))
+
+    def test_guide_keeps_explicit_candidate_worktree_without_writing_the_mission(self):
+        worktree = self.root / "candidate checkout"
+        self.git("worktree", "add", "--quiet", "--detach", str(worktree), "HEAD")
+        before = {path.name: path.read_bytes() for path in self.request.parent.iterdir() if path.is_file()}
+        guide = self.cli(OWNER, "--guide", "scope", "--mission", self.mission,
+                         "--candidate-worktree", worktree)
+        command = shlex.split(guide["commandPattern"])
+        self.assertEqual(command[command.index("--candidate-worktree") + 1], str(worktree))
+        self.assertEqual(guide["candidate"], self.target)
+        self.assertEqual(guide["remote"], "NOT_CALLED_BY_GUIDE")
+        after = {path.name: path.read_bytes() for path in self.request.parent.iterdir() if path.is_file()}
+        self.assertEqual(before, after)
+        self.cli(OWNER, "--guide", "scope", "--candidate-worktree", worktree, expected=2)
 
     def test_first_verification_requires_a_live_call_even_after_a_witnessed_freeze(self):
         before = self.state.read_bytes()
@@ -609,6 +624,33 @@ class NativeReviewFrameTest(unittest.TestCase):
                     self.assertIn('"workdir":"', form['nativeCall'])
                     self.assertIn('double-quoted', form['nativeCall'])
                 self.assertTrue(form['templateOnly'])
+
+    def test_freeze_guide_reports_obligation_revisions_across_candidates(self):
+        import test_business_obligations as product
+        view = dict(host="Codex", candidate={"commit": "candidate", "tree": "tree"},
+                    businessObligations={
+                        "scope": {"pin": "active", "candidateBound": True},
+                        "obligations": [
+                            {"id": "saved", "revision": 2, "scopeStatus": "REQUIRED"},
+                            {"id": "isolation", "scopeStatus": "OPTIONAL"},
+                            {"id": "new_case", "scopeStatus": "REQUIRED"},
+                            {"id": "later", "scopeStatus": "DEFERRED"},
+                        ],
+                        "history": [
+                            {"id": "saved", "revision": 1},
+                            {"id": "isolation", "revision": 4},
+                            {"id": "isolation", "revision": 3},
+                            {"id": "later", "revision": 1},
+                        ],
+                    })
+        guide = product.session.project_guide("freeze", view)
+        self.assertEqual(guide["obligationRevisions"], {
+            "saved": {"recorded": 2, "unchangedPlan": 2, "revisedPlan": 3},
+            "isolation": {"recorded": 4, "unchangedPlan": 4, "revisedPlan": 5},
+            "new_case": {"recorded": None, "firstPlan": 1},
+        })
+        self.assertIsNone(guide["template"]["obligation"]["revision"])
+        self.assertEqual(guide["template"]["oracle"], {})
 
     def test_associated_rollouts_are_not_the_current_actor(self):
         from unittest.mock import patch

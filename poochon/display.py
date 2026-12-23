@@ -920,7 +920,7 @@ def _quality_contribution(view, context, zh=False):
         contributions.append(f'<article><h3>{_current_text(row["objective"])}</h3>'
                              f'<p>{"独立评审" if zh else "Independent review"} · {_current_text(receipt.get("review"))}</p></article>')
         elapsed = _quality_elapsed(receipt.get("frozenAt"), receipt.get("checkedAt"), zh)
-        timings.append(("Plan freeze to independent confirmation", f'{_current_text(row["objective"])} · {elapsed}'))
+        timings.append(("Execution challenge to evidence admission", f'{_current_text(row["objective"])} · {elapsed}'))
     official_timings = []
     for item in view.get("processTiming") or []:
         label = item.get("label")
@@ -943,7 +943,7 @@ def _quality_contribution(view, context, zh=False):
             "Total elapsed time from independent observation to admission": "独立观测至接纳的累计间隔",
             "Remote QI requests for this report": "本次报告远程请求",
             "Total mission duration": "任务总时长", "Actual cost": "实际费用",
-            "Plan freeze to independent confirmation": "判据冻结至独立确认",
+            "Execution challenge to evidence admission": "执行挑战签发至证据接纳",
             "Project execution duration": "项目执行时长",
             "Remote design duration (service receipt)": "远程设计耗时（服务回执）",
         }

@@ -185,7 +185,7 @@ class ObligationTest(unittest.TestCase):
         self.assertIn('Full acceptance scope is unconfirmed', report)
         self.assertIn('Required cases without a registered plan</h3><ul class="lines"><li>parcel', report)
         self.assertIn('Independent evidence admitted', report)
-        self.assertIn('Plan freeze to independent confirmation</dt><dd>Release the prepared object. · 5.000 seconds', report)
+        self.assertIn('Execution challenge to evidence admission</dt><dd>Release the prepared object. · 5.000 seconds', report)
         self.assertNotIn('Required scope is recorded for the candidate', report)
         evidence = Path(artifacts['EXECUTION_EVIDENCE']['path']).read_text()
         for key in ('raw','readback'):
