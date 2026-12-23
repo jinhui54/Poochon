@@ -1238,6 +1238,16 @@ def project(state, target, request, design, reviewer, current, *, operator,
     return result, changed
 
 
+def require_shareable_library_text(value):
+    # The owner still reviews the exact preview. Block obvious private references
+    # before they can enter the project library, even with approval.
+    unsafe = (r'(?i)(?:file:|https?://|(?:^|[\s"=(])(?:/|~|[a-z]:\\|\.\./)|'
+              r'\b(?:password|secret|authorization|api[_-]?key|access[_-]?token)\s*[:=]|'
+              r'\b(?:bearer\s+|sk-|ghp_|github_pat_|mission-[0-9a-f]{24})|-----BEGIN |'
+              r'[\w.+-]+@[\w.-]+\.[a-z]{2,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})')
+    require(not re.search(unsafe, session.wire(value).decode()))
+
+
 def library_projection(state, request, design, reviewers):
     """Produce a reviewable summary without dereferencing any evidence or runner."""
     # Stored records must be inline. The interactive registration parser also
@@ -1280,19 +1290,18 @@ def library_projection(state, request, design, reviewers):
                     historicalFindings=defects, scopeStatus=item['scopeStatus'])
         cases.append(case)
     require(cases)
-    # Free-form text still needs the owner's exact approval. Obvious private
-    # references cannot be shared even if the host confirms the digest.
-    unsafe = (r'(?i)(?:file:|https?://|(?:^|[\s"=(])(?:/|~|[a-z]:\\|\.\./)|'
-              r'\b(?:password|secret|authorization|api[_-]?key|access[_-]?token)\s*[:=]|'
-              r'\b(?:bearer\s+|sk-|ghp_|github_pat_|mission-[0-9a-f]{24})|-----BEGIN |'
-              r'[\w.+-]+@[\w.-]+\.[a-z]{2,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})')
-    require(not re.search(unsafe, session.wire(cases).decode()))
+    require_shareable_library_text(cases)
     return dict(candidate=scope['target']['commit'], scopePin=record['pin'], revision=scope['revision'],
                 registeredAt=record['registeredAt'], cases=cases, omitted=len(scope['obligations'])-len(cases))
 
 
-def library_cases(shares):
+def library_definition_key(row):
+    return row['id'].casefold(), row['version'], row['definitionDigest']
+
+
+def library_cases(shares, retirements=()):
     """Group independently registered definitions. Conflicts have no chosen winner."""
+    retired = {library_definition_key(row): row for row in retirements}
     groups = {}
     for ref, share in shares.items():
         for raw in share['cases']:
@@ -1318,12 +1327,16 @@ def library_cases(shares):
             for field in ('executableRef', 'historicalFindings', 'scopeStatus'):
                 row.pop(field)
             row['sources'].sort(key=lambda r: (r['registeredAt'], r['source']))
+            if decision := retired.get(library_definition_key(row)):
+                row['retirement'] = {k: decision[k] for k in ('basis', 'reason', 'approvedAt')}
             ordered.append(row)
         latest = ordered[-1]
-        status = ('NEEDS_REVIEW' if conflict else 'UPDATED' if len(ordered) > 1 else
+        status = ('NEEDS_REVIEW' if conflict else 'RETIRED' if 'retirement' in latest else
+                  'UPDATED' if len(ordered) > 1 else
                   'REUSED' if len(latest['sources']) > 1 else 'NEW')
         result.append(dict(id=latest['id'], lifecycle=status, versions=ordered,
-                           selectedVersion=None if status == 'NEEDS_REVIEW' else latest['version'],
-                           applicability='REVIEW_REQUIRED', evidence='NOT_VERIFIED'))
+                           selectedVersion=None if status in ('NEEDS_REVIEW', 'RETIRED') else latest['version'],
+                           applicability='HISTORICAL_ONLY' if status == 'RETIRED' else 'REVIEW_REQUIRED',
+                           evidence='NOT_VERIFIED'))
     return sorted(result, key=lambda c: (('P00', 'P0', 'P1', 'P2').index(c['versions'][-1]['priority']),
                                          c['id'].casefold()))

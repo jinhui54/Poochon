@@ -666,9 +666,14 @@ def main():
     selection = library.add_mutually_exclusive_group()
     for action in ("preview", "share", "revoke"):
         selection.add_argument("--" + action, metavar="MISSION")
+    selection.add_argument("--retire", metavar="MISSION",
+                           help="Preview retirement of an approved case. Read the rationale from stdin.")
     selection.add_argument("--export", type=Path, metavar="PRIVATE_DIRECTORY")
     selection.add_argument("--restore-preview", type=Path, metavar="PRIVATE_JSON")
     library.add_argument("--approve", metavar="SHA256")
+    library.add_argument("--case", metavar="CASE_ID", help="Case ID for --retire.")
+    library.add_argument("--basis", choices=("REQUIREMENT_CANCELLED", "REPLACED", "NO_LONGER_APPLICABLE"),
+                         help="Business basis for --retire.")
     library.add_argument("--search", default="")
     library.add_argument("--priority", choices=("P00", "P0", "P1", "P2", "critical"))
     library.add_argument("--type", dest="test_type")
@@ -764,15 +769,25 @@ def main():
                   "Remote design and usage sharing are unavailable. No user authorization is needed for this local route.", file=sys.stderr)
             return 2
     if args.command == "library":
-        if (args.approve is not None) != (args.share is not None):
+        if (args.share is not None and args.approve is None or
+                args.approve is not None and args.share is None and args.retire is None):
             parser.error("Sharing requires an approved preview")
+        if bool(args.case) != bool(args.retire) or bool(args.basis) != bool(args.retire):
+            parser.error("Retirement requires --retire MISSION, --case CASE_ID and --basis BASIS. Supply the rationale on stdin.")
         try:
             import session
             result = session.project_library(args)
             print(json.dumps(dict(result, clientVersion=BUILD), ensure_ascii=False, allow_nan=False))
             return 0
-        except (ValueError, OSError, KeyError, TypeError, RuntimeError):
-            print("Could not open the requested local library. Check this project, the selected collection and the owner's approval. The original check stays unchanged.", file=sys.stderr)
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError) as error:
+            messages = {
+                'RETIREMENT_CASE_UNAVAILABLE': 'Choose a current approved case without conflicting definitions.',
+                'RETIREMENT_SOURCE_NOT_OWNED': 'Only the original owner can retire a case with one approved source. Other sources keep their own approval.',
+                'RETIREMENT_PREVIEW_CHANGED': 'Preview retirement again and get approval for the exact current case and rationale.',
+                'RETIREMENT_SOURCE_CHANGED': 'This source contains a retired definition. Keep the original snapshot and register the new definition in a separate Mission.',
+                'LIBRARY_DEFINITION_RETIRED': 'That exact definition was retired. Use a newly reviewed definition with a higher version.',
+            }
+            print(messages.get(str(error), "Could not open the requested local library. Check this project, the selected collection and the owner's approval. The original check stays unchanged."), file=sys.stderr)
             return 2
     if args.command == "usage":
         try:

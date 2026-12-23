@@ -3152,6 +3152,8 @@ def library_terms(case):
                       row['objective'], row['purpose'], row['risk'], row['environment'], row['method'], row['expected']])
         for key in ('requirements', 'risks', 'prerequisites', 'steps', 'failWhen', 'blockWhen', 'evidenceRequirements'):
             terms.extend(row[key])
+        if retirement := row.get('retirement'):
+            terms.extend((retirement['reason'], retirement['basis'].replace('_', ' ')))
         for source in row['sources']:
             terms.append(source['executableRef'] or '')
             for finding in source['historicalFindings']:
@@ -3232,8 +3234,13 @@ def render_library(result):
                 ('Steps', _quality_list(row['steps'])), ('Expected', text(row['expected'])),
                 ('Fail when', _quality_list(row['failWhen'])), ('Blocked when', _quality_list(row['blockWhen'])),
                 ('Evidence needed', _quality_list(row['evidenceRequirements'])))
+            if retirement := row.get('retirement'):
+                description = ('<h3>Retired from project reuse</h3>' + facts(
+                    ('Basis', text(retirement['basis'].replace('_', ' ').title())),
+                    ('Reason', text(retirement['reason'])), ('Approved', text(retirement['approvedAt']))) + description)
             versions.append(f'<details><summary>v{row["version"]} · {text(row["businessTitle"])} · '
-                            f'{text(row["priority"])} · {text(row["primaryTestType"])}</summary>'
+                            f'{text(row["priority"])} · {text(row["primaryTestType"])}'
+                            + (' · Retired' if 'retirement' in row else '') + '</summary>'
                             + description + ''.join(sources) + '</details>')
         title = ('Conflicting or incomplete versions. Review all entries.' if state == 'NEEDS_REVIEW'
                  else current['businessTitle'])

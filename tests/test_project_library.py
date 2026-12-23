@@ -10,6 +10,7 @@ import unittest
 import test_professional_scope as professional
 import test_reviewer_continuation as host
 import obligations
+import room
 
 
 class ProjectLibraryTest(unittest.TestCase):
@@ -20,11 +21,11 @@ class ProjectLibraryTest(unittest.TestCase):
     cli = host.ReviewerContinuationTest.cli
     review = host.ReviewerContinuationTest.review
 
-    def library(self, *args, actor=host.OWNER, cwd=None, collection='desk', blocked=False):
+    def library(self, *args, actor=host.OWNER, cwd=None, collection='desk', blocked=False, input_text=None):
         proc = subprocess.run(
             [sys.executable, '-EsB', str(host.base.CLI), 'library', '--collection', collection,
              *map(str, args)], env={**self.env, 'CODEX_THREAD_ID': actor}, cwd=cwd or self.repo,
-            capture_output=True, text=True, timeout=20)
+            input=input_text, capture_output=True, text=True, timeout=20)
         self.assertEqual(proc.returncode, 2 if blocked else 0, proc.stdout+proc.stderr)
         if blocked:
             self.assertFalse(proc.stdout)
@@ -315,6 +316,104 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual(('NEEDS_REVIEW', None, 3), (conflict['lifecycle'], conflict['selectedVersion'],
                                                      len(conflict['versions'])))
         self.assertEqual(0, self.library('--updated')['matched'])
+
+    def test_retirement_binds_owner_content_and_collection_without_changing_the_mission(self):
+        self.publish()
+        original = self.library()
+        case, = original['cases']
+        version, = case['versions']
+        index, = (self.home / '.poochon/libraries').glob('*/approved.json')
+        before_index = index.read_bytes()
+        self.assertEqual(1, room.decode(before_index, 4194304)['v'])
+        original_report = self.cli(host.OWNER, '--current-report', '--mission', self.mission)
+        before_mission = self.state.read_bytes()
+        directory = self.root/'backups'
+        directory.mkdir(mode=0o700)
+        backup = self.library('--export', directory)['export']
+        reason = 'The parcel pickup requirement was expressly cancelled.'
+        command = ('--retire', self.mission, '--case', 'c01', '--basis', 'REQUIREMENT_CANCELLED')
+        preview = self.library(*command, input_text=reason)
+        self.assertEqual('REVIEW_BEFORE_RETIRING', preview['status'])
+        self.assertEqual(version['definitionDigest'], preview['retirement']['definitionDigest'])
+        self.assertEqual(version['sources'][0]['scopePin'], preview['retirement']['scopePin'])
+        self.assertEqual(before_index, index.read_bytes())
+        self.assertEqual(original['cases'], self.library(actor=host.OTHER)['cases'])
+        action = (*command, '--approve', preview['approvalSha256'])
+        self.library(*action, actor=host.OTHER, blocked=True, input_text=reason)
+        self.library(*action, blocked=True, input_text='The parcel pickup requirement may be replaced.')
+        self.library(*command, blocked=True, input_text='Cancellation is recorded under /private/customer/decision.')
+        sibling = self.root/'sibling'
+        self.git('worktree', 'add', '--quiet', '--detach', str(sibling), 'HEAD')
+        self.library(*action, cwd=sibling, blocked=True, input_text=reason)
+        self.assertEqual(before_index, index.read_bytes())
+
+        self.assertEqual('RETIRED', self.library(*action, input_text=reason)['status'])
+        self.library(*action, blocked=True, input_text=reason)
+        with self.assertRaises(ValueError):
+            room.decode(index.read_bytes(), 4194304)  # The previous catalog reader accepts only v1.
+        view = self.library(actor=host.OTHER, cwd=sibling)
+        retired, = view['cases']
+        self.assertEqual(('RETIRED', None, 'HISTORICAL_ONLY', 'NOT_VERIFIED'),
+                         (retired['lifecycle'], retired['selectedVersion'], retired['applicability'], retired['evidence']))
+        prior, = retired['versions']
+        self.assertEqual(version, {key: value for key, value in prior.items() if key != 'retirement'})
+        self.assertEqual(reason, prior['retirement']['reason'])
+        html = Path(view['html']['path']).read_text()
+        self.assertIn('Retired from project reuse', html)
+        self.assertIn(reason, html)
+        self.assertEqual(1, self.library('--search', 'expressly cancelled')['matched'])
+        check, = self.library('--restore-preview', backup['path'])['changes']
+        self.assertEqual(('IDENTICAL', True, True), (check['status'], check['needsReview'], check['retirementChanged']))
+        self.assertEqual(view['cases'], self.library()['cases'])
+        current_report = self.cli(host.OWNER, '--current-report', '--mission', self.mission)
+        for key in ('missionVerdict', 'executionStatus'):
+            self.assertEqual(current_report[key], original_report[key])
+        self.assertEqual(current_report['businessObligations']['scope'],
+                         original_report['businessObligations']['scope'])
+        self.assertEqual(before_mission, self.state.read_bytes())
+
+    def test_only_a_new_approved_definition_replaces_retired_project_reuse(self):
+        self.publish()
+        mission = self.mission
+        command = ('--retire', mission, '--case', 'C01', '--basis', 'NO_LONGER_APPLICABLE')
+        reason = 'This pickup path was removed from the current product.'
+        preview = self.library(*command, input_text=reason)
+        self.register(host.OTHER, version=2, expected='Validate the receipt for the pickup replacement.')
+        next_mission = self.mission
+        pending = self.library('--preview', next_mission, actor=host.OTHER)
+        self.library(*command, '--approve', preview['approvalSha256'], input_text=reason)
+        self.library('--share', next_mission, '--approve', pending['approvalSha256'], actor=host.OTHER, blocked=True)
+
+        self.register(host.REPLACEMENT)
+        self.library('--preview', self.mission, actor=host.REPLACEMENT, blocked=True)
+        current = self.library('--preview', next_mission, actor=host.OTHER)
+        self.library('--share', next_mission, '--approve', current['approvalSha256'], actor=host.OTHER)
+        case, = self.library('--updated')['cases']
+        self.assertEqual(('UPDATED', 2, [1, 2]), (case['lifecycle'], case['selectedVersion'],
+                                                [row['version'] for row in case['versions']]))
+        self.assertEqual(reason, case['versions'][0]['retirement']['reason'])
+        self.assertNotIn('retirement', case['versions'][1])
+        self.library('--revoke', next_mission, actor=host.OTHER)
+        self.assertEqual('RETIRED', self.library()['cases'][0]['lifecycle'])
+        self.library('--revoke', mission)
+        self.assertEqual('EMPTY', self.library()['status'])
+        index, = (self.home / '.poochon/libraries').glob('*/approved.json')
+        self.assertEqual(1, room.decode(index.read_bytes(), 4194304)['v'])
+        self.assertNotIn(reason.encode(), index.read_bytes())
+
+    def test_retirement_cannot_override_an_independent_source_or_stale_catalog(self):
+        self.publish()
+        mission = self.mission
+        command = ('--retire', mission, '--case', 'C01', '--basis', 'REPLACED')
+        reason = 'The approved receipt check replaces this pickup check.'
+        preview = self.library(*command, input_text=reason)
+        self.publish(host.OTHER, case_id='C02')
+        self.library(*command, '--approve', preview['approvalSha256'], input_text=reason, blocked=True)
+        self.assertTrue(all(c['lifecycle'] == 'NEW' for c in self.library()['cases']))
+        self.publish(host.REPLACEMENT)
+        self.library(*command, input_text=reason, blocked=True)
+        case, = (c for c in self.library()['cases'] if c['id'] == 'C01')
+        self.assertEqual(('REUSED', 1), (case['lifecycle'], case['selectedVersion']))
 
     def test_parallel_preview_cannot_replace_edits_or_promote_unchanged_definitions(self):
         self.register()

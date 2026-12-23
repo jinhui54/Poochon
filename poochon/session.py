@@ -3235,6 +3235,9 @@ def _library_restore_preview(path, binding, rows):
             and type(snapshot['cases']) is list)
     # The library has case-insensitive IDs. One version number can refer to
     # competing definitions. Snapshot equality never resolves such a conflict.
+    def definition(row):
+        return {k: v for k, v in row.items() if k != 'retirement'}
+
     current = {}
     unresolved = set()
     for case in rows:
@@ -3260,10 +3263,12 @@ def _library_restore_preview(path, binding, rows):
             seen.add((number, pin))
             candidates = current.get((identity, number), {})
             match = candidates.get(pin)
+            retirement_changed = match is not None and match.get('retirement') != version.get('retirement')
             status = ('REVIEW_REQUIRED' if not candidates else
-                      'IDENTICAL' if match is not None and wire(match) == wire(version) else 'CONFLICT')
+                      'IDENTICAL' if match is not None and definition(match) == definition(version) else 'CONFLICT')
             changes.append(dict(id=case['id'], version=number, definitionDigest=pin, status=status,
-                                needsReview=identity in unresolved or status != 'IDENTICAL'))
+                                needsReview=identity in unresolved or status != 'IDENTICAL' or retirement_changed,
+                                **({'retirementChanged': True} if retirement_changed else {})))
     return changes
 
 
@@ -3335,16 +3340,46 @@ def _library_asset_checks(root, cases):
 
 _LIBRARY_LISTING = ('On approval, other sessions in this local Git project can find the collection by name '
                     'and consult its approved definitions. No result, execution right or private evidence is shared.')
+_LIBRARY_RETIREMENT = ('On approval, this exact definition becomes historical in the collection. Its approved '
+                       'definition and rationale remain visible. The original Mission and its results stay unchanged.')
 
 
 def _library_catalog(index, binding):
     _library_private(index)
-    catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+    catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT, versions=(1, 2))
     pin = catalog.pop('sha256')
+    fields = {'v', 'binding', 'shares', 'revocations'}
+    if catalog['v'] == 2:
+        fields.add('retirements')
+        require(type(catalog['retirements']) is list and catalog['retirements'])
     require(pin == digest(catalog) and catalog['binding'] == binding
-            and set(catalog) == {'v', 'binding', 'shares', 'revocations'}
+            and set(catalog) == fields
             and isinstance(catalog['shares'], dict) and isinstance(catalog['revocations'], dict))
     return catalog
+
+
+def _library_retirement(catalog, source, case_id, basis):
+    from obligations import library_cases, require_shareable_library_text
+
+    require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_.:-]{0,63}', case_id))
+    # Read the owner's proposed text without placing it in a command argument.
+    raw = sys.stdin.buffer.read(2001)
+    require(len(raw) <= 2000)
+    reason = raw.decode('utf-8').strip()
+    require(12 <= len(reason) <= 500 and reason.isprintable())
+    require_shareable_library_text(reason)
+
+    cases = library_cases(catalog['shares'], catalog.get('retirements', ()))
+    case = next((case for case in cases if case['id'].casefold() == case_id.casefold()), None)
+    if not case or case['selectedVersion'] is None:
+        raise ValueError('RETIREMENT_CASE_UNAVAILABLE')
+    current = case['versions'][-1]
+    sources = current['sources']
+    if len(sources) != 1 or sources[0]['source'] != source:
+        raise ValueError('RETIREMENT_SOURCE_NOT_OWNED')
+    return dict(id=current['id'], version=current['version'], definitionDigest=current['definitionDigest'],
+                source=source, scopePin=sources[0]['scopePin'], candidate=sources[0]['candidate'],
+                basis=basis, reason=reason)
 
 
 def _library_lineage(root, project, candidate):
@@ -3409,7 +3444,7 @@ def _library_names(root, project):
 
 def project_library(args):
     """Project only opt-in summaries. All reviewer operations stay in project_entry."""
-    from obligations import library_cases, PROFESSIONAL_TYPES
+    from obligations import library_cases, library_definition_key, PROFESSIONAL_TYPES
     from display import render_library, library_terms
 
     os.umask(0o077)
@@ -3418,9 +3453,8 @@ def project_library(args):
     require(actor and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
             and (root/'.git').exists() and not (root/'.git').is_symlink())
     require(re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,39}', args.collection))
-    mission = args.share or args.preview or args.revoke
+    mission = args.share or args.preview or args.revoke or args.retire
     require(not mission or re.fullmatch('mission-[0-9a-f]{24}', mission))
-    require((args.approve is not None) == (args.share is not None))
     require(len(args.search) <= 240 and (not args.test_type or args.test_type.upper() in PROFESSIONAL_TYPES))
     require(not (mission or args.restore_preview) or not (args.search or args.priority or args.test_type or args.updated))
     require(not args.check_assets or not (mission or args.restore_preview or args.export))
@@ -3460,11 +3494,30 @@ def project_library(args):
             owner = digest(str(root))
             # The collection spans hosts. Authority to share or revoke never does.
             source = digest([binding, owner, actor, mission] + ([] if host=='Codex' else [host]))
+            if args.retire:
+                decision = _library_retirement(catalog, source, args.case, args.basis)
+                approval = digest([catalog, decision, _LIBRARY_RETIREMENT])
+                approved = dict(result, retirement=decision, projectImpact=_LIBRARY_RETIREMENT, approvalSha256=approval)
+                if args.approve is None:
+                    return dict(approved, status='REVIEW_BEFORE_RETIRING')
+                if approval != args.approve:
+                    raise ValueError('RETIREMENT_PREVIEW_CHANGED')
+                # Older clients cannot safely select from a collection with a
+                # retirement. They decline the versioned catalog, never reuse it.
+                recorded = dict(decision, approvedAt=datetime.now(timezone.utc).isoformat())
+                catalog.update(v=2, retirements=[*catalog.get('retirements', ()), recorded])
+                persist()
+                return dict(approved, status='RETIRED', retirement=recorded)
             if args.revoke:
                 require(source in shares)
                 prior = shares.pop(source)
                 catalog['revocations'][source] = dict(approvedAt=prior['approvedAt'],
                                                         revokedAt=datetime.now(timezone.utc).isoformat())
+                if 'retirements' in catalog:
+                    catalog['retirements'] = [row for row in catalog['retirements'] if row['source'] != source]
+                    if not catalog['retirements']:
+                        catalog.pop('retirements')
+                        catalog['v'] = 1
                 persist()
                 if not any(s.get('listed') is True for s in shares.values()):
                     # Removal of a stale hint can never be a precondition for revocation.
@@ -3483,6 +3536,14 @@ def project_library(args):
                     raise ValueError('MISSION_HOST_MISMATCH')
                 projection = _library_source(folder, mission, actor, owner)
                 _library_lineage(root, project, projection['candidate'])
+                if retirements := catalog.get('retirements'):
+                    definitions = {library_definition_key(row) for row in projection['cases']}
+                    for row in retirements:
+                        matches = library_definition_key(row) in definitions
+                        if row['source'] == source and not matches:
+                            raise ValueError('RETIREMENT_SOURCE_CHANGED')
+                        if row['source'] != source and matches:
+                            raise ValueError('LIBRARY_DEFINITION_RETIRED')
                 approval = digest([catalog, source, projection, _LIBRARY_LISTING])
                 if args.preview:
                     return dict(result, status='REVIEW_BEFORE_SHARING', source=source, approvalSha256=approval,
@@ -3503,7 +3564,7 @@ def project_library(args):
 
         for candidate in {share['candidate'] for share in shares.values()}:
             _library_lineage(root, project, candidate)
-        cases = library_cases(shares)
+        cases = library_cases(shares, catalog.get('retirements', ()))
         if args.restore_preview:
             changes = _library_restore_preview(args.restore_preview, binding, cases)
             return dict(result, status='RESTORE_PREVIEW_ONLY', changes=changes, imported=False)
