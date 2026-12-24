@@ -1,0 +1,20 @@
+{
+  "name": "poochon",
+  "displayName": "Poochon",
+  "version": "0.0.0",
+  "description": "Professional QA for your AI coding projects. Independently test what Claude Code built against your original request, retest fixes on the same record, and get a QA report with real test evidence.",
+  "author": { "name": "Poochon by LynxWorks.AI", "email": "Jarvis@lynxworks.ai", "url": "https://poochon.lynxworks.ai/" },
+  "homepage": "https://poochon.lynxworks.ai/",
+  "repository": "https://github.com/jinhui54/Poochon",
+  "license": "Apache-2.0",
+  "keywords": ["qa", "testing", "acceptance-testing", "independent-verification", "test-cases", "regression", "bug-retest", "qa-report"],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/jinhui54/Poochon/blob/claude-plugin/README.md",
+  "supportUrl": "https://github.com/jinhui54/Poochon/blob/claude-plugin/README.md#support",
+  "privacyPolicyUrl": "https://github.com/jinhui54/Poochon/blob/claude-plugin/PRIVACY.md",
+  "network": { "hosts": [] },
+  "engines": { "claude-code": ">=2.1.355" },
+  "skills": ["./poochon/"],
+  "agents": ["./hosts/claude/agents/poochon-reviewer.md"],
+  "hooks": ["./hosts/claude/hooks/hooks.json", "./hosts/claude/hooks/local-only.json"]
+}
