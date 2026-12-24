@@ -14,6 +14,15 @@ One Poochon, multiple coding agents. Free Open Alpha. No Poochon account require
 - [Task management QA report](https://poochon.lynxworks.ai/task-qa.html) compares actual Codex self-tests with a historical local Poochon check on the same revision. Reviewer identity was not verified by that runtime. Two additional browser journeys passed. No new bug was found in this case.
 - [Historical repair report](https://poochon.lynxworks.ai/qa-report.html) shows a confirmed missing action from an isolated browser review, green initial CI, the scoped repair retest, and the limitations.
 
+## Practical QA guides
+
+- [Independently test AI-generated code](https://poochon.lynxworks.ai/task-qa.html#independent-ai-code)
+- [Why a green test suite can miss a failing workflow](https://poochon.lynxworks.ai/task-qa.html#passing-tests)
+- [Verify Codex changes before shipping](https://poochon.lynxworks.ai/install/#codex-before-shipping)
+- [Independently test Claude Code changes](https://poochon.lynxworks.ai/claude-code.html#claude-independent-testing)
+- [Verify an AI coding bug fix](https://poochon.lynxworks.ai/checkout.html#verify-ai-bug-fix)
+- [Prevent regressions with repeatable checks](https://poochon.lynxworks.ai/rebate-evidence.html#ai-regression-testing)
+
 ## Current public release
 
 - [Codex installation](https://poochon.lynxworks.ai/install/)
