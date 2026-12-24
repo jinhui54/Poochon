@@ -43,6 +43,7 @@ h1,h2{font-family:Georgia,Times New Roman,serif;font-weight:500}h1{letter-spacin
 .rebate-demo-readout #rebate { color: var(--blue); }
 .rebate-demo-verdict { margin-bottom: 6px; font-weight: 700; }
 .rebate-demo-scope { color: var(--muted); font-size: .88rem; }
+.install-command { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 620px) {
   .rebate-demo-layout { grid-template-columns: minmax(0, 1fr); }
 }

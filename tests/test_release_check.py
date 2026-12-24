@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -84,15 +85,22 @@ class StableReleaseCheckTest(unittest.TestCase):
     def test_default_and_offline_do_not_fetch(self):
         installation = {"status": "MATCHED_INSTALL_RECEIPT"}
         project = {"projectRoot": True, "committedCandidate": True}
-        with patch.object(room, "doctor_installation", return_value=installation), \
+        # Give the managed Codex fixture its own package root. A shared source
+        # checkout may also contain Claude adapter files without its plugin manifest.
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.dict(os.environ, {"CLAUDECODE": "0"}), \
+             patch.object(room, "__file__", str(Path(folder) / "poochon" / "room.py")), \
+             patch.object(room, "doctor_installation", return_value=installation), \
              patch.object(room, "doctor_project", return_value=project), \
-             patch.object(room, "doctor_release") as fetch:
+             patch.object(room, "doctor_release") as fetch, \
+             patch.object(room, "doctor_remote") as remote:
             self.assertEqual(room.doctor(False)[0]["releaseCheck"]["status"], "UNCHECKED")
             with patch.dict(os.environ, {"POOCHON_OFFLINE": "1"}):
                 report, code = room.doctor(False, True)
             self.assertEqual(code, 0)
             self.assertEqual(report["releaseCheck"]["status"], "SUPPRESSED")
             fetch.assert_not_called()
+            remote.assert_not_called()
 
 
 if __name__ == "__main__":

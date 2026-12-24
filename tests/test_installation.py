@@ -50,6 +50,10 @@ class InstallationTest(unittest.TestCase):
     def test_previous_stable_upgrade_checks_receipt_and_preserves_project_history(self):
         self.check_previous_stable("p04.11", INSTALLER.PREVIEW_P04_11)
 
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
+    def test_p0413_stable_upgrade_checks_receipt_and_preserves_project_history(self):
+        self.check_previous_stable("p04.13", INSTALLER.PREVIEW_P04_13)
+
     def test_unpublished_candidate_receipt_stays_distinct_from_stable(self):
         hashes = dict(INSTALLER.PREVIEW_P04_12)
         expected = hashes.pop(INSTALLER.RECEIPT)

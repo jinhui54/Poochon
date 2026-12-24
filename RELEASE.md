@@ -1,10 +1,26 @@
-# Poochon Free Alpha · P04.13
+# Poochon Free Alpha · P04.14
+
+Start a local Codex check without setting up an online identity. If Poochon cannot save the request, it tells you what blocked it before you try again.
+
+For a repaired candidate in a second checkout, reviewer guidance now carries the selected worktree and recorded obligation revisions. Continue the original Mission to keep its expectations, reports and evidence together.
+
+In the local test library, the owner can explicitly retire an approved case while keeping its history. For a new change, Poochon can show which approved cases need review and why. An earlier result still applies to its original tested scope.
+
+A grouped check can trace each requirement to its own observations. If a mixed failure has no such mapping, the affected requirements remain unverified. Only an independently registered defect goes to the coding host for repair. The project owner can separately approve a local regression case with its rule, inputs and tracked test reference. A later session must check applicability and obtain its own evidence.
+
+A later pass does not erase a failure. For an isolated check, the independent reviewer can document a proven measurement mistake after a separately frozen retest of the same requirement on the same candidate. Original reports and receipts remain available. A change in the expected value or its type cannot count as a correction.
+
+Poochon retains reviewed scripts and admitted evidence locally. The host must preserve inputs and outputs before cleanup. The report separates the work verified on this revision from additional coverage that would require a comparable developer baseline.
+
+Use the [install guide](INSTALL.md) and matching [release manifest](site/preview-3.3-p04.14/poochon-release.json) and [kit checksums](site/preview-3.3-p04.14/SHA256SUMS). Upgrade an unchanged P04.13 installation in the same scope between checks. Keep your existing Mission records and open the latest report from the original project. The [GitHub release index](https://github.com/jinhui54/Poochon/releases) shows the published version.
+
+## Poochon Free Alpha · P04.13
 
 This release brings approved project checks into new conversations. Reviewers get clearer instructions when a submission needs correction. Each new frozen check has a private destination for original evidence so the host can preserve it before cleaning up temporary files. The host must still save and verify the original records.
 
 Use the [GitHub release index](https://github.com/jinhui54/Poochon/releases) to establish publication. A branch build is for review until its tagged release and assets are public. The stable channel identifies the supported client. The product remains a free alpha.
 
-The [install guide](INSTALL.md) matches client r2.3-preview.3.3-p04.13, the [release manifest](site/preview-3.3-p04.13/poochon-release.json) and [kit checksums](site/preview-3.3-p04.13/SHA256SUMS). The manifest binds the version to seven Skill files, the installer, the inner archive and the outer kit. Each new release uses new assets. Earlier releases retain their original bytes.
+The [archived installation page](site/preview-3.3-p04.13/index.html) matches client r2.3-preview.3.3-p04.13, the [release manifest](site/preview-3.3-p04.13/poochon-release.json) and [kit checksums](site/preview-3.3-p04.13/SHA256SUMS). The manifest binds the version to seven Skill files, the installer, the inner archive and the outer kit. Each new release uses new assets. Earlier releases retain their original bytes.
 
 The local runtime coordinates checks, verifies evidence, decides scope and creates reports. The existing optional remote design protocol stays at version 1. A compatible service update needs no local installation. A changed runtime requires an explicit client upgrade. Professional scope evidence stays local. The public service cannot admit it or change a verdict.
 

@@ -6,6 +6,7 @@ runs the unmodified CLI in a private home without any native session records.
 
 import copy
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -142,6 +143,20 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertEqual(result["verdict"], "NOT_VERIFIED")
         self.assertEqual(result["reviewer"], reviewer)
         self.assertEqual((result["dispatch"], result["remote"]), ("NOT_SENT", "NOT_CALLED"))
+
+    def test_guide_keeps_explicit_candidate_worktree_without_writing_the_mission(self):
+        worktree = self.root / "candidate checkout"
+        self.git("worktree", "add", "--quiet", "--detach", str(worktree), "HEAD")
+        before = {path.name: path.read_bytes() for path in self.request.parent.iterdir() if path.is_file()}
+        guide = self.cli(OWNER, "--guide", "scope", "--mission", self.mission,
+                         "--candidate-worktree", worktree)
+        command = shlex.split(guide["commandPattern"])
+        self.assertEqual(command[command.index("--candidate-worktree") + 1], str(worktree))
+        self.assertEqual(guide["candidate"], self.target)
+        self.assertEqual(guide["remote"], "NOT_CALLED_BY_GUIDE")
+        after = {path.name: path.read_bytes() for path in self.request.parent.iterdir() if path.is_file()}
+        self.assertEqual(before, after)
+        self.cli(OWNER, "--guide", "scope", "--candidate-worktree", worktree, expected=2)
 
     def test_first_verification_requires_a_live_call_even_after_a_witnessed_freeze(self):
         before = self.state.read_bytes()
@@ -283,6 +298,10 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertIn('each observation', before_freeze)
         self.assertIn('exit code', before_freeze)
         self.assertIn('stop before execution', before_freeze)
+        self.assertIn('durable private paths outside disposable fixtures', before_freeze)
+        admit = self.cli(OWNER, '--guide', 'admit', '--mission', self.mission)
+        self.assertIn('Verify that admission names those exact paths.', ' '.join(admit['constraints']))
+        self.assertIn('final durable private absolute paths', guide['evidenceForms']['admit']['paths'])
         self.assertNotIn('obligations', reply['businessObligations'])
         self.assertEqual(reply['reviewer'], ORIGINAL)
         stored = self.state.read_bytes()
@@ -364,6 +383,114 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertEqual(first['obligationArtifacts'], second['obligationArtifacts'])
         self.assertEqual({task['caseId'] for task in first['missionHandoff']['tasks']}, {'capacity_case', 'persisted_case'})
         self.assertEqual(stored, json.loads(self.state.read_bytes()))
+
+    def test_measurement_correction_requires_the_live_assigned_reviewer(self):
+        current = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        requirement = dict(id='capacity_limit', objective='Enforce the capacity bound.',
+                           risk='An over-capacity order could be accepted.', sourceRefs=['request:capacity'])
+        scope = dict(v=1, target=self.target, request=current['requestSha256'], design=current['obligationDesign'],
+                     revision=1, previous=None, reason='Capacity is the required acceptance criterion.',
+                     obligations=[dict(requirement, case=dict(id='capacity_case', type='FUNCTION'),
+                                       scopeStatus='REQUIRED', reason='The limit is explicit in the request.')])
+
+        def witnessed_review(flag, name, packet):
+            return self.review(ORIGINAL, flag, self.payload(name + '.json', packet),
+                               witnessed=True, host_actor=ORIGINAL)['businessObligations']
+
+        previous = witnessed_review('--register-scope', 'capacity-scope', scope)['scope']['pin']
+        old_script = 'sampled = min(units, 10)'
+        new_script = 'sampled = units'
+        probe = base.SCRIPT_SETUP + """\
+import json
+from entry import allowed
+
+challenge, side = sys.argv[1:]
+marker = "POOCHON_OBSERVATION " if side == "primary" else "POOCHON_READBACK "
+for branch, units in (("control", 10), ("variant", 11)):
+    MEASURE
+    actual = allowed(sampled)
+    print(f"{side} {branch}: requested={units}, sampled={sampled}, allowed={actual}")
+    print(marker + json.dumps(dict(v=1, challenge=challenge, branch=branch,
+                                   values=dict(allowed=actual))))
+"""
+
+        def measure(revision, measurement):
+            key = f'capacity-{revision}'
+            script = self.write(key + '.py', probe.replace('MEASURE', measurement))
+            plan = dict(self.scope, script=str(script), request=scope['request'], design=scope['design'],
+                        obligation=dict(requirement, revision=revision, scope='Local capacity fixture.',
+                                        applicability=dict(status='APPLICABLE', reason='Uses the exact fixture.'),
+                                        prerequisites=[], dependencies=[], required=True, method='CONTROLLED_COMPARISON',
+                                        evidencePolicy=dict(environment='ISOLATED', evidence='INDEPENDENT_RERUN',
+                                                            maxAgeSeconds=300)))
+            challenge = witnessed_review('--freeze-obligation', key + '-freeze', plan)['action']['challenge']
+            observations, extracts, runs, outputs, executions = {}, {'control': [], 'variant': []}, {}, {}, {}
+            for side, actor, kind in (('primary', OWNER, 'EXECUTE'), ('readback', ORIGINAL, 'INDEPENDENT_RERUN')):
+                command = [sys.executable, '-EsB', str(script), challenge, side]
+                started = base.timestamp()
+                process = subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True,
+                                         text=True, timeout=15)
+                execution = dict(command=shlex.join(command), startedAt=started, finishedAt=base.timestamp(),
+                                 exitCode=process.returncode)
+                self.assertEqual(0, process.returncode, process.stderr)
+                output = self.write(f'{key}-{side}.stdout', process.stdout)
+                lines = process.stdout.splitlines()
+                for index, branch in ((0, 'control'), (2, 'variant')):
+                    extracts[branch].append(lines[index])
+                    if side == 'primary':
+                        observations[branch] = json.loads(lines[index + 1].split(' ', 1)[1])['values']
+                receipt = dict(execution, v=1, challenge=challenge, candidate=self.target['commit'],
+                               tree=self.target['tree'], scriptSha256=base.sha256(script),
+                               outputSha256=base.sha256(output), actor=actor, context=side,
+                               kind=kind, environment='ISOLATED', objectRef='capacity-fixture')
+                runs[side] = str(self.payload(f'{key}-{side}.json', receipt))
+                outputs[side], executions[side] = str(output), execution
+            observed = self.payload(key + '-observed.json', dict(v=1, challenge=challenge, observations=observations))
+            proof = dict(raw=outputs['primary'], observations=str(observed), runs=runs,
+                         execution=dict(executions['primary'], replay=outputs['readback'], extracts=extracts, count=2),
+                         review='The two processes ran the same pinned measurement independently.',
+                         gaps='Only the synthetic capacity fixture is covered.')
+            view = witnessed_review('--verify-obligation', key + '-admit', dict(v=1, challenge=challenge, proof=proof))
+            return view, extracts['variant']
+
+        failed, (primary_excerpt, independent_excerpt) = measure(1, old_script)
+        rerun, _ = measure(2, new_script)
+        self.assertEqual(('FAIL', 'PASS'), (failed['action']['decision'], rerun['action']['decision']))
+        self.assertEqual(('FAIL', 'CONFLICT'), (rerun['verdict'], rerun['obligations'][0]['reason']))
+        correction = dict(kind='TEST_MEASUREMENT_ERROR', obligation=requirement['id'],
+                          failure=failed['action']['pin'], replacement=rerun['action']['pin'],
+                          assertions=['变体 · allowed'], reason='The old measurement clamped excess units to capacity.',
+                          evidence=dict(originalScript=old_script, replacementScript=new_script, primary=primary_excerpt,
+                                        independent=independent_excerpt))
+        packet = dict(scope, revision=2, previous=previous, measurementCorrections=[correction])
+        correction_path = self.payload('capacity-correction.json', packet)
+        before = self.state.read_bytes()
+        self.review(OWNER, '--register-scope', correction_path, witnessed=True, host_actor=OWNER,
+                    expected=2, diagnostic='REVIEWER_IS_OWNER')
+        self.assertEqual(before, self.state.read_bytes())
+        # The unmodified CLI cannot authenticate a copied reviewer thread ID and file digest.
+        blocked = self.review(ORIGINAL, '--register-scope', correction_path, witnessed=True)
+        self.assert_blocked(blocked, ORIGINAL)
+        self.assertEqual('REVIEWER_UNVERIFIED', blocked['reason'])
+        self.assertEqual(before, self.state.read_bytes())
+
+        # Remove both measurements from the temporary runner before independent review.
+        # The two separately retained challenges must supply all original bytes.
+        for version in (1, 2):
+            for suffix in ('.py', '-primary.stdout', '-readback.stdout', '-primary.json',
+                           '-readback.json', '-observed.json'):
+                (self.root / f'capacity-{version}{suffix}').unlink()
+        accepted = self.review(ORIGINAL, '--register-scope', correction_path, witnessed=True, host_actor=ORIGINAL)
+        self.assertEqual('REGISTERED', accepted['businessObligations']['action']['status'])
+        stored = json.loads(self.state.read_bytes())
+        self.assertEqual(json.loads(before)['businessObligations'], stored['businessObligations'])
+        self.assertEqual(json.loads(before)['scopeLedger'], stored['scopeLedger'][:-1])
+        cold = self.cli(OWNER, '--current-report', '--mission', self.mission)['businessObligations']
+        self.assertEqual('PASS', cold['verdict'])
+        retained, replacement = cold['obligations'][0]['receipts']
+        self.assertEqual(('FAIL', correction['failure'], 'MEASUREMENT_ERROR'),
+                         (retained['decision'], retained['pin'], retained['disposition']))
+        self.assertEqual(('PASS', correction['replacement']), (replacement['decision'], replacement['pin']))
 
     @unittest.skipUnless(sys.platform == "darwin", "Atomic Skill exchange is supported on macOS")
     def test_published_preview_upgrade_recovers_the_same_formal_mission(self):
@@ -609,6 +736,39 @@ class NativeReviewFrameTest(unittest.TestCase):
                     self.assertIn('"workdir":"', form['nativeCall'])
                     self.assertIn('double-quoted', form['nativeCall'])
                 self.assertTrue(form['templateOnly'])
+
+    def test_freeze_guide_reports_obligation_revisions_across_candidates(self):
+        import test_business_obligations as product
+        view = dict(host="Codex", candidate={"commit": "candidate", "tree": "tree"},
+                    businessObligations={
+                        "scope": {"pin": "active", "candidateBound": True},
+                        "obligations": [
+                            {"id": "saved", "revision": 2, "scopeStatus": "REQUIRED"},
+                            {"id": "isolation", "scopeStatus": "OPTIONAL"},
+                            {"id": "new_case", "scopeStatus": "REQUIRED"},
+                            {"id": "later", "scopeStatus": "DEFERRED"},
+                        ],
+                        "history": [
+                            {"id": "saved", "revision": 1},
+                            {"id": "isolation", "revision": 4},
+                            {"id": "isolation", "revision": 3},
+                            {"id": "later", "revision": 1},
+                        ],
+                    })
+        guide = product.session.project_guide("freeze", view)
+        self.assertEqual(guide["obligationRevisions"], {
+            "saved": {"recorded": 2, "unchangedPlan": 2, "revisedPlan": 3},
+            "isolation": {"recorded": 4, "unchangedPlan": 4, "revisedPlan": 5},
+            "new_case": {"recorded": None, "firstPlan": 1},
+        })
+        self.assertIsNone(guide["template"]["obligation"]["revision"])
+        self.assertEqual(guide["template"]["oracle"], {})
+        self.assertIn("plain text string", guide["fieldRules"]["obligation.scope"])
+        self.assertIn("maxAgeSeconds", guide["fieldRules"]["obligation.evidencePolicy"])
+        self.assertEqual(guide["policy"]["SINGLE_EXECUTION"],
+                         guide["examples"]["methodAndEvidenceKind"]["evidence"])
+        self.assertIsNone(guide["template"]["obligation"]["scope"])
+        self.assertIsNone(guide["template"]["obligation"]["evidencePolicy"]["maxAgeSeconds"])
 
     def test_associated_rollouts_are_not_the_current_actor(self):
         from unittest.mock import patch

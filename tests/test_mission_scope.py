@@ -29,6 +29,165 @@ class MissionScopeTest(unittest.TestCase):
         result, _ = self.project(verify=self.evidence(plan, challenge, good=True))
         return challenge, result
 
+    def _measurement_fixture(self, *, another_failure=False, same_case_failure=False):
+        from datetime import timedelta
+
+        old = self.scope([self.entry('pickup', 'C01')])
+        if another_failure:
+            old['obligations'].append(self.entry('parcel', 'C02'))
+        self.project(register_scope=old)
+        def admit(plan, good):
+            previous_script = self.script
+            self.script = plan['script']
+            try:
+                challenge = self.project(freeze=plan)[0]['action']
+                receipt = self.evidence(plan, challenge, good=good)
+                return self.project(verify=receipt)[0], receipt
+            finally:
+                self.script = previous_script
+
+        first = self.plan('pickup', method='CONTROLLED_COMPARISON')
+        first['script'] = self.write('measure-before.py', b'len(diagnostic_rows) == 0')
+        first_view, _ = admit(first, False)
+        failed_pin = first_view['action']['pin']
+        self.clock += timedelta(seconds=1)
+        if same_case_failure:
+            other = self.plan('pickup', method='CONTROLLED_COMPARISON', rev=2)
+            other['script'] = self.write('unrelated-failure.py', b'actual result still does not match')
+            admit(other, False)
+            self.clock += timedelta(seconds=1)
+        revision = self.plan('pickup', method='CONTROLLED_COMPARISON', rev=3 if same_case_failure else 2)
+        revision['script'] = self.write('measure-after.py', b'not any(row.executed for row in entries)')
+        current, corrected = admit(revision, True)
+        if another_failure:
+            admit(self.plan('parcel', method='CONTROLLED_COMPARISON'), False)
+        correction = dict(kind='TEST_MEASUREMENT_ERROR', obligation='pickup', failure=failed_pin,
+                          replacement=current['action']['pin'], assertions=['变体 · released'],
+                          reason='The measurement counted unexecuted diagnostic entries as releases.',
+                          evidence=dict(originalScript='len(diagnostic_rows) == 0',
+                                        replacementScript='not any(row.executed for row in entries)',
+                                        primary='primary source extract for variant at actual named desk',
+                                        independent='readback source extract for variant at actual named desk'))
+        return dict(old, revision=2, previous=current['scope']['pin'],
+                    measurementCorrections=[correction]), corrected
+
+    def test_frozen_readback_distinguishes_json_boolean_and_integer(self):
+        for index, (expected, altered) in enumerate(((True, 1), (False, 0), (1, True), (0, False))):
+            with self.subTest(expected=expected, altered=altered):
+                self.state = {'v': 1, 'runs': []}
+                plan = self.plan('pickup', method='INDEPENDENT_READBACK')
+                plan.update(steps=['Read the stored value.'], oracle=dict(values={'released': expected}))
+                item = self.entry('pickup', 'C01', method='INDEPENDENT_READBACK',
+                                  oracle=plan['oracle'], steps=plan['steps'], environment='ISOLATED',
+                                  prerequisites=[], dependencies=[], evidenceRequirements=['Independent stored value.'])
+                scope = self.scope([item], frozenPlans={'pickup': dict(failWhen=['Value or type differs.'],
+                                                                      blockWhen=['No readable value.'])})
+                view, _ = self.project(register_scope=scope, review_witness='a'*64)
+                challenge = self.project(freeze=plan)[0]['action']
+                failure = self.project(verify=self.evidence(plan, challenge, good=altered))[0]
+                self.assertEqual('FAIL', failure['verdict'])
+                saved = fixture.session.wire(self.state)
+                changed = copy.deepcopy(plan)
+                changed['oracle']['values']['released'] = altered
+                changed['obligation']['revision'] = 2
+                changed['script'] = self.write(f'new-reader-{index}.py', b'print("new measurement")')
+                with self.assertRaises(ValueError):
+                    self.project(freeze=changed)
+                new_scope = dict(scope, revision=2, previous=view['scope']['pin'],
+                                 obligations=[dict(item, oracle=changed['oracle'])])
+                with self.assertRaises(ValueError):
+                    self.project(register_scope=new_scope, review_witness='b'*64)
+                self.assertFalse(fixture.obligations._same_measurement_requirement(
+                    dict(plan=self.state['businessObligations'][0]['plan'], anchor={'source': plan['source']}),
+                    dict(plan=dict(self.state['businessObligations'][0]['plan'], oracle=changed['oracle']),
+                         anchor={'source': plan['source']})))
+                self.assertEqual(saved, fixture.session.wire(self.state))
+                self.assertEqual('FAIL', self.project()[0]['verdict'])
+
+    def test_witnessed_measurement_correction_preserves_first_failure_and_recomputes(self):
+        payload, replacement = self._measurement_fixture()
+        old = copy.deepcopy(self.state)
+        conflict = self.project()[0]
+        self.assertEqual('FAIL', conflict['verdict'])
+        self.assertEqual('CONFLICT', conflict['obligations'][0]['reason'])
+        with self.assertRaises(ValueError):
+            self.project(register_scope=payload)
+        self.assertEqual(old, self.state)
+
+        fixed, changed = self.project(register_scope=payload, review_witness='a' * 64)
+        self.assertTrue(changed)
+        self.assertEqual(old['businessObligations'], self.state['businessObligations'])
+        self.assertEqual(old['scopeLedger'], self.state['scopeLedger'][:-1])
+        self.assertEqual('PASS', fixed['verdict'])
+        row, = fixed['obligations']
+        self.assertEqual(['FAIL', 'PASS'], [proof['decision'] for proof in row['receipts']])
+        self.assertEqual('MEASUREMENT_ERROR', row['receipts'][0]['disposition'])
+        self.assertEqual('APPLIED', fixed['measurementCorrections'][0]['status'])
+        self.assertEqual('UNCHANGED', self.project(register_scope=payload, review_witness='a' * 64)[0]['action']['status'])
+        self.assertEqual('PASS', self.project()[0]['verdict'])
+        self.assertEqual('FAIL', self.project(legacy_failed=True)[0]['verdict'])
+
+        Path(replacement['proof']['raw']).write_bytes(b'Changed proof')
+        pending = self.project()[0]
+        self.assertEqual('FAIL', pending['verdict'])
+        self.assertEqual('UNVERIFIED', pending['measurementCorrections'][0]['status'])
+        self.assertNotIn('disposition', pending['obligations'][0]['receipts'][0])
+
+    def test_correction_does_not_dismiss_another_required_failure_or_allow_reclassification(self):
+        payload, _ = self._measurement_fixture(another_failure=True)
+        approved, _ = self.project(register_scope=payload, review_witness='a' * 64)
+        rows = {r['id']: r for r in approved['obligations']}
+        self.assertEqual(('FAIL', 'PASS', 'FAIL'), (approved['verdict'], rows['pickup']['status'],
+                                                   rows['parcel']['status']))
+        removed = dict(self.state['scopeLedger'][-1]['scope'], revision=3, previous=approved['scope']['pin'])
+        removed.pop('measurementCorrections')
+        old = copy.deepcopy(self.state)
+        with self.assertRaises(ValueError):
+            self.project(register_scope=removed, review_witness='b' * 64)
+        self.assertEqual(old, self.state)
+
+    def test_correction_preserves_another_failure_on_the_same_obligation(self):
+        from datetime import timedelta
+
+        payload, _ = self._measurement_fixture(same_case_failure=True)
+        fixed, _ = self.project(register_scope=payload, review_witness='a' * 64)
+        row, = fixed['obligations']
+        self.assertEqual(('FAIL', 'CONFLICT'), (fixed['verdict'], row['reason']))
+        self.assertEqual(['FAIL', 'FAIL', 'PASS'], [item['decision'] for item in row['receipts']])
+        self.assertEqual('MEASUREMENT_ERROR', row['receipts'][0]['disposition'])
+        self.assertNotIn('disposition', row['receipts'][1])
+        self.clock += timedelta(seconds=61)
+        self.assertEqual('FAIL', self.project()[0]['verdict'])
+
+    def test_measurement_correction_requires_unchanged_oracle_exact_excerpts_and_reviewer(self):
+        payload, _ = self._measurement_fixture()
+        original = copy.deepcopy(self.state)
+        for field, value in (
+            ('assertions', ['对照 · released']),
+            ('replacement', 'f' * 64),
+            ('evidence', dict(payload['measurementCorrections'][0]['evidence'], primary='This log line never existed.')),
+            ('kind', 'ENVIRONMENT_ERROR'),
+        ):
+            rejected = copy.deepcopy(payload)
+            rejected['measurementCorrections'][0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.project(register_scope=rejected, review_witness='a' * 64)
+            self.assertEqual(original, self.state)
+        different = copy.deepcopy(payload)
+        different['obligations'][0]['oracle'] = dict(values=dict(released=False))
+        with self.assertRaises(ValueError):
+            self.project(register_scope=different, review_witness='a' * 64)
+        self.assertEqual(original, self.state)
+        active = self.reviewer
+        self.reviewer = self.operator
+        with self.assertRaises(ValueError):
+            self.project(register_scope=payload, review_witness='a' * 64)
+        self.reviewer = 'replacement-reviewer'
+        with self.assertRaises(ValueError):
+            self.project(register_scope=payload, review_witness='a' * 64)
+        self.reviewer = active
+        self.assertEqual(original, self.state)
+
     def test_scope_and_freeze_name_unknown_environments_without_echo_or_default(self):
         for invalid in ('private_fixture_name', None, {}, 'isolated', 0):
             draft = self.scope([self.entry('pickup', 'C01'),

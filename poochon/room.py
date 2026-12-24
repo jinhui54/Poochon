@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.13"
+BUILD = "r2.3-preview.3.3-p04.14"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 CLAUDE_PLUGIN_FILES = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",
@@ -664,15 +664,22 @@ def main():
                                   help="View approved local case definitions. No remote call or new test.")
     library.add_argument("--collection", required=True)
     selection = library.add_mutually_exclusive_group()
-    for action in ("preview", "share", "revoke"):
+    for action in ("preview", "share", "revoke", "portable-preview", "portable-share"):
         selection.add_argument("--" + action, metavar="MISSION")
+    selection.add_argument("--retire", metavar="MISSION",
+                           help="Preview retirement of an approved case. Read the rationale from stdin.")
     selection.add_argument("--export", type=Path, metavar="PRIVATE_DIRECTORY")
     selection.add_argument("--restore-preview", type=Path, metavar="PRIVATE_JSON")
     library.add_argument("--approve", metavar="SHA256")
+    library.add_argument("--case", metavar="CASE_ID", help="Case ID for --retire.")
+    library.add_argument("--basis", choices=("REQUIREMENT_CANCELLED", "REPLACED", "NO_LONGER_APPLICABLE"),
+                         help="Business basis for --retire.")
     library.add_argument("--search", default="")
     library.add_argument("--priority", choices=("P00", "P0", "P1", "P2", "critical"))
     library.add_argument("--type", dest="test_type")
     library.add_argument("--updated", action="store_true")
+    library.add_argument("--select", metavar="CASE_ID",
+                         help="Read one explicitly approved local case contract and check its tracked asset. Never execute it.")
     library.add_argument("--check-assets", action="store_true",
                          help="Compare selected local test files with their source revisions. Never run them.")
     usage = commands.add_parser("usage", allow_abbrev=False, help="Manage optional project activity sharing. Off by default.")
@@ -764,15 +771,28 @@ def main():
                   "Remote design and usage sharing are unavailable. No user authorization is needed for this local route.", file=sys.stderr)
             return 2
     if args.command == "library":
-        if (args.approve is not None) != (args.share is not None):
+        if (args.share is not None and args.approve is None or
+                args.portable_share is not None and args.approve is None or
+                args.approve is not None and args.share is None and args.retire is None
+                and args.portable_share is None):
             parser.error("Sharing requires an approved preview")
+        if (bool(args.case) != bool(args.retire or args.portable_preview or args.portable_share)
+                or bool(args.basis) != bool(args.retire)):
+            parser.error("Retirement or portable sharing requires a case ID; retirement also needs a basis and rationale on stdin.")
         try:
             import session
             result = session.project_library(args)
             print(json.dumps(dict(result, clientVersion=BUILD), ensure_ascii=False, allow_nan=False))
             return 0
-        except (ValueError, OSError, KeyError, TypeError, RuntimeError):
-            print("Could not open the requested local library. Check this project, the selected collection and the owner's approval. The original check stays unchanged.", file=sys.stderr)
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError) as error:
+            messages = {
+                'RETIREMENT_CASE_UNAVAILABLE': 'Choose a current approved case without conflicting definitions.',
+                'RETIREMENT_SOURCE_NOT_OWNED': 'Only the original owner can retire a case with one approved source. Other sources keep their own approval.',
+                'RETIREMENT_PREVIEW_CHANGED': 'Preview retirement again and get approval for the exact current case and rationale.',
+                'RETIREMENT_SOURCE_CHANGED': 'This source contains a retired definition. Keep the original snapshot and register the new definition in a separate Mission.',
+                'LIBRARY_DEFINITION_RETIRED': 'That exact definition was retired. Use a newly reviewed definition with a higher version.',
+            }
+            print(messages.get(str(error), "Could not open the requested local library. Check this project, the selected collection and the owner's approval. The original check stays unchanged."), file=sys.stderr)
             return 2
     if args.command == "usage":
         try:
@@ -809,6 +829,14 @@ def main():
         except Exception as exc:
             if not (args.discover or args.guide):
                 share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
+            if args.begin and isinstance(exc, PermissionError) and exc.filename is not None:
+                path = Path(os.fsdecode(exc.filename))
+                local_state = Path.home() / ".poochon"
+                if path == local_state or path.is_relative_to(local_state / "requests"):
+                    print("NOT_VERIFIED. LOCAL_QA_STORAGE_DENIED. The host denied access to local QA records. "
+                          "Use the host's normal permission flow for local QA records. In this conversation, "
+                          "check for an existing Mission before trying to register again.", file=sys.stderr)
+                    return 2
             if isinstance(exc, session.ReviewInputError):
                 print("NOT_VERIFIED. REVIEW_INPUT_INVALID. " + str(exc)
                       + " The reviewer should correct the input format, keep the original expectations and check the receipt before resubmitting. No new run or user approval is needed.", file=sys.stderr)
