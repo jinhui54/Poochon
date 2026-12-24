@@ -83,6 +83,12 @@ class CurrentQualityRendererTest(unittest.TestCase):
                 summary = page.split(f'<h2>{heading}</h2>', 1)[1].split('</section>', 1)[0]
                 for label in (first, unknown, versions, library, command):
                     self.assertIn(label, summary)
+                for label in (("选入必验范围", "有本轮执行回执", "早期回执已读回", "本轮证据已接纳",
+                               "本轮执行待确认", "本轮延后") if request.startswith('核验') else
+                              ("Required in current scope", "Current execution receipt recorded",
+                               "Earlier evidence read back", "Current evidence admitted",
+                               "Current execution unconfirmed", "Deferred in current scope")):
+                    self.assertIn(label, summary)
                 self.assertIn('href="#report-case-0">C-02', summary)
                 self.assertIn('id="report-case-0"', page)
                 self.assertNotIn('0 · ', summary)
@@ -92,6 +98,8 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn('Scope for the current candidate is unconfirmed.', page)
         self.assertIn('Change unknown 3', page)
         self.assertNotIn('First in this Mission 1', page)
+        self.assertIn('Current scope selection unconfirmed', page)
+        self.assertNotIn('Current evidence admitted</li>', page)
 
     def test_completed_scope_progress_does_not_repeat_the_pre_scope_design_stage(self):
         for verdict in ("PASS", "FAIL"):
@@ -370,6 +378,82 @@ class CurrentQualityRendererTest(unittest.TestCase):
         results = render_current_quality(view).split('<div id="work">', 1)[0]
         self.assertIn("resolves the conflicting evidence and the confirmed required failures are fixed and retested",
                       results)
+
+    def measurement_correction(self):
+        view = self.model()
+        projection = view['businessObligations']
+        row = projection['obligations'][0]
+        accepted = row['receipts'][-1]
+        original = dict(accepted, pin='6' * 64, decision='FAIL',
+                        review='First observation used the stale counter.',
+                        checks=[dict(name='click_count', expected=1, actual=0, status='FAIL')])
+        row['receipts'].insert(-1, original)
+        correction = dict(kind='TEST_MEASUREMENT_ERROR', obligation=row['id'], failure=original['pin'],
+                          replacement=accepted['pin'], assertions=['click_count'],
+                          reason='The counter targeted <another element>.', status='APPLIED',
+                          reviewer='independent-reviewer', registeredAt='2026-12-22T13:00:00Z',
+                          scopePin=projection['scope']['pin'])
+        projection['measurementCorrections'] = [correction]
+        return view, row, original, correction
+
+    def test_applied_measurement_correction_preserves_original_without_current_failure_credit(self):
+        view, row, original, correction = self.measurement_correction()
+        view['businessObligations']['history'][0]['receipts'].append(dict(original))
+        original['disposition'] = 'MEASUREMENT_ERROR'
+        for request, section, status, disposition, observed in (
+                ('Check the workflow.', 'Test measurement corrections', 'Applied to current evidence',
+                 'Excluded from current assertions by a measurement correction', 'Original measurements'),
+                ('核验本次交付。', '测试测量更正', '本轮已生效', '因测试测量更正，不计入当前断言', '原始测量')):
+            with self.subTest(request=request):
+                view['request'] = request
+                results, process = render_current_quality(view).split('<div id="work">', 1)
+                evidence = render_obligation_artifact(view, 'EXECUTION_EVIDENCE')
+                plan = render_obligation_artifact(view, 'TEST_PLAN')
+                for page in (results, evidence):
+                    self.assertIn(f'<h2>{section}</h2>', page)
+                    self.assertIn(status, page)
+                    self.assertIn('The counter targeted &lt;another element&gt;.', page)
+                    self.assertIn(correction['replacement'], page)
+                self.assertNotIn(section, plan)
+                self.assertNotIn(original['review'], results)
+                for page in (process, evidence):
+                    self.assertIn(original['review'], page)
+                    self.assertIn(original['pin'], page)
+                    self.assertIn(disposition, page)
+                    self.assertIn(observed, page)
+                    self.assertRegex(page, r'<span class="code">FAIL</span>.*?First observation used the stale counter\.'
+                                           r'.*?<dt>(?:Measured actual|本轮实测)</dt><dd>0</dd>')
+        view['request'] = 'Check the workflow.'
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn('1 measured / 1 frozen', results)
+        self.assertIn('1 passed · 0 failed · 0 conflicted', results)
+        self.assertIn('Retained case failure receipts</dt><dd>1', results)
+        self.assertIn('Confirmed defects</dt><dd>0', results)
+
+    def test_unverified_or_historical_correction_does_not_hide_a_current_conflict(self):
+        view, row, original, correction = self.measurement_correction()
+        row['admittedPins'].append(original['pin'])
+        row.update(status='FAIL', reason='CONFLICT')
+        view.update(verdict='FAIL', executionStatus='COMPLETED')
+        for status, label in (('UNVERIFIED', 'Evidence needs review'), ('HISTORICAL', 'Historical correction')):
+            with self.subTest(status=status):
+                correction['status'] = status
+                results, process = render_current_quality(view).split('<div id="work">', 1)
+                self.assertIn(label, results)
+                self.assertIn('0 passed · 0 failed · 1 conflicted', results)
+                self.assertIn('Independent evidence conflicts for', results)
+                self.assertNotIn('Excluded from current assertions', process)
+        original['disposition'] = 'MEASUREMENT_ERROR'
+        correction['status'] = 'APPLIED'
+        later_failure = dict(original, pin='9' * 64, review='A different failure still applies.')
+        del later_failure['disposition']
+        row['admittedPins'] = [correction['replacement'], later_failure['pin']]
+        row['receipts'].append(later_failure)
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn('Applied to current evidence', results)
+        self.assertIn('0 passed · 0 failed · 1 conflicted', results)
+        self.assertIn('Independent evidence conflicts for', results)
+        self.assertIn('A different failure still applies.', results)
 
     def test_sidecar_defect_and_coverage_claims_need_available_sources(self):
         view = self.model()

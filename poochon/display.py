@@ -1204,6 +1204,7 @@ def _quality_admitted(row):
     pins = row.get("admittedPins", [])
     return [receipt for receipt in row.get("receipts", [])
             if receipt.get("evidenceState") == "ADMITTED"
+            and receipt.get("disposition") != "MEASUREMENT_ERROR"
             and ("admittedPins" not in row or receipt.get("pin") in pins)]
 
 
@@ -2382,6 +2383,7 @@ def _quality_receipt(receipt, *, historical=False, english=False):
     show_value = _current_value if english else _quality_value
     show_state = _current_state if english else _quality_state
     state = receipt.get("evidenceState")
+    corrected = receipt.get("disposition") == "MEASUREMENT_ERROR"
     label = "HISTORICAL" if historical and state == "ADMITTED" else state
     detail = [
         (phrase("记录的裁决"), show_state(receipt.get("decision"), code=True)),
@@ -2392,6 +2394,11 @@ def _quality_receipt(receipt, *, historical=False, english=False):
         (phrase("独立评审"), show_text(receipt.get("review"))),
         (phrase("适用限制"), show_text(receipt.get("restrictions"))),
     ]
+    if corrected:
+        detail[1:1] = [(("Recorded evidence state" if english else "记录的证据状态"), show_state(state, code=True)),
+                       (("Current use" if english else "当前用途"),
+                        ("Retained original. Excluded from current assertions by a measurement correction."
+                         if english else "保留原记录。因测试测量更正，不计入当前断言。"))]
     if receipt.get("candidate"):
         detail.append((phrase("回执候选"), show_text(receipt["candidate"].get("commit"))))
     if receipt.get("revision"):
@@ -2409,8 +2416,10 @@ def _quality_receipt(receipt, *, historical=False, english=False):
     originals = _quality_list([source.get("sha256") for source in receipt.get("evidence", [])])
     checks = _quality_checks(receipt.get("checks"), english=english)
     source_label = "Original evidence SHA-256" if english else "证据原件 SHA-256"
-    historical_label = "Historical assertions" if english else "历史断言"
-    return (f'<article><h3>{show_state(label, code=True)}</h3>{facts(*detail)}'
+    historical_label = ("Original measurements" if english else "原始测量") if corrected else (
+        "Historical assertions" if english else "历史断言")
+    heading = ("Original measurement receipt" if english else "原始测量回执") if corrected else show_state(label, code=True)
+    return (f'<article><h3>{heading}</h3>{facts(*detail)}'
             + (f'<p>{source_label}</p>{originals}' if originals else "")
             + (f'<p class="pending">{historical_label}</p>{checks}' if historical and checks else checks) + "</article>")
 
@@ -2428,32 +2437,79 @@ def _quality_obligation_evidence(row, *, historical=False, english=False, includ
             + ("".join(contents) if contents else "<p>尚无执行凭据。</p>"))
 
 
-def _quality_historical_failures(projection, zh=False):
+def _measurement_corrections(projection, zh=False, *, evidence=False):
+    corrections = [row for row in projection.get("measurementCorrections", [])
+                   if row.get("kind") == "TEST_MEASUREMENT_ERROR"]
+    if not corrections:
+        return ""
+    cases = {row["id"]: row for row in [*projection.get("history", []), *projection.get("obligations", [])]}
+    states = {
+        "APPLIED": ("本轮已生效", "Applied to current evidence"),
+        "UNVERIFIED": ("待复核证据", "Evidence needs review"),
+        "HISTORICAL": ("历史更正", "Historical correction"),
+    }
+    language = 0 if zh else 1
+    applied = sum(row.get("status") == "APPLIED" for row in corrections)
+    pending = sum(row.get("status") == "UNVERIFIED" for row in corrections)
+    historical = sum(row.get("status") == "HISTORICAL" for row in corrections)
+    heading = "测试测量更正" if zh else "Test measurement corrections"
+    count = (f"本轮已生效 {applied} 项 · 待复核 {pending} 项 · 历史 {historical} 项" if zh else
+             f"{applied} applied · {pending} awaiting review · {historical} historical")
+    guide = ("下方回执保留首次失败和原始观测。" if zh else "The receipts below preserve the original failures and observations.") if evidence else (
+        "首次失败及原始观测保留在「质量过程」和「执行证据」。" if zh else
+        "See Quality Process or Execution Evidence for the original failures and observations.")
+    entries = []
+    show = text if zh else _current_text
+    for row in corrections:
+        case = cases.get(row.get("obligation"))
+        name = f"{_case_key(case)} · {_case_name(case)}" if case else row.get("obligation")
+        state = states.get(row.get("status"), ("状态待确认", "Status unconfirmed"))[language]
+        note = ("本轮当前断言改以可采信证据计算，原失败回执仅供追溯。" if zh else
+                "The original failure receipt remains available for review. Current assertions use eligible evidence.") if row.get("status") == "APPLIED" else ""
+        entries.append(f'<details><summary>{show(name)} · {state}</summary>'
+                       f'<p class="lines">{show(row.get("reason"))}</p>'
+                       + (f'<p>{note}</p>' if note else '')
+                       + facts((("受影响断言" if zh else "Affected assertions"), _quality_list(row.get("assertions"))),
+                               (("原失败回执" if zh else "Original failure receipt"), show(row.get("failure"))),
+                               (("替代回执" if zh else "Replacement receipt"), show(row.get("replacement"))),
+                               (("独立评审" if zh else "Independent reviewer"), show(row.get("reviewer"))),
+                               (("登记时间" if zh else "Registered at"), show(row.get("registeredAt"))),
+                               (("登记范围摘要" if zh else "Registration scope digest"), show(row.get("scopePin"))))
+                       + '</details>')
+    return f'<section><h2>{heading}</h2><p>{count}</p><p>{guide}</p>{"".join(entries)}</section>'
+
+
+def _retained_case_failures(projection):
     current = projection.get("obligations", [])
     previous = projection.get("history", [])
-    admitted = {receipt.get("pin") for row in current for receipt in _quality_admitted(row) if receipt.get("pin")}
-    cases = {row["id"]: row for row in current}
-    seen = set()
-    entries = []
+    seen = {receipt["pin"] for row in current for receipt in _quality_admitted(row) if receipt.get("pin")}
+    seen.update(receipt["pin"] for row in [*previous, *current] for receipt in row.get("receipts", [])
+                if receipt.get("pin") and receipt.get("disposition") == "MEASUREMENT_ERROR")
     for row in [*previous, *current]:
         for receipt in row.get("receipts", []):
             pin = receipt.get("pin")
-            if receipt.get("decision") != "FAIL" or pin and (pin in seen or pin in admitted):
+            if receipt.get("decision") != "FAIL" or receipt.get("disposition") == "MEASUREMENT_ERROR" or pin in seen:
                 continue
             if pin:
                 seen.add(pin)
-            latest = cases.get(row["id"], {})
-            outcome = latest.get("status")
-            consequence = (_reader_state(outcome, zh, code=True) if outcome else
-                           ('<span class="pending">复验范围待确认</span>' if zh else '<span class="pending">Retest scope unconfirmed</span>'))
-            revision = receipt.get("revision", row.get("revision"))
-            candidate = receipt.get("candidate") or row.get("target") or {}
-            entries.append(
-                f'<article><h3>{_quality_case_heading(row)}</h3><p>{"历史失败 · 当前案例" if zh else "Historical failure · Current case"} {consequence}</p>'
-                + facts((("原候选" if zh else "Original candidate"), text(candidate.get("commit"))),
-                        (("原计划版本" if zh else "Original plan version"), _quality_value(revision)),
-                        (("原独立评审" if zh else "Original independent review"), text(receipt.get("review")))) + '</article>'
-            )
+            yield row, receipt
+
+
+def _quality_historical_failures(projection, zh=False):
+    cases = {row["id"]: row for row in projection.get("obligations", [])}
+    entries = []
+    for row, receipt in _retained_case_failures(projection):
+        outcome = cases.get(row["id"], {}).get("status")
+        consequence = (_reader_state(outcome, zh, code=True) if outcome else
+                       ('<span class="pending">复验范围待确认</span>' if zh else '<span class="pending">Retest scope unconfirmed</span>'))
+        revision = receipt.get("revision", row.get("revision"))
+        candidate = receipt.get("candidate") or row.get("target") or {}
+        entries.append(
+            f'<article><h3>{_quality_case_heading(row)}</h3><p>{"历史失败 · 当前案例" if zh else "Historical failure · Current case"} {consequence}</p>'
+            + facts((("原候选" if zh else "Original candidate"), text(candidate.get("commit"))),
+                    (("原计划版本" if zh else "Original plan version"), _quality_value(revision)),
+                    (("原独立评审" if zh else "Original independent review"), text(receipt.get("review")))) + '</article>'
+        )
     return f'<section><h2>{"保留的历史失败" if zh else "Retained historical failures"}</h2>{"".join(entries)}</section>' if entries else ""
 
 
@@ -2462,7 +2518,6 @@ def _failure_record_summary(view, projection, zh):
     previous = [row for row in view.get("previous") or [] if isinstance(row, dict)]
     attempts = [row for row in view.get("attempts") or [] if isinstance(row, dict)]
     cases = [row for row in projection.get("obligations") or [] if isinstance(row, dict)]
-    historical = [row for row in projection.get("history") or [] if isinstance(row, dict)]
     findings = [row for row in projection.get("findings") or [] if isinstance(row, dict)]
     base = [row for row in previous if row.get("decision") == "FAIL"]
     supplemental = [(row, extra) for row in previous for extra in row.get("additionalChecks") or []
@@ -2474,18 +2529,7 @@ def _failure_record_summary(view, projection, zh):
                               if isinstance(row, dict))
     current_assertions = sum(state in ("FAIL", "CONFLICT") for row in cases
                              for _, _, _, state in _quality_assertions(row))
-    admitted = {receipt.get("pin") for row in cases for receipt in _quality_admitted(row) if receipt.get("pin")}
-    retained, seen = [], set()
-    for row in [*historical, *cases]:
-        for receipt in row.get("receipts") or []:
-            if not isinstance(receipt, dict) or receipt.get("decision") != "FAIL":
-                continue
-            pin = receipt.get("pin")
-            if pin and (pin in admitted or pin in seen):
-                continue
-            if pin:
-                seen.add(pin)
-            retained.append((row, receipt))
+    retained = list(_retained_case_failures(projection))
     historical_assertions = sum(check.get("status") == "FAIL" for _, receipt in retained
                                 for check in receipt.get("checks") or [] if isinstance(check, dict))
     unverified_previous = sum(row.get("reviewerIntegrity") == "UNVERIFIED" for row in base)
@@ -2678,6 +2722,8 @@ def render_obligation_artifact(view, kind):
                 extent = inventory.get("emptyReason") or phrase("清单已确认" if inventory["confirmedComplete"] else "范围待确认")
                 sections.append(f'<section><h2>{phrase(title_text)}</h2>{_quality_list(lines)}'
                                 f'<p>{show_text(extent)}</p></section>')
+    else:
+        sections.append(_measurement_corrections(projection, zh, evidence=True))
     for historical, rows in ((False, projection.get("obligations", [])), (True, projection.get("history", []))):
         for row in rows:
             heading = _quality_case_heading(row)
@@ -2911,6 +2957,7 @@ def render_current_quality(view):
         + (f'<section><h2>{"附件缺口" if zh else "Attachment gaps"}</h2>{attached}</section>' if attached else "")
         + _contribution(view, projection, zh)
         + _quality_result_links(view.get("artifactLinks"), current_links, current_legacy, zh)
+        + _measurement_corrections(projection, zh)
         + _current_business_cases(projection, zh)
         + _mission_case_changes(projection, zh, view)
         + _instructions(projection, zh, view)
@@ -3132,6 +3179,9 @@ def _mission_case_changes(projection, zh, view):
     }
     counts = dict.fromkeys(statuses, 0)
     labels = []
+    history = {}
+    for row in projection.get('history', []):
+        history.setdefault(row['id'], []).extend(row.get('receipts', []))
     for number, case in enumerate(sorted(projection['obligations'], key=_attention)):
         identity = case['case']['id']
         status = changes.get(identity, 'UNKNOWN')
@@ -3147,6 +3197,7 @@ def _mission_case_changes(projection, zh, view):
             metadata.append(f"义务修订 {revision}" if zh else f"Obligation revision {revision}")
         metadata.append(("计划已冻结" if zh else "Plan frozen") if case.get('planFreeze') else
                         ("待复核" if zh else "Review required"))
+        metadata.extend(_mission_case_evidence(case, history.get(case['id'], []), bound, zh))
         labels.append(f'<li><a href="#report-case-{number}">{text(identity)} · '
                       f'{text(_case_name(case))}</a> · {text(" · ".join(metadata))}</li>')
     summary = ' · '.join(f'{statuses[key][0 if zh else 1]} {count}' for key, count in counts.items() if count)
@@ -3165,6 +3216,28 @@ def _mission_case_changes(projection, zh, view):
     return (f'<section><h2>{heading}</h2><p>{basis}</p><p>{summary}</p>'
             f'<details><summary>{details}</summary><ul>{"".join(labels)}</ul></details>'
             f'<details><summary>{library}</summary><p>{note}</p></details></section>')
+
+
+def _mission_case_evidence(case, older, bound, zh):
+    scope_status = case.get('scopeStatus') if bound else None
+    scope_labels = {
+        'REQUIRED': ('选入必验范围', 'Required in current scope'),
+        'OPTIONAL': ('选入可选范围', 'Optional in current scope'),
+        'DEFERRED': ('本轮延后', 'Deferred in current scope'),
+        'NOT_APPLICABLE': ('本轮不适用', 'Inapplicable in current scope'),
+    }
+    lang = 0 if zh else 1
+    yield scope_labels.get(scope_status, ('本轮选案待确认', 'Current scope selection unconfirmed'))[lang]
+    receipts = case.get('receipts', [])
+    current = {row['pin'] for row in receipts if bound and row.get('pin') and case.get('challenge')
+               and row.get('challenge') == case['challenge'] and row.get('candidate') == case.get('target')
+               and row.get('revision') == case.get('revision')}
+    yield (('有本轮执行回执', 'Current execution receipt recorded') if current else
+           ('本轮执行待确认', 'Current execution unconfirmed'))[lang]
+    if any(row.get('checks') and row.get('pin') not in current for row in [*older, *receipts]):
+        yield '早期回执已读回' if zh else 'Earlier evidence read back'
+    if bound and _quality_admitted(case):
+        yield '本轮证据已接纳' if zh else 'Current evidence admitted'
 
 
 def library_terms(case):
