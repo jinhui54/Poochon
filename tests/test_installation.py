@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -85,6 +86,15 @@ class InstallationTest(unittest.TestCase):
                 self.assertEqual(receipt.read_text(), "{}")
                 receipt.write_text(expected)
                 result = self.invoke(*args, "--upgrade")
+                if sys.platform != "darwin":
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("Atomic upgrade requires a macOS filesystem", result.stderr)
+                    self.assertTrue(INSTALLER.matching(skill, known))
+                    self.assertEqual(self.evidence.read_text(), "Prior report")
+                    self.assertFalse(list(skill.parent.glob(".poochon-stage-*")))
+                    # Remove the preserved fixture before checking the other scope.
+                    shutil.rmtree(skill)
+                    continue
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(json.loads(receipt.read_text())["version"], INSTALLER.VERSION)
                 self.assertEqual(self.evidence.read_text(), "Prior report")

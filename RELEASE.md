@@ -75,3 +75,11 @@ GitHub’s latest stable release and its versioned manifest identify the client.
 5. Independently download from the public entry, test clean installation and supported upgrades, inspect version and Skill adoption, run a real check or read back the original Mission and its evidence. Record the release, checksums, installation, usage, recovery path and remaining limits in a private release receipt. A byte comparison alone does not prove user adoption.
 
 Compatible remote design updates can roll out separately. The host must preserve local evidence, permissions and the runtime of a running check. A local change uses a verified, permission-aware upgrade between checks.
+
+### Before merging
+
+Run `python3 -ISB distribution/verify_release.py --offline --base BASE_COMMIT` with the full commit ID of the base branch. This checks the committed public inventory, protects previous downloads, and compares the proposed kit to the checkout. The hosted Linux check runs the existing suite in a network namespace as the runner user. macOS-only tests are skipped there. Before releasing, run the full suite with `python3 -EsB -m unittest discover -s tests` on macOS, including the atomic upgrade tests. Keep the independent product decision and IP review separate. A passing build alone cannot authorize a release.
+
+### Publishing a correction
+
+Create a draft targeting the accepted merge commit. Attach the kit, installer, archive, release manifest and SHA256SUMS. Compare all five GitHub digests with the approved files before publishing. Keep previous tags and files intact. If the new release is unusable, stop site promotion and offer the previous verified installer while preparing a corrected version. Use the normal installation and history checks. Never replace a published file in place.
