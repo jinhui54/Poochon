@@ -153,6 +153,35 @@ class ObligationTest(unittest.TestCase):
         proof['execution']['exitCode'] = primary_code
         return submitted
 
+    def test_guidance_distinguishes_form_fields_from_original_receipts(self):
+        plan = self.plan('missing_field')
+        for path, value in [('obligation.scope', None), ('source.answer', 'short'),
+                            ('obligation.evidencePolicy.maxAgeSeconds', 0),
+                            ('obligation.evidencePolicy.evidence', 'private_label')]:
+            invalid = copy.deepcopy(plan)
+            part = invalid
+            keys = path.split('.')
+            for key in keys[:-1]:
+                part = part[key]
+            part[keys[-1]] = value
+            original = copy.deepcopy(self.state)
+            with self.assertRaisesRegex(session.ReviewInputError, path) as failure:
+                self.run_project(freeze=invalid)
+            self.assertNotIn('private_label', str(failure.exception))
+            self.assertEqual(original, self.state)
+        action = self.run_project(freeze=plan)[0]['action']
+        good = self.evidence(plan, action, good=True)
+        for section, key in [(None, 'gaps'), ('runs', 'primary'), ('execution', 'startedAt')]:
+            invalid = copy.deepcopy(good)
+            form = invalid['proof']
+            del (form[section] if section else form)[key]
+            original = copy.deepcopy(self.state)
+            with self.assertRaisesRegex(session.ReviewInputError, key):
+                self.run_project(verify=invalid)
+            self.assertEqual(original, self.state)
+        self.assertTrue(self.run_project(verify=good)[1])
+        self.assertEqual('PASS', self.run_project()[0]['obligations'][-1]['status'])
+
     def test_completed_business_failure_is_distinct_from_broken_execution(self):
         for method in ('SINGLE_EXECUTION', 'CONTROLLED_COMPARISON'):
             with self.subTest(method=method):

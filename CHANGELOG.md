@@ -1,5 +1,11 @@
 # Changelog
 
+## R2.3 Preview 3.3 · P04.15
+
+- Guide reviewer registration and continuation with the expected local evidence path.
+- Label historical observation counts separately from current results.
+
+
 ## R2.3 Preview 3.3 · P04.10
 
 - Verify the reviewer’s live host call when freezing and admitting a comparison. Older observations without this evidence remain visible as history.

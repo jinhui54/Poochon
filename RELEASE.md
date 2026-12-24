@@ -1,4 +1,11 @@
-# Poochon Free Alpha · P04.14
+# Poochon Free Alpha · P04.15
+
+This Codex client shows clearer next steps when a reviewer registers or continues a check in the original Mission. It identifies the expected evidence path and distinguishes historical observation counts from current results. These changes do not establish a faster check or a new Claude Code capability.
+
+Use the [install guide](INSTALL.md), [versioned manifest](site/preview-3.3-p04.15/poochon-release.json) and [matching checksums](site/preview-3.3-p04.15/SHA256SUMS). Upgrade a verified unchanged P04.14 installation in the same scope between checks. Existing Mission records stay local.
+
+## Poochon Free Alpha · P04.14
+
 
 Start a local Codex check without setting up an online identity. If Poochon cannot save the request, it tells you what blocked it before you try again.
 

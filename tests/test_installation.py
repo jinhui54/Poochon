@@ -20,6 +20,14 @@ PREVIOUS = ROOT / "site/preview-3.2/poochon-preview.zip"
 
 
 class InstallationTest(unittest.TestCase):
+    def test_installer_identifies_the_exact_runtime(self):
+        runtime = ROOT / "poochon" / "room.py"
+        spec = importlib.util.spec_from_file_location("candidate_room", runtime)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(INSTALLER.VERSION, module.BUILD)
+        self.assertEqual(set(INSTALLER.FILES), set(module.SKILL_FILES))
+
     def setUp(self):
         handle = tempfile.TemporaryDirectory()
         self.addCleanup(handle.cleanup)
@@ -54,6 +62,10 @@ class InstallationTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
     def test_p0413_stable_upgrade_checks_receipt_and_preserves_project_history(self):
         self.check_previous_stable("p04.13", INSTALLER.PREVIEW_P04_13)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Atomic exchange is supported on macOS")
+    def test_p0414_stable_upgrade_checks_receipt_and_preserves_project_history(self):
+        self.check_previous_stable("p04.14", INSTALLER.PREVIEW_P04_14)
 
     def test_unpublished_candidate_receipt_stays_distinct_from_stable(self):
         hashes = dict(INSTALLER.PREVIEW_P04_12)
