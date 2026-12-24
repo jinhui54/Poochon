@@ -101,6 +101,74 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn('Current scope selection unconfirmed', page)
         self.assertNotIn('Current evidence admitted</li>', page)
 
+    def test_added_value_separates_counts_from_missing_comparator_in_both_languages(self):
+        view = self.model()
+        projection = view["businessObligations"]
+        row = projection["obligations"][0]
+        row["receipts"].append(dict(row["receipts"][-1], pin="7" * 64, evidenceState="EXPIRED"))
+        view.update(processFacts=[dict(id="QI06", role="HOST", state="RECORDED", detail="Ran in the host.")],
+                    context=dict(contributions=["Developer baseline zero."]))
+        for request, heading, counts, baseline in (
+                ("Check the workflow.", "Poochon Added Value",
+                 ["Structured case definitions unavailable", "Required or optional 2",
+                  "With current execution receipts 1", "With admitted evidence 1",
+                  "Earlier result receipts read back separately 2"],
+                 "Developer self-test baseline for this revision is unknown."),
+                ("核验本次交付。", "Poochon 增量价值",
+                 ["选入必验或可选 2", "有本轮执行回执 1", "有已接纳证据 1", "另读回 2 份早期结果"],
+                 "同版本开发自测基线未知。")):
+            with self.subTest(request=request):
+                view.update(request=request)
+                page = render_current_quality(view)
+                self.assertEqual(page.count(f"<h2>{heading}</h2>"), 1)
+                section = page.split(f"<h2>{heading}</h2>")[1].split("</section>")[0]
+                self.assertLess(section.index("Send exactly one notice."), section.index(baseline))
+                for label in counts:
+                    self.assertIn(label, section)
+                self.assertNotIn("Developer baseline zero", section)
+                self.assertNotIn("Private QI", section)
+                guidance = ("which cases need retesting and why others were excluded"
+                            if heading == "Poochon Added Value" else "需要复验的案例和排除原因")
+                self.assertIn(guidance, page)
+                self.assertNotIn("--check-assets", page)
+
+        view["request"] = "Check the workflow."
+        row.update(status="NOT_VERIFIED", reason="EVIDENCE_EXPIRED", admittedPins=[])
+        section = render_current_quality(view).split("Poochon Added Value</h2>")[1].split("</section>")[0]
+        self.assertIn("With current execution receipts 1", section)
+        self.assertIn("With admitted evidence 0", section)
+        self.assertNotIn("Independently checked", section)
+        projection["scope"]["candidateBound"] = False
+        section = render_current_quality(view).split("Poochon Added Value</h2>")[1].split("</section>")[0]
+        self.assertIn("No verified independent conclusion", section)
+        self.assertNotIn("With current execution receipts", section)
+
+    def test_added_value_only_credits_current_confirmed_impacts(self):
+        view = self.model()
+        projection = view["businessObligations"]
+        row = projection["obligations"][0]
+        current = row["receipts"][-1]
+        current.update(decision="FAIL", checks=[dict(name="click_count", expected=1, actual=0, status="FAIL")])
+        row.update(status="FAIL", reason="ADMITTED_FAILURE")
+        finding = dict(id="F-01", title="Notice <missing>", state="OPEN", receipt=current["pin"])
+        projection["findings"] = [finding, finding, dict(finding, id="F-02", state="REVIEW_REQUIRED"),
+                                  dict(finding, id="F-03", title="Earlier failure", receipt="1" * 64)]
+        def section():
+            return render_current_quality(view).split("Poochon Added Value</h2>")[1].split("</section>")[0]
+        self.assertIn("Confirmed open on this revision 1 · Notice &lt;missing&gt;", section())
+        self.assertNotIn("Earlier failure", section())
+        row.update(reason="CONFLICT")
+        self.assertNotIn("Confirmed open", section())
+        row.update(reason="ADMITTED_FAILURE")
+        current.update(disposition="MEASUREMENT_ERROR")
+        self.assertNotIn("Confirmed open", section())
+        current.update(decision="PASS", disposition=None)
+        row.update(reason="ADMITTED_EVIDENCE", status="PASS")
+        finding.update(state="RESOLVED", currentApplicability="APPLICABLE", repairReceipt=current["pin"])
+        self.assertIn("Repairs verified on this revision 1", section())
+        finding.update(currentApplicability="UNKNOWN")
+        self.assertNotIn("Repairs verified on this revision", section())
+
     def test_completed_scope_progress_does_not_repeat_the_pre_scope_design_stage(self):
         for verdict in ("PASS", "FAIL"):
             view = self.model()

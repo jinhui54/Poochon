@@ -1713,13 +1713,56 @@ def _case_prose(row, zh):
     return facts(*[(key, _current_text(value)) for key, value in zip(labels, values) if value])
 
 
+def _current_case_receipts(case):
+    """Match the execution record separately from the reviewer's admission decision."""
+    return {r['pin'] for r in case.get('receipts', []) if r.get('pin') and case.get('challenge')
+            and r.get('challenge') == case['challenge'] and r.get('candidate') == case.get('target')
+            and r.get('revision') == case.get('revision')}
+
+
+def _case_evidence_summary(projection, zh):
+    rows = projection["obligations"]
+    selected = [r for r in rows if r.get("scopeStatus") in ("REQUIRED", "OPTIONAL")]
+    definitions = sum(bool(r.get("definition")) for r in rows)
+    executions = [_current_case_receipts(r) for r in selected]
+    pins = set().union(*executions)
+    earlier = {r["pin"] for case in [*projection.get("history", []), *rows] for r in case.get("receipts", [])
+               if r.get("checks") and r.get("pin") and r["pin"] not in pins}
+    recorded = sum(map(bool, executions))
+    admitted = sum(bool(_quality_admitted(r)) for r in selected)
+    if definitions:
+        defined = f"已登记结构化案例定义 {definitions}" if zh else f"Structured case definitions on file {definitions}"
+    else:
+        defined = "未提供结构化案例定义" if zh else "Structured case definitions unavailable"
+    return (f"{defined} · 选入必验或可选 {len(selected)} · 有本轮执行回执 {recorded} · 有已接纳证据 {admitted}。"
+            f"另读回 {len(earlier)} 份早期结果。"
+            if zh else f"{defined} · Required or optional {len(selected)} · With current execution receipts {recorded} · "
+            f"With admitted evidence {admitted}. Earlier result receipts read back separately {len(earlier)}.")
+
+
+def _current_finding_impact(confirmed, rows, zh):
+    # A historical finding or a failed assertion alone cannot establish present harm.
+    failures = {r["pin"] for row in rows if row.get("reason") == "ADMITTED_FAILURE"
+                for r in _quality_admitted(row) if r.get("pin") and r.get("decision") == "FAIL"}
+    opened = [f["title"] for f in confirmed if f["state"] == "OPEN"
+              and (f.get("recurrences") or [{}])[-1].get("failure", f.get("receipt")) in failures]
+    repairs = [f["title"] for f in confirmed if f["state"] == "RESOLVED"
+               and f.get("currentApplicability") == "APPLICABLE"]
+    for titles, label in ((opened, "本版已确认未解决" if zh else "Confirmed open on this revision"),
+                          (repairs, "本版复验修复" if zh else "Repairs verified on this revision")):
+        if titles:
+            yield f"{label} {len(titles)} · " + " · ".join(titles[:2])[:185]
+
+
 def _contribution(view, projection, zh):
     rows = projection.get("obligations", [])
     findings = {item["id"]: item for item in projection.get("findings", [])}
     confirmed = [r for r in findings.values() if r["state"] in ("OPEN","RESOLVED")]
-    fixed = sum(r["state"] == "RESOLVED" for r in confirmed)
-    accepted = [r for r in rows if _quality_admitted(r) and r["status"] in ("PASS","FAIL")]
-    items = []
+    scope = projection.get("scope")
+    bound = (scope or {}).get("candidateBound") is True
+    accepted = [r for r in rows if (bound or not scope) and r["status"] in ("PASS", "FAIL")
+                and any(proof.get("decision") == r["status"] for proof in _quality_admitted(r))]
+    items = list(_current_finding_impact(confirmed, rows, zh)) if bound else []
     if any(f.get("recurrenceStatus") == "NEEDS_REVIEW" for f in confirmed):
         items.append("新的失败证据已保留，是否属于相同根因还需独立复核。" if zh else
                      "New failure evidence is retained. The reviewer still needs to establish whether the root cause matches.")
@@ -1732,20 +1775,18 @@ def _contribution(view, projection, zh):
     if accepted:
         items.append(("已独立核查 · " if zh else "Independently checked ")
                      + ("、" if zh else " · ").join(_case_name(r)[:82] for r in sorted(accepted, key=_attention)[:2]))
-    elif view.get("checks"):
+    elif not scope and view.get("checks") and (view.get("comparisonIntegrity") or {}).get("status") == "VERIFIED":
         items.append("独立比对了原对照与变体的实际观测，详见下方差异。" if zh else
                      "The independent comparison checked the original and changed behavior. See observations below.")
-    selected = next((r for r in sorted(accepted or rows, key=_attention) if r.get("definition")), None)
+    included = [r for r in rows if not scope or bound and r.get("scopeStatus") in ("REQUIRED", "OPTIONAL")]
+    selected = next((r for r in sorted(accepted or included, key=_attention) if r.get("definition")), None)
     if selected:
         method = selected["definition"]["method"]
         label = ("核验方法" if zh else "Method used") if accepted else ("计划方法" if zh else "Planned method")
         items.append(f'{label} · {_method_label(method["name"], zh)} · {method["reason"]}')
-    elif fixed:
-        items.append(("已解决的问题包括" if zh else "Resolved on retest · ") +
-                     ("、" if zh else " · ").join(r["title"] for r in confirmed if r["state"] == "RESOLVED")[:185])
-    elif not accepted and rows:
+    elif not accepted and included:
         items.append(("关键待查范围包括" if zh else "Still to verify ")
-                     + ("、" if zh else " · ").join(_case_name(r)[:82] for r in sorted(rows, key=_attention)[:2]))
+                     + ("、" if zh else " · ").join(_case_name(r)[:82] for r in sorted(included, key=_attention)[:2]))
     if accepted:
         reviewed = {item["title"] for item in (projection.get("professional") or {}).get("coreRisks", {}).get("items", [])
                     if item.get("status") in ("PASS","FAIL") and item.get("title")}
@@ -1754,12 +1795,14 @@ def _contribution(view, projection, zh):
         unverified = [r for r in rows if r.get("required") and r["status"] not in ("PASS","FAIL")]
         if unverified:
             items.append(("仍缺少结论的必验项包括" if zh else "Still unverified · ") + _case_name(sorted(unverified, key=_attention)[0])[:100])
-    unknown = ("缺少同版本开发自测清单，新增覆盖及独立新增缺陷数未知。" if zh else
-               "Additional coverage and newly discovered defects are unknown without a matching developer self-test baseline.")
     if not items:
-        return ""
-    return ('<section><h2>' + ("本次质量工作与历史发现" if zh else "What the independent checks established") + '</h2>'
-            + _quality_list(items[:4]) + '<p class="case-meta">' + unknown + '</p></section>')
+        items.append("本版尚无可核实的独立结论。" if zh else "No verified independent conclusion for this revision yet.")
+    counts = f'<p>{_case_evidence_summary(projection, zh)}</p>' if bound else ""
+    baseline = ("同版本开发自测基线未知。无法确定额外设计了多少案例、实际多执行了多少案例或新确认了多少缺陷。"
+                if zh else "Developer self-test baseline for this revision is unknown. Additional cases designed, "
+                "additional cases executed and newly confirmed defects are all unknown.")
+    return ('<section><h2>' + ("Poochon 增量价值" if zh else "Poochon Added Value") + '</h2>'
+            + _quality_list(items[:4]) + counts + '<p class="case-meta">' + baseline + '</p></section>')
 
 
 def _handoff_safe(value):
@@ -3211,8 +3254,12 @@ def _mission_case_changes(projection, zh, view):
     details = "查看本次验收案例" if zh else "View Mission cases"
     library = "查看项目案例库" if zh else "View project test library"
     command = "/poochon:poochon" if _host_name(view) == "Claude Code" else "$poochon"
-    note = (f"项目案例计数需在获准的案例库中查看。向宿主提出“{command} 显示我的测试案例库”即可查看已获准的定义和历史。"
-            if zh else f"For approved project counts, definitions and versions, ask your host “{command} Show my test library.”")
+    note = (f"本报告没有项目案例库的统计。向宿主提出“{command} 显示我的测试案例库”，核对获准的定义、更新、退役和待复核项。"
+            "如已获准检查本地测试，请让宿主列出本版需要复验的案例和排除原因。必要回归仍需独立评审确认。"
+            if zh else f"Project library totals are unknown here. Ask your host “{command} Show my test library.” "
+            "Review approved definitions, updates, retirements and cases needing review. If local test inspection "
+            "is authorized, ask which cases need retesting and why others were excluded. "
+            "An independent reviewer decides which regressions are required.")
     return (f'<section><h2>{heading}</h2><p>{basis}</p><p>{summary}</p>'
             f'<details><summary>{details}</summary><ul>{"".join(labels)}</ul></details>'
             f'<details><summary>{library}</summary><p>{note}</p></details></section>')
@@ -3229,9 +3276,7 @@ def _mission_case_evidence(case, older, bound, zh):
     lang = 0 if zh else 1
     yield scope_labels.get(scope_status, ('本轮选案待确认', 'Current scope selection unconfirmed'))[lang]
     receipts = case.get('receipts', [])
-    current = {row['pin'] for row in receipts if bound and row.get('pin') and case.get('challenge')
-               and row.get('challenge') == case['challenge'] and row.get('candidate') == case.get('target')
-               and row.get('revision') == case.get('revision')}
+    current = _current_case_receipts(case) if bound else set()
     yield (('有本轮执行回执', 'Current execution receipt recorded') if current else
            ('本轮执行待确认', 'Current execution unconfirmed'))[lang]
     if any(row.get('checks') and row.get('pin') not in current for row in [*older, *receipts]):
@@ -3288,6 +3333,34 @@ field('reset').addEventListener('click', () => {
 });
 window.addEventListener('hashchange', restoreView);
 restoreView();"""
+
+
+def _library_overview(cases):
+    """Only approved definitions belong in the shared, project-wide document."""
+    changes = []
+    prior_findings = set()
+    referenced = 0
+    for case in cases:
+        for version in case['versions']:
+            label = f'{case["id"]} v{version["version"]}'
+            if retirement := version.get('retirement'):
+                changes.append((retirement['approvedAt'], label, 'Retired'))
+            if version['version'] == case.get('selectedVersion') and any(
+                    source['executableRef'] for source in version['sources']):
+                referenced += 1
+            for source in version['sources']:
+                changes.append((source['approvedAt'], label, 'Approved for reuse'))
+                if source['historicalFindings']:
+                    prior_findings.add(case['id'])
+    latest = [f'{when[:10]} · {label} · {action}' for when, label, action in sorted(changes, reverse=True)[:4]]
+    return ('<h3>Recent changes to approved cases</h3>' + _quality_list(latest)
+            + f'<p>Eligible cases with a test reference · {referenced}. '
+            + f'Cases with findings from earlier reviews · {len(prior_findings)}.</p>'
+            + '<details><summary>What needs a regression check?</summary>'
+            + '<p>Ask Poochon to compare this checkout with the approved cases. Review affected cases, '
+            + 'blocked prerequisites and exclusions before running tests. A reference does not prove execution.</p>'
+            + '<p>Open the original quality report in its authorized session for past results and evidence. '
+            + 'This library cannot certify the current version.</p></details>')
 
 
 def render_library(result):
@@ -3360,8 +3433,8 @@ def render_library(result):
             f'· {counts["needsReview"]} need definition review</p>'
             f'<p>Retired definitions retained · {counts["retiredDefinitions"]} &nbsp; '
             f'Approved sources · {result["approvedSources"]}</p>'
-            '<p>Check the current requirements, scripts and evidence before reuse. '
-            'Past findings describe earlier candidates. No permission carries over.</p>'
+            + _library_overview(rows) +
+            '<p>Past findings describe earlier candidates. No permission carries over.</p>'
             '<small>Only approved summaries are visible. Exported copies remain available after revocation.</small></section>'
             '<section><div class="filters"><label>Search<input type="search" id="search"></label>' + ''.join(selectors)
             + '<button id="reset" type="button" hidden>Show all cases</button></div><p id="notice"></p>'
