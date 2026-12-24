@@ -31,6 +31,8 @@
   <section class="panel" aria-labelledby="first-check">
     <h2 id="first-check">Run your first independent check</h2>
     <p>Commit the change. In the Claude Code conversation with the original requirement, say <q>Use Poochon to check that the change I just committed does what I asked for.</q> You can also select <code>/poochon:poochon</code>.</p>
+    <h3 id="claude-independent-testing">How do I test Claude Code changes independently?</h3>
+    <p>Ask a separate reviewer to freeze the expected outcome from the original request. Check the committed revision in your trusted Git project with local test data. Follow the real user path, record the result against the expectation and mark areas you could not run. On this release the plugin provides Local QA. See the platform limits below.</p>
     <p>After committing a repair, return to the same conversation and say <q>Use Poochon to verify the fix for the failure it found.</q></p>
     <p><strong>A Poochon verdict is valid only when backed by a current, version-bound Quality Report and admitted independent evidence.</strong> If the plugin is disabled or does not produce that report, treat any claimed Poochon result as unverified.</p>
     <p><a href="./qa-report.html">See a historical QA report</a> from a separate run. Its results apply to the behavior, revision and environment tested.</p>

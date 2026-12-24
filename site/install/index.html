@@ -42,7 +42,9 @@
   <section class="panel" aria-labelledby="verify">
     <h2 id="verify">Check your first change</h2>
     <p>In the conversation with the original requirements, ask <code>$poochon Verify my work.</code> The host needs a committed change, local tests and an independent reviewer. Check the report for the scope, actual results and unresolved issues.</p>
-    <p>After a repair, return to that conversation and ask <code>$poochon Verify the fix.</code></p>
+    <h3 id="codex-before-shipping">How do I verify Codex changes before shipping?</h3>
+    <p>Keep the original requirement in view, pin the candidate commit and choose one important workflow and one boundary where it could fail. Ask the independent reviewer to record the expected business behavior before reading the builder’s tests. Run the workflow with local test data and read the result at the user-facing boundary. Use the report to decide what to ship and what still needs evidence.</p>
+    <p>After a repair, return to that conversation and ask <code>$poochon Verify the fix.</code> <a href="../qa-report.html">See a green-CI example and its scoped repair retest</a>.</p>
     <p><a href="../access.html#first-check">First check and recovery</a> · <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
   </section>
   <section class="panel" aria-labelledby="versions">

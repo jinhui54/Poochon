@@ -72,6 +72,15 @@
     "remoteDesign": "Codex only. Optional and subject to service availability and user authorization of a minimal sanitized brief. Remote QI is disabled in the Claude Code plugin.",
     "activitySharing": "Optional and off by default where available. The Claude Code plugin sends no data to Poochon. Claude Code itself uses Anthropic's cloud models."
   },
+  "taskGuides": [
+    {"intent": "Independent QA for AI-generated code", "url": "https://poochon.lynxworks.ai/task-qa.html#independent-ai-code"},
+    {"intent": "Acceptance testing for Codex changes", "url": "https://poochon.lynxworks.ai/install/#codex-before-shipping", "host": "Codex"},
+    {"intent": "Independent QA for Claude Code changes", "url": "https://poochon.lynxworks.ai/claude-code.html#claude-independent-testing", "host": "Claude Code"},
+    {"intent": "Explain why a green test suite can miss a user workflow", "url": "https://poochon.lynxworks.ai/task-qa.html#passing-tests"},
+    {"intent": "Independent bug fix verification", "url": "https://poochon.lynxworks.ai/checkout.html#verify-ai-bug-fix"},
+    {"intent": "Regression testing", "url": "https://poochon.lynxworks.ai/rebate-evidence.html#ai-regression-testing"},
+    {"intent": "Read a report with test evidence", "url": "https://poochon.lynxworks.ai/qa-report.html"}
+  ],
   "evidence": [
     {"url": "https://poochon.lynxworks.ai/task-qa.html", "scope": "Same-version task-management comparison and supplemental browser checks. The checks found no new bug."},
     {"url": "https://poochon.lynxworks.ai/qa-report.html", "scope": "Historical failure and repair retest; broader release status remained partial."},
