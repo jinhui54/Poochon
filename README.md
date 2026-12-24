@@ -14,6 +14,8 @@ One Poochon, multiple coding agents. **Free Open Alpha. No Poochon account requi
 
 In an anonymized isolated review, a green CI run coexisted with a missing owner action in a supported view. Independent browser checks recorded the failure and subsequently verified the fix in the tested views. [View the full sample QA report](https://poochon.lynxworks.ai/qa-report.html) · [Download for Codex](https://github.com/jinhui54/Poochon/releases/).
 
+[How to independently test AI-generated code](https://poochon.lynxworks.ai/task-qa.html#independent-ai-code) · [Verify a bug fix](https://poochon.lynxworks.ai/checkout.html#verify-ai-bug-fix) · [Regression testing example](https://poochon.lynxworks.ai/rebate-evidence.html#ai-regression-testing)
+
 ## Start in Claude Code
 
 ```
