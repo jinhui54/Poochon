@@ -3254,12 +3254,16 @@ def render_library(result):
         options = ''.join(f'<option value="{escape(v)}">{text(v.replace("_", " ").title() if key == "state" else v)}</option>'
                           for v in sorted(values[key]))
         selectors.append(f'<label>{label}<select id="{key}"><option value="">All</option>{options}</select></label>')
+    counts = result['caseCounts']
     return (head + '<style>input#search{position:static;clip-path:none;width:14rem;max-width:60vw;height:2.5rem;'
             'border:1px solid #abbdcd;border-radius:.4rem;padding:.5rem;font:inherit}input#search:focus-visible{outline:2px solid #225899}'
             '[data-case]>summary small{display:block;padding-left:1rem;font-weight:450}'
             'details details{padding-inline:.75rem;background:#f5f8fb}article{padding-bottom:1rem}</style>'
             '<h1>Project test library</h1><section class="summary"><h2>' + text(result['collection']) + '</h2>'
-            f'<p>{len(rows)} approved cases &nbsp; Approved sources · {result["approvedSources"]}</p>'
+            f'<p>{counts["eligible"]} eligible ({counts["updated"]} updated) · {counts["retired"]} retired '
+            f'· {counts["needsReview"]} need definition review</p>'
+            f'<p>Retired definitions retained · {counts["retiredDefinitions"]} &nbsp; '
+            f'Approved sources · {result["approvedSources"]}</p>'
             '<p>Check the current requirements, scripts and evidence before reuse. '
             'Past findings describe earlier candidates. No permission carries over.</p>'
             '<small>Only approved summaries are visible. Exported copies remain available after revocation.</small></section>'

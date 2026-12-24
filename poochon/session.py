@@ -3699,6 +3699,13 @@ def project_library(args):
         if args.restore_preview:
             changes = _library_restore_preview(args.restore_preview, binding, cases)
             return dict(result, status='RESTORE_PREVIEW_ONLY', changes=changes, imported=False)
+        case_counts = dict(
+            eligible=sum(case['selectedVersion'] is not None for case in cases),
+            updated=sum(case['lifecycle'] == 'UPDATED' for case in cases),
+            retired=sum(case['lifecycle'] == 'RETIRED' for case in cases),
+            needsReview=sum(case['lifecycle'] == 'NEEDS_REVIEW' for case in cases),
+            retiredDefinitions=sum('retirement' in version for case in cases for version in case['versions']),
+        )
         selected = []
         for case in cases:
             current = case['versions'][-1:] if case['selectedVersion'] else case['versions']
@@ -3712,7 +3719,7 @@ def project_library(args):
             if args.search.strip().lower() in library_terms(case):
                 selected.append(case)
         result.update(status='AVAILABLE' if shares else 'EMPTY', cases=selected, matched=len(selected),
-                      visibleTotal=len(cases), approvedSources=len(shares))
+                      visibleTotal=len(cases), approvedSources=len(shares), caseCounts=case_counts)
         if args.check_assets:
             checks, head, checkout = _library_asset_checks(root, selected)
             result['assetChecks'] = checks

@@ -387,9 +387,12 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual([1, 2], [v['version'] for v in updated['versions']])
         self.assertEqual('Only sealed parcels can be collected.', updated['versions'][0]['expected'])
         self.publish('another-owner', version=2, expected='Signed receipt is unnecessary.')
-        conflict, = self.library()['cases']
+        conflicted = self.library()
+        conflict, = conflicted['cases']
         self.assertEqual(('NEEDS_REVIEW', None, 3), (conflict['lifecycle'], conflict['selectedVersion'],
                                                      len(conflict['versions'])))
+        self.assertEqual(dict(eligible=0, updated=0, retired=0, needsReview=1, retiredDefinitions=0),
+                         conflicted['caseCounts'])
         self.assertEqual(0, self.library('--updated')['matched'])
 
     def test_retirement_binds_owner_content_and_collection_without_changing_the_mission(self):
@@ -463,18 +466,33 @@ class ProjectLibraryTest(unittest.TestCase):
         self.library('--preview', self.mission, actor=host.REPLACEMENT, blocked=True)
         current = self.library('--preview', next_mission, actor=host.OTHER)
         self.library('--share', next_mission, '--approve', current['approvalSha256'], actor=host.OTHER)
-        case, = self.library('--updated')['cases']
+        updated = self.library('--updated')
+        case, = updated['cases']
         self.assertEqual(('UPDATED', 2, [1, 2]), (case['lifecycle'], case['selectedVersion'],
                                                 [row['version'] for row in case['versions']]))
         self.assertEqual(reason, case['versions'][0]['retirement']['reason'])
         self.assertNotIn('retirement', case['versions'][1])
+        counts = dict(eligible=1, updated=1, retired=0, needsReview=0, retiredDefinitions=1)
+        self.assertEqual(counts, updated['caseCounts'])
+        filtered = self.library('--search', 'unmatched case text')
+        self.assertEqual((0, counts), (filtered['matched'], filtered['caseCounts']))
+        self.assertEqual(updated['html']['sha256'], filtered['html']['sha256'])
+        html = Path(updated['html']['path']).read_text()
+        self.assertIn('1 eligible (1 updated) · 0 retired · 0 need definition review', html)
+        self.assertIn('Retired definitions retained · 1', html)
         planned = self.library('--check-assets')
         self.assertEqual({2}, {check['version'] for check in planned['assetChecks']})
         self.assertEqual('NOT_VERIFIED', planned['regressionPlan']['currentEvidence'])
         self.library('--revoke', next_mission, actor=host.OTHER)
-        self.assertEqual('RETIRED', self.library()['cases'][0]['lifecycle'])
+        retired = self.library()
+        self.assertEqual('RETIRED', retired['cases'][0]['lifecycle'])
+        self.assertEqual(dict(eligible=0, updated=0, retired=1, needsReview=0, retiredDefinitions=1),
+                         retired['caseCounts'])
         self.library('--revoke', mission)
-        self.assertEqual('EMPTY', self.library()['status'])
+        empty = self.library()
+        self.assertEqual('EMPTY', empty['status'])
+        self.assertEqual(dict(eligible=0, updated=0, retired=0, needsReview=0, retiredDefinitions=0),
+                         empty['caseCounts'])
         index, = (self.home / '.poochon/libraries').glob('*/approved.json')
         self.assertEqual(1, room.decode(index.read_bytes(), 4194304)['v'])
         self.assertNotIn(reason.encode(), index.read_bytes())
