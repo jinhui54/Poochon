@@ -144,16 +144,29 @@ def check_hosts(tag):
     require(skill.startswith("---\nname: poochon\ndescription: ") and
             all(term in skill for term in ("$poochon", "/poochon:poochon", "ASSURANCE.md", "room.py")),
             "Check Skill discovery and reviewer guidance.")
-    entry = json.loads((SITE / "agent.json").read_bytes())["distribution"]["claudeCode"]
-    plugin = json.loads((ROOT / ".claude-plugin/marketplace.json").read_bytes())["plugins"][0]
+    distribution = json.loads((SITE / "agent.json").read_bytes())["distribution"]
+    require(distribution["skillPath"] == "poochon/SKILL.md", "Incorrect Skill location.")
+    entry = distribution["claudeCode"]
+    market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_bytes())
+    require(market["name"] == "poochon" and len(market["plugins"]) == 1, "Check marketplace identity.")
+    plugin = market["plugins"][0]
     source = plugin["source"]
-    require(plugin["name"] == "poochon" and source["url"] == f"https://github.com/{REPO}.git"
+    repo = f"https://github.com/{REPO}"
+    require(plugin["name"] == "poochon" and source["source"] == "url" and source["url"] == repo + ".git"
             and source["ref"] == "claude-plugin" and re.fullmatch("[0-9a-f]{40}", source["sha"])
-            and entry["pinnedCommit"] == source["sha"] and entry["remoteQI"] is False,
+            and entry["pinnedCommit"] == source["sha"] and entry["remoteQI"] is False
+            and entry["marketplace"] == repo + "/blob/main/.claude-plugin/marketplace.json"
+            and entry["privacy"] == repo + "/blob/" + source["sha"] + "/PRIVACY.md",
             "Claude plugin distribution disagrees with the site.")
     page = (SITE / "claude-code.html").read_text()
-    require(entry["install"] == WEB + "claude-code.html#install" and 'id="install"' in page
-            and entry["installCommand"] in page and entry["version"] in page
+    records = re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)
+    version = entry["version"]
+    require(len(records) == 1 and json.loads(records[0])["softwareVersion"] == version
+            and f"Free Alpha {version}</p>" in page and f"confirm Poochon {version}." in page
+            and all(f'href="{entry[key]}"' in page for key in ("privacy", "marketplace"))
+            and entry["install"] == WEB + "claude-code.html#install" and 'id="install"' in page
+            and entry["installCommand"] == f"claude plugin install poochon --marketplace {REPO}"
+            and f'<code>{entry["installCommand"]}</code>' in page
             and 'href="./claude-code.html#install"' in (SITE / "index.html").read_text(),
             "Claude installation links disagree.")
 
