@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.14-rc.6"
+BUILD = "r2.3-preview.3.3-p04.14-rc.7"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 CLAUDE_PLUGIN_FILES = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",

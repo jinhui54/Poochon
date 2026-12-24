@@ -474,6 +474,12 @@ for branch, units in (("control", 10), ("variant", 11)):
         self.assertEqual('REVIEWER_UNVERIFIED', blocked['reason'])
         self.assertEqual(before, self.state.read_bytes())
 
+        # Remove both measurements from the temporary runner before independent review.
+        # The two separately retained challenges must supply all original bytes.
+        for version in (1, 2):
+            for suffix in ('.py', '-primary.stdout', '-readback.stdout', '-primary.json',
+                           '-readback.json', '-observed.json'):
+                (self.root / f'capacity-{version}{suffix}').unlink()
         accepted = self.review(ORIGINAL, '--register-scope', correction_path, witnessed=True, host_actor=ORIGINAL)
         self.assertEqual('REGISTERED', accepted['businessObligations']['action']['status'])
         stored = json.loads(self.state.read_bytes())

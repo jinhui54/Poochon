@@ -464,11 +464,11 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
         correction = scope['measurementCorrections'][-1]
         original, replacement = _measurement_pair(correction, rows, scope, reviewer)
         require(all(_live_scope_row(row, ledger, True) for row, _ in (original, replacement)))
-        fresh = _row_view(replacement[0], target, current, now)
+        fresh = _row_view(replacement[0], target, current, now, evidence_folder=evidence_folder)
         require(any(proof['pin'] == correction['replacement'] and proof['evidenceState'] == 'ADMITTED'
                     for proof in fresh['receipts']))
         require(_instant(replacement[1]['proof']['checkedAt']) <= now)
-        _measurement_basis(correction, original, replacement, current)
+        _measurement_basis(correction, original, replacement, current, evidence_folder=evidence_folder)
     required = {item['id'] for item in scope['obligations'] if item['scopeStatus'] == 'REQUIRED'}
     for row in rows:
         plan = row['plan']
@@ -539,25 +539,31 @@ def _measurement_pair(correction, rows, scope, reviewer):
     return matches
 
 
-def _measurement_basis(correction, original, replacement, current):
+def _measurement_basis(correction, original, replacement, current, *, evidence_folder=None):
     first, failure = original
     second, _ = replacement
-    expected, decision, _, _ = _observed(first, failure['proof'], first['anchor']['target'], current)
+    # Each measurement is bound to a different challenge, even on the same candidate.
+    first_reader = (session.checked_evidence if evidence_folder is None else
+                    session.evidence_reader(evidence_folder, first['anchor']))
+    second_reader = (session.checked_evidence if evidence_folder is None else
+                     session.evidence_reader(evidence_folder, second['anchor']))
+    expected, decision, _, _ = _observed(first, failure['proof'], first['anchor']['target'], current,
+                                         read_ref=first_reader)
     require(decision == 'FAIL' and set(correction['assertions']) ==
             {item['name'] for item in expected if item['status'] == 'FAIL'})
     basis = correction['evidence']
-    old_script = _checked(first['anchor']['script'])
-    new_script = _checked(second['anchor']['script'])
+    old_script = first_reader(first['anchor']['script'])
+    new_script = second_reader(second['anchor']['script'])
     old, new = (basis[name].encode() for name in ('originalScript','replacementScript'))
     require(old in old_script and new in new_script and old not in new_script and new not in old_script)
     proof = failure['proof']
     independent = proof.get('replay') or proof['readback']
     for quote, ref in ((basis['primary'],proof['raw']), (basis['independent'],independent)):
-        require(any(quote.encode() in line for line in _checked(ref).splitlines()
+        require(any(quote.encode() in line for line in first_reader(ref).splitlines()
                     if not line.startswith((OBSERVATION, READBACK))))
 
 
-def _measurement_projection(rows, ledger, target, design, current, bound, views):
+def _measurement_projection(rows, ledger, target, design, current, bound, views, *, evidence_folder=None):
     result = []
     effective = set()
     recorded = 0
@@ -573,7 +579,7 @@ def _measurement_projection(rows, ledger, target, design, current, bound, views)
                 try:
                     admission = views[correction['replacement']]
                     require(admission.get('checks') and admission['evidenceState'] in ('ADMITTED','EXPIRED'))
-                    _measurement_basis(correction, original, replacement, current)
+                    _measurement_basis(correction, original, replacement, current, evidence_folder=evidence_folder)
                 except (KeyError, TypeError, ValueError, OSError, RuntimeError):
                     pass
                 else:
@@ -1066,7 +1072,8 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
     if scope.get('measurementCorrections'):
         views = {proof['pin']: proof for version in [*history, *(v for versions in active.values() for v in versions)]
                  for proof in version['receipts']}
-        corrections, corrected = _measurement_projection(rows, ledger, target, design, current, bound, views)
+        corrections, corrected = _measurement_projection(rows, ledger, target, design, current, bound, views,
+                                                          evidence_folder=evidence_folder)
         for pin in corrected:
             views[pin]['disposition'] = 'MEASUREMENT_ERROR'
         for key in previous_failures:
