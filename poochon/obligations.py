@@ -266,7 +266,7 @@ def _input_fields(item, index, *, complete=False):
 def _scope_input(value):
     scope = _load(value)
     keys = {'v', 'target', 'request', 'design', 'revision', 'previous', 'reason', 'obligations'}
-    require(keys <= scope.keys() <= keys | {'legacyDisposition','frozenPlans','findings','professional'})
+    require(keys <= scope.keys() <= keys | {'legacyDisposition','frozenPlans','findings','professional','measurementCorrections'})
     require(type(scope['target']) is dict and set(scope['target']) == {'commit', 'tree'}
             and all(_text(value, 40, 64) and re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', value)
                     for value in scope['target'].values())
@@ -358,6 +358,23 @@ def _scope_input(value):
     require(len(related_pins) == len(set(related_pins)))
     require(len({row['id'] for row in findings}) == len(findings)
             and len({row['receipt'] for row in findings}) == len(findings))
+    corrections = scope.get('measurementCorrections', [])
+    require(type(corrections) is list and len(corrections) <= 32)
+    for correction in corrections:
+        require(type(correction) is dict and set(correction) ==
+                {'kind','obligation','failure','replacement','assertions','reason','evidence'}
+                and correction['kind'] == 'TEST_MEASUREMENT_ERROR'
+                and _id(correction['obligation']) and correction['obligation'] in by_id
+                and _digest(correction['failure']) and _digest(correction['replacement'])
+                and correction['failure'] != correction['replacement']
+                and _refs(correction['assertions']) and _text(correction['reason'], 20, 1200))
+        evidence = correction['evidence']
+        require(type(evidence) is dict and set(evidence) ==
+                {'originalScript','replacementScript','primary','independent'}
+                and all(_text(quote, 12, 460) and '\n' not in quote and '\r' not in quote
+                        for quote in evidence.values()))
+    failures = [row['failure'] for row in corrections]
+    require(len(set(failures)) == len(failures) and not set(failures).intersection(related_pins))
     return scope
 
 
@@ -365,6 +382,14 @@ def _scope_successor(scope, ledger):
     previous = ledger[-1] if ledger else None
     require(scope['revision'] == (previous['scope']['revision'] + 1 if previous else 1)
             and scope['previous'] == (previous['pin'] if previous else None))
+    old_corrections = previous['scope'].get('measurementCorrections', []) if previous else []
+    corrections = scope.get('measurementCorrections', [])
+    require(corrections[:len(old_corrections)] == old_corrections)
+    if len(corrections) > len(old_corrections):
+        require(previous is not None and len(corrections) == len(old_corrections) + 1)
+        changes = {'revision', 'previous', 'reason', 'measurementCorrections'}
+        require({k: v for k, v in scope.items() if k not in changes} ==
+                {k: v for k, v in previous['scope'].items() if k not in changes})
     present = {item['id']: item for item in scope['obligations']}
     owners = {item['case']['id'].casefold(): item['id'] for item in present.values()}
     for record in ledger:
@@ -421,7 +446,7 @@ def _scope_ledger(state, request):
                 and record['pin'] == session.digest({key: value for key, value in record.items() if key != 'pin'}))
         if 'reviewWitness' in record:
             require(_digest(record['reviewWitness']))
-        if scope.get('frozenPlans') or scope.get('findings') or 'professional' in scope:
+        if scope.get('frozenPlans') or scope.get('findings') or scope.get('measurementCorrections') or 'professional' in scope:
             require('reviewWitness' in record)
         _scope_successor(scope, validated)
         validated.append(record)
@@ -439,8 +464,18 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
     # Keep historical snapshots readable, including older scope revisions.
     if ledger and (ledger[-1]['scope'].get('legacyDisposition') or {}).get('status') == 'REQUIRED':
         require((scope.get('legacyDisposition') or {}).get('status') == 'REQUIRED')
-    if scope.get('frozenPlans') or scope.get('findings') or 'professional' in scope:
+    if scope.get('frozenPlans') or scope.get('findings') or scope.get('measurementCorrections') or 'professional' in scope:
         require(_digest(review_witness))
+    earlier = ledger[-1]['scope'].get('measurementCorrections', []) if ledger else []
+    if len(scope.get('measurementCorrections', [])) > len(earlier):
+        correction = scope['measurementCorrections'][-1]
+        original, replacement = _measurement_pair(correction, rows, scope, reviewer)
+        require(all(_live_scope_row(row, ledger, True) for row, _ in (original, replacement)))
+        fresh = _row_view(replacement[0], target, current, now)
+        require(any(proof['pin'] == correction['replacement'] and proof['evidenceState'] == 'ADMITTED'
+                    for proof in fresh['receipts']))
+        require(_instant(replacement[1]['proof']['checkedAt']) <= now)
+        _measurement_basis(correction, original, replacement, current)
     required = {item['id'] for item in scope['obligations'] if item['scopeStatus'] == 'REQUIRED'}
     for row in rows:
         plan = row['plan']
@@ -476,6 +511,85 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
         record['reviewWitness'] = review_witness
     record['pin'] = session.digest(record)
     return record, True
+
+
+def _same_measurement_requirement(first, second):
+    left, right = first['plan'], second['plan']
+    a, b = left['obligation'], right['obligation']
+    return (all(left[key] == right[key] for key in ('oracle','steps','requiredObligations'))
+            and {key: value for key, value in a.items() if key != 'revision'} ==
+                {key: value for key, value in b.items() if key != 'revision'}
+            and first['anchor']['source'] == second['anchor']['source']
+            and first['anchor'].get('sourceArtifact') == second['anchor'].get('sourceArtifact')
+            and a['evidencePolicy']['environment'] == 'ISOLATED')
+
+
+def _measurement_pair(correction, rows, scope, reviewer):
+    matches = []
+    for key, decision in (('failure','FAIL'), ('replacement','PASS')):
+        found = [(row, proof) for row in rows for proof in row['proofs'] if proof['pin'] == correction[key]]
+        require(len(found) == 1)
+        row, proof = found[0]
+        anchor = row['anchor']
+        require(proof['decision'] == decision and proof['pin'] == session.digest([anchor, proof['proof'], decision])
+                and row['plan']['obligation']['id'] == correction['obligation']
+                and all(anchor[key] == scope[key] for key in ('target','request','design')))
+        matches.append((row, proof))
+    (first, failure), (second, replacement) = matches
+    require(_same_measurement_requirement(first, second)
+            and first['plan']['obligation']['revision'] < second['plan']['obligation']['revision']
+            and first['anchor']['script']['sha256'] != second['anchor']['script']['sha256']
+            and second['anchor']['reviewer'] == reviewer
+            and _instant(failure['proof']['checkedAt']) < _instant(second['anchor']['frozenAt'])
+            and _instant(second['anchor']['frozenAt']) < _instant(replacement['observedAt']))
+    return matches
+
+
+def _measurement_basis(correction, original, replacement, current):
+    first, failure = original
+    second, _ = replacement
+    expected, decision, _, _ = _observed(first, failure['proof'], first['anchor']['target'], current)
+    require(decision == 'FAIL' and set(correction['assertions']) ==
+            {item['name'] for item in expected if item['status'] == 'FAIL'})
+    basis = correction['evidence']
+    old_script = _checked(first['anchor']['script'])
+    new_script = _checked(second['anchor']['script'])
+    old, new = (basis[name].encode() for name in ('originalScript','replacementScript'))
+    require(old in old_script and new in new_script and old not in new_script and new not in old_script)
+    proof = failure['proof']
+    independent = proof.get('replay') or proof['readback']
+    for quote, ref in ((basis['primary'],proof['raw']), (basis['independent'],independent)):
+        require(any(quote.encode() in line for line in _checked(ref).splitlines()
+                    if not line.startswith((OBSERVATION, READBACK))))
+
+
+def _measurement_projection(rows, ledger, target, design, current, bound, views):
+    result = []
+    effective = set()
+    recorded = 0
+    for record in ledger:
+        scope = record['scope']
+        corrections = scope.get('measurementCorrections', [])
+        for correction in corrections[recorded:]:
+            original, replacement = _measurement_pair(correction, rows, scope, record['reviewer'])
+            status = 'HISTORICAL'
+            if bound and scope['target'] == target and scope['design'] == design and all(
+                    _live_scope_row(row, ledger, bound) for row, _ in (original, replacement)):
+                status = 'UNVERIFIED'
+                try:
+                    admission = views[correction['replacement']]
+                    require(admission.get('checks') and admission['evidenceState'] in ('ADMITTED','EXPIRED'))
+                    _measurement_basis(correction, original, replacement, current)
+                except (KeyError, TypeError, ValueError, OSError, RuntimeError):
+                    pass
+                else:
+                    status = 'APPLIED'
+                    effective.add(correction['failure'])
+            fields = ('kind','obligation','failure','replacement','assertions','reason')
+            result.append(dict({key: correction[key] for key in fields}, status=status,
+                               reviewer=record['reviewer'], registeredAt=record['registeredAt'], scopePin=record['pin']))
+        recorded = len(corrections)
+    return result, effective
 
 
 def _scope_view(record, *, history=False):
@@ -949,6 +1063,15 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                 if failures:
                     previous_failures.setdefault(historical['id'], []).extend(failures)
 
+    corrections, corrected = [], set()
+    if scope.get('measurementCorrections'):
+        views = {proof['pin']: proof for version in [*history, *(v for versions in active.values() for v in versions)]
+                 for proof in version['receipts']}
+        corrections, corrected = _measurement_projection(rows, ledger, target, design, current, bound, views)
+        for pin in corrected:
+            views[pin]['disposition'] = 'MEASUREMENT_ERROR'
+        for key in previous_failures:
+            previous_failures[key] = [proof for proof in previous_failures[key] if proof['pin'] not in corrected]
     items = {item['id']: item for item in scope['obligations']}
     dependencies = {key: active[key][-1]['dependencies'] if key in active else item.get('dependencies', [])
                     for key, item in items.items()}
@@ -960,7 +1083,8 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
         receipts = [receipt for version in versions for receipt in version['receipts']]
         eligible = _current_receipts(receipts, frozen)
         admitted = [receipt for receipt in eligible if receipt['evidenceState'] == 'ADMITTED']
-        failures = [receipt for receipt in receipts if receipt['decision'] == 'FAIL'] + previous_failures.get(key, [])
+        failures = [receipt for receipt in receipts if receipt['decision'] == 'FAIL'
+                    and receipt['pin'] not in corrected] + previous_failures.get(key, [])
         valid_failure = any(receipt['evidenceState'] in ('ADMITTED', 'EXPIRED', 'CLOCK_SKEW') or
                             receipt['evidenceState'] == 'HISTORICAL' and 'checks' in receipt for receipt in failures)
         prerequisites = frozen.get('prerequisites', item.get('prerequisites', []))
@@ -1025,6 +1149,8 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                scope=dict(_scope_view(record), candidateBound=bound),
                scopeHistory=[_scope_view(entry, history=True) for entry in ledger[:-1]],
                scopeCaseChanges=_scope_case_changes(ledger, bound))
+    if corrections:
+        out['measurementCorrections'] = corrections
     if scope.get("findings"):
         receipts = {receipt["pin"]: receipt for row in [*states.values(), *history]
                     for receipt in row["receipts"]}
@@ -1073,7 +1199,7 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                 policy = origins[repair["pin"]]["plan"]["obligation"]["evidencePolicy"]
                 age = (now - _instant(repair["observedAt"])).total_seconds()
                 pending = [r["pin"] for r in receipts.values() if r["candidate"] == target
-                           and r["decision"] == "FAIL" and r.get("checks")
+                           and r["decision"] == "FAIL" and r.get("checks") and r["pin"] not in corrected
                            and _instant(r["observedAt"]) > _instant(repair["observedAt"])
                            and compatible(origins[r["pin"]])]
                 validity = ("CLOCK_SKEW" if age < 0 else "STALE" if age > policy["maxAgeSeconds"] else
