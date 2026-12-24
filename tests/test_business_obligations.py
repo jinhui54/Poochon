@@ -1,6 +1,7 @@
 """Protocol guard regressions using isolated synthetic artifacts."""
 
 import copy
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
@@ -130,6 +131,69 @@ class ObligationTest(unittest.TestCase):
             proof['readback'] = readback
         return dict(v=1, challenge=challenge, proof=proof)
 
+    def completed_failure(self, submitted, *, readback_code=0, primary_code=1):
+        proof = submitted['proof']
+        codes = dict(primary=primary_code, readback=readback_code)
+        for role, raw_key in (('primary', 'raw'), ('readback',
+                             'observations' if 'observations' in proof else 'readback')):
+            if role == 'readback' and raw_key == 'observations':
+                raw_key = 'replay'
+                path = Path(proof['execution']['replay'])
+            else:
+                path = Path(proof[raw_key])
+            record = dict(v=1, challenge=submitted['challenge'], completed=True,
+                          businessStatus='FAIL', exitCode=codes[role])
+            path.write_bytes(path.read_bytes().rstrip(b'\n') + b'\nPOOCHON_COMPLETION '
+                             + session.wire(record) + b'\n')
+            receipt = Path(proof['runs'][role])
+            run = json.loads(receipt.read_bytes())
+            run['exitCode'] = codes[role]
+            run['outputSha256'] = session.snapshot(str(path))['sha256']
+            receipt.write_bytes(session.wire(run))
+        proof['execution']['exitCode'] = primary_code
+        return submitted
+
+    def test_completed_business_failure_is_distinct_from_broken_execution(self):
+        for method in ('SINGLE_EXECUTION', 'CONTROLLED_COMPARISON'):
+            with self.subTest(method=method):
+                plan = self.plan('failed_' + method.lower(), method=method)
+                action = self.run_project(freeze=plan)[0]['action']
+                valid = self.completed_failure(self.evidence(plan, action, good=False))
+                view, changed = self.run_project(verify=valid)
+                self.assertTrue(changed)
+                self.assertEqual('FAIL', view['obligations'][-1]['status'])
+                self.assertEqual('FAIL', self.run_project()[0]['obligations'][-1]['status'])
+                pinned = self.state['businessObligations'][-1]['proofs'][-1]['proof']
+                self.assertEqual(1, pinned['execution']['exitCode'])
+                self.assertEqual(1, json.loads(Path(pinned['runs']['primary']['path']).read_bytes())['exitCode'])
+
+                for scenario in ('missing_completion', 'unknown_code', 'readback_mismatch', 'success_as_failure'):
+                    with self.subTest(scenario=scenario):
+                        candidate = self.completed_failure(self.evidence(plan, action,
+                                                                          good=scenario == 'success_as_failure'))
+                        if scenario == 'missing_completion':
+                            path = Path(candidate['proof']['raw'])
+                            path.write_bytes(path.read_bytes().split(b'POOCHON_COMPLETION ')[0])
+                            receipt = Path(candidate['proof']['runs']['primary'])
+                            run = json.loads(receipt.read_bytes())
+                            run['outputSha256'] = session.snapshot(str(path))['sha256']
+                            receipt.write_bytes(session.wire(run))
+                        elif scenario == 'unknown_code':
+                            candidate['proof']['execution']['exitCode'] = 7
+                            receipt = Path(candidate['proof']['runs']['primary'])
+                            run = json.loads(receipt.read_bytes())
+                            run['exitCode'] = 7
+                            receipt.write_bytes(session.wire(run))
+                        elif scenario == 'readback_mismatch':
+                            receipt = Path(candidate['proof']['runs']['readback'])
+                            run = json.loads(receipt.read_bytes())
+                            run['exitCode'] = 1
+                            receipt.write_bytes(session.wire(run))
+                        before = copy.deepcopy(self.state)
+                        with self.assertRaises(ValueError):
+                            self.run_project(verify=candidate)
+                        self.assertEqual(before, self.state)
+
     def test_fast_receipts_keep_real_timing_and_reject_an_unordered_pair(self):
         import json
         for index, (method, role) in enumerate((
@@ -185,7 +249,7 @@ class ObligationTest(unittest.TestCase):
         self.assertIn('Full acceptance scope is unconfirmed', report)
         self.assertIn('Required cases without a registered plan</h3><ul class="lines"><li>parcel', report)
         self.assertIn('Independent evidence admitted', report)
-        self.assertIn('Plan freeze to independent confirmation</dt><dd>Release the prepared object. · 5.000 seconds', report)
+        self.assertIn('Execution challenge to evidence admission</dt><dd>Release the prepared object. · 5.000 seconds', report)
         self.assertNotIn('Required scope is recorded for the candidate', report)
         evidence = Path(artifacts['EXECUTION_EVIDENCE']['path']).read_text()
         for key in ('raw','readback'):
@@ -235,6 +299,96 @@ class ObligationTest(unittest.TestCase):
         self.assertIn('Required · <span class="pending">Blocked', report)
         self.assertIn('Optional · <span class="pending">No formal execution evidence yet', report)
         self.assertNotIn('Explicitly deferred', report)
+
+    def test_retained_native_rerun_conflict_survives_cold_read(self):
+        mission = self.root / 'mission'
+        mission.mkdir(mode=0o700)
+        plan = self.plan('pickup', method='CONTROLLED_COMPARISON', scope=['pickup'])
+        action = self.run_project(freeze=plan, evidence_folder=mission)[0]['action']
+        script = self.state['businessObligations'][0]['anchor']['script']
+        frozen_copy = mission / ('originals-' + action['challenge']) / ('evidence-' + script['sha256'] + '.py')
+        self.assertEqual(Path(script['path']).read_bytes(), frozen_copy.read_bytes())
+        self.assertEqual([], self.state['businessObligations'][0]['proofs'])
+        for correct in (False, True):
+            submitted = self.evidence(plan, action, good=correct)
+            self.run_project(verify=submitted, evidence_folder=mission)
+
+        row, = self.state['businessObligations']
+        anchor = row['anchor']
+        refs = [anchor['script'], *(ref for receipt in row['proofs']
+                                     for ref in obligations._proof_refs(receipt['proof']))]
+        directory = mission / ('originals-' + action['challenge'])
+        for ref in refs:
+            original = Path(ref['path'])
+            retained = directory / ('evidence-' + ref['sha256'] + original.suffix)
+            self.assertEqual(retained.read_bytes(), original.read_bytes())
+        original_ledger = session.wire(self.state)
+        ledger = mission / 'runs.json'
+        session.save(ledger, original_ledger)
+        for path in {Path(ref['path']) for ref in refs}:
+            path.unlink()
+        self.state = session.mission_record(ledger, 1048576)
+
+        view, changed = self.run_project(evidence_folder=mission)
+        obligation, = view['obligations']
+        self.assertEqual(('FAIL', 'CONFLICT', False), (view['verdict'], obligation['reason'], changed))
+        self.assertEqual(['ADMITTED', 'ADMITTED'], [receipt['evidenceState'] for receipt in obligation['receipts']])
+        self.assertEqual(original_ledger, ledger.read_bytes())
+        self.assertEqual(original_ledger, session.wire(self.state))
+        anchors = {receipt['pin']: anchor for receipt in row['proofs']}
+        evidence = session.obligation_artifacts(
+            mission, {'mission': 'local-report-fixture', 'original': 'Check the pickup.'},
+            self.candidate, view, evidence_anchors=anchors)['EXECUTION_EVIDENCE']
+        run_ref = row['proofs'][0]['proof']['runs']['primary']
+        link = directory / ('evidence-' + run_ref['sha256'] + '.json')
+        self.assertIn(link.as_uri(), Path(evidence['path']).read_text())
+
+        self.clock += timedelta(seconds=61)
+        view, _ = self.run_project(evidence_folder=mission)
+        self.assertEqual('FAIL', view['verdict'])
+        self.assertEqual(['EXPIRED', 'EXPIRED'],
+                         [receipt['evidenceState'] for receipt in view['obligations'][0]['receipts']])
+
+    def test_existing_archive_requires_pinned_bytes_and_same_private_challenge(self):
+        mission = self.root / 'mission'
+        mission.mkdir(mode=0o700)
+        plan = self.plan('pickup', method='SEMANTIC_REVIEW', scope=['pickup'])
+        action = self.run_project(freeze=plan)[0]['action']
+        submitted = self.evidence(plan, action, good=True)
+        self.run_project(verify=submitted)
+        row, = self.state['businessObligations']
+        anchor = row['anchor']
+        proof, = row['proofs']
+        refs = [anchor['script'], anchor['sourceArtifact'], *obligations._proof_refs(proof['proof'])]
+        directory = Path(session.evidence_location(mission, action['challenge'], create=True)['directory'])
+        for ref in refs:
+            path = Path(ref['path'])
+            session.save(directory / path.name, path.read_bytes())
+        before = session.wire(self.state)
+        raw = Path(submitted['proof']['raw'])
+        raw.write_bytes(b'The live original changed.')
+
+        def verdict():
+            return self.run_project(evidence_folder=mission)[0]['verdict']
+
+        self.assertEqual('NOT_VERIFIED', verdict())
+        for ref in refs:
+            Path(ref['path']).unlink()
+        self.assertEqual('PASS', verdict())
+        archived = directory / raw.name
+        original = archived.read_bytes()
+        archived.chmod(0o644)
+        self.assertEqual('NOT_VERIFIED', verdict())
+        archived.chmod(0o600)
+        archived.write_bytes(b'Changed archived bytes.')
+        self.assertEqual('NOT_VERIFIED', verdict())
+        wrong = Path(session.evidence_location(mission, '0' * 64, create=True)['directory']) / raw.name
+        session.save(wrong, original)
+        archived.unlink()
+        self.assertEqual('NOT_VERIFIED', verdict())
+        archived.symlink_to(wrong)
+        self.assertEqual('NOT_VERIFIED', verdict())
+        self.assertEqual(before, session.wire(self.state))
 
     def test_candidate_reviewer_expiry_and_production_do_not_inherit_pass(self):
         production = self.plan('live_action', environment='PRODUCTION')

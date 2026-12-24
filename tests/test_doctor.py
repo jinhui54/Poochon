@@ -1,6 +1,8 @@
 """Offline checks for the diagnostics and invocation evidence boundaries."""
 
+from contextlib import redirect_stderr, redirect_stdout
 from email.message import Message
+import io
 import hashlib
 import json
 import os
@@ -20,6 +22,49 @@ import session
 
 
 class DoctorTest(unittest.TestCase):
+    def test_local_begin_registers_without_initializing_remote_identity(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project = root / "project"
+            project.mkdir()
+            home = root / "home"
+            home.mkdir()
+            env = dict(PATH=os.defpath, HOME=str(home), POOCHON_OFFLINE="1",
+                       CODEX_THREAD_ID="fictional-local-owner")
+            subprocess.run(["git", "init", "--quiet", str(project)], env=env, check=True)
+            subprocess.run(["git", "-c", "user.name=Fixture", "-c",
+                            "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                            "commit", "--allow-empty", "-qm", "Fixture"],
+                           cwd=project, env=env, check=True)
+            run = subprocess.run(
+                [sys.executable, "-EsB", str(CLIENT / "room.py"), "project", "--begin"],
+                cwd=project, env=env, input="Verify the isolated local project.",
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            result = json.loads(run.stdout)
+            self.assertEqual(result["status"], "LOCAL_HANDOFF")
+            self.assertEqual(result["remote"], "NOT_CALLED")
+            self.assertTrue(Path(result["request"]).is_file())
+            self.assertFalse(list((home / ".poochon").glob("anonymous*")))
+
+    def test_begin_storage_denial_keeps_possible_registration_explicit(self):
+        local_state = Path.home() / ".poochon"
+        argv = [str(CLIENT / "room.py"), "project", "--begin"]
+        for denied in (local_state, local_state / "requests" / "fixture"):
+            with self.subTest(denied=denied):
+                error, output = io.StringIO(), io.StringIO()
+                with patch.object(sys, "argv", argv), \
+                     patch.dict(os.environ, {"CLAUDECODE": "", "POOCHON_OFFLINE": "1"}), \
+                     patch.object(session, "project_entry",
+                                  side_effect=PermissionError(1, "denied", denied)), \
+                     redirect_stderr(error), redirect_stdout(output):
+                    self.assertEqual(room.main(), 2)
+                self.assertEqual(output.getvalue(), "")
+                self.assertIn("NOT_VERIFIED. LOCAL_QA_STORAGE_DENIED.", error.getvalue())
+                self.assertIn("check for an existing Mission", error.getvalue())
+                self.assertNotIn(str(denied), error.getvalue())
+
     def test_cli_reads_installed_bytes_without_touching_identity(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

@@ -67,6 +67,108 @@ class CurrentQualityRendererTest(unittest.TestCase):
                                 href="file:///tmp/approved-evidence.html")],
         )
 
+    def test_mission_case_changes_link_to_cases_and_keep_project_library_separate(self):
+        view = self.model()
+        projection = view['businessObligations']
+        projection['scopeCaseChanges'] = {'C-02': 'FIRST_IN_MISSION'}
+        for request, heading, first, unknown, versions, library, command in (
+                ('Check the workflow.', 'Mission case changes', 'First in this Mission 1', 'Change unknown 2',
+                 'Case definition version unknown · Obligation revision 2', 'View project test library',
+                 '$poochon Show my test library'),
+                ('核验本次交付。', '本次验收案例变动', '首次纳入本次验收 1', '变动待确认 2',
+                 '案例定义版本未知 · 义务修订 2', '查看项目案例库', '$poochon 显示我的测试案例库')):
+            with self.subTest(request=request):
+                view['request'] = request
+                page = render_current_quality(view)
+                summary = page.split(f'<h2>{heading}</h2>', 1)[1].split('</section>', 1)[0]
+                for label in (first, unknown, versions, library, command):
+                    self.assertIn(label, summary)
+                for label in (("选入必验范围", "有本轮执行回执", "早期回执已读回", "本轮证据已接纳",
+                               "本轮执行待确认", "本轮延后") if request.startswith('核验') else
+                              ("Required in current scope", "Current execution receipt recorded",
+                               "Earlier evidence read back", "Current evidence admitted",
+                               "Current execution unconfirmed", "Deferred in current scope")):
+                    self.assertIn(label, summary)
+                self.assertIn('href="#report-case-0">C-02', summary)
+                self.assertIn('id="report-case-0"', page)
+                self.assertNotIn('0 · ', summary)
+        projection['scope']['candidateBound'] = False
+        view['request'] = 'Check the workflow.'
+        page = render_current_quality(view)
+        self.assertIn('Scope for the current candidate is unconfirmed.', page)
+        self.assertIn('Change unknown 3', page)
+        self.assertNotIn('First in this Mission 1', page)
+        self.assertIn('Current scope selection unconfirmed', page)
+        self.assertNotIn('Current evidence admitted</li>', page)
+
+    def test_added_value_separates_counts_from_missing_comparator_in_both_languages(self):
+        view = self.model()
+        projection = view["businessObligations"]
+        row = projection["obligations"][0]
+        row["receipts"].append(dict(row["receipts"][-1], pin="7" * 64, evidenceState="EXPIRED"))
+        view.update(processFacts=[dict(id="QI06", role="HOST", state="RECORDED", detail="Ran in the host.")],
+                    context=dict(contributions=["Developer baseline zero."]))
+        for request, heading, counts, baseline in (
+                ("Check the workflow.", "Poochon Added Value",
+                 ["Structured case definitions unavailable", "Required or optional 2",
+                  "With current execution receipts 1", "With admitted evidence 1",
+                  "Earlier result receipts read back separately 2"],
+                 "Developer self-test baseline for this revision is unknown."),
+                ("核验本次交付。", "Poochon 增量价值",
+                 ["选入必验或可选 2", "有本轮执行回执 1", "有已接纳证据 1", "另读回 2 份早期结果"],
+                 "同版本开发自测基线未知。")):
+            with self.subTest(request=request):
+                view.update(request=request)
+                page = render_current_quality(view)
+                self.assertEqual(page.count(f"<h2>{heading}</h2>"), 1)
+                section = page.split(f"<h2>{heading}</h2>")[1].split("</section>")[0]
+                self.assertLess(section.index("Send exactly one notice."), section.index(baseline))
+                for label in counts:
+                    self.assertIn(label, section)
+                self.assertNotIn("Developer baseline zero", section)
+                self.assertNotIn("Private QI", section)
+                guidance = ("which cases need retesting and why others were excluded"
+                            if heading == "Poochon Added Value" else "需要复验的案例和排除原因")
+                self.assertIn(guidance, page)
+                self.assertNotIn("--check-assets", page)
+
+        view["request"] = "Check the workflow."
+        row.update(status="NOT_VERIFIED", reason="EVIDENCE_EXPIRED", admittedPins=[])
+        section = render_current_quality(view).split("Poochon Added Value</h2>")[1].split("</section>")[0]
+        self.assertIn("With current execution receipts 1", section)
+        self.assertIn("With admitted evidence 0", section)
+        self.assertNotIn("Independently checked", section)
+        projection["scope"]["candidateBound"] = False
+        section = render_current_quality(view).split("Poochon Added Value</h2>")[1].split("</section>")[0]
+        self.assertIn("No verified independent conclusion", section)
+        self.assertNotIn("With current execution receipts", section)
+
+    def test_added_value_only_credits_current_confirmed_impacts(self):
+        view = self.model()
+        projection = view["businessObligations"]
+        row = projection["obligations"][0]
+        current = row["receipts"][-1]
+        current.update(decision="FAIL", checks=[dict(name="click_count", expected=1, actual=0, status="FAIL")])
+        row.update(status="FAIL", reason="ADMITTED_FAILURE")
+        finding = dict(id="F-01", title="Notice <missing>", state="OPEN", receipt=current["pin"])
+        projection["findings"] = [finding, finding, dict(finding, id="F-02", state="REVIEW_REQUIRED"),
+                                  dict(finding, id="F-03", title="Earlier failure", receipt="1" * 64)]
+        def section():
+            return render_current_quality(view).split("Poochon Added Value</h2>")[1].split("</section>")[0]
+        self.assertIn("Confirmed open on this revision 1 · Notice &lt;missing&gt;", section())
+        self.assertNotIn("Earlier failure", section())
+        row.update(reason="CONFLICT")
+        self.assertNotIn("Confirmed open", section())
+        row.update(reason="ADMITTED_FAILURE")
+        current.update(disposition="MEASUREMENT_ERROR")
+        self.assertNotIn("Confirmed open", section())
+        current.update(decision="PASS", disposition=None)
+        row.update(reason="ADMITTED_EVIDENCE", status="PASS")
+        finding.update(state="RESOLVED", currentApplicability="APPLICABLE", repairReceipt=current["pin"])
+        self.assertIn("Repairs verified on this revision 1", section())
+        finding.update(currentApplicability="UNKNOWN")
+        self.assertNotIn("Repairs verified on this revision", section())
+
     def test_completed_scope_progress_does_not_repeat_the_pre_scope_design_stage(self):
         for verdict in ("PASS", "FAIL"):
             view = self.model()
@@ -131,6 +233,37 @@ class CurrentQualityRendererTest(unittest.TestCase):
         projection["obligations"] = [dict(planFreeze=dict(frozenAt="2026-01-01T08:03:20Z"))]
         self.assertEqual(session.quality_process(result)[2], "2026-01-01T08:03:20Z")
         self.assertIsNone(session.quality_process({})[2])
+
+    def test_incomplete_or_conflicting_remote_state_does_not_imply_zero_new_requests(self):
+        import session
+        for evidence in (
+            dict(remote="NOT_CALLED"),
+            dict(remote="NOT_CALLED", dispatch="CLAIMED"),
+            dict(remote="UNKNOWN", dispatch="NOT_SENT"),
+            dict(remote="NOT_CALLED", dispatch="NOT_SENT", remoteAttempt=dict(outcome="UNKNOWN")),
+            dict(remote="NOT_CALLED", dispatch="NOT_SENT", qiInvocation=dict(request="DESIGN_POST_ATTEMPTED")),
+            dict(remote="NOT_CALLED", dispatch="NOT_SENT", qualityDesign=dict(source="REMOTE_QI")),
+        ):
+            with self.subTest(evidence=evidence):
+                facts, timing, _ = session.quality_process(dict(reviewMode="LOCAL_REVIEW", **evidence))
+                self.assertNotIn("Remote QI requests for this report", [item["label"] for item in timing])
+                self.assertFalse(any(fact["state"] == "NOT_RUN" for fact in facts))
+
+    def test_professional_scope_attribution_requires_current_candidate_binding(self):
+        import session
+        projection = dict(
+            scope=dict(candidateBound=True, reviewer="reviewer", reviewWitness="1" * 64),
+            professional=dict(requirements=dict(registered=2), coreRisks=dict(registered=1), strategy="FOCUSED"),
+        )
+        result = dict(businessObligations=projection, reviewMode="LOCAL_REVIEW", remote="NOT_CALLED", dispatch="NOT_SENT")
+        for bound in (True, False):
+            with self.subTest(bound=bound):
+                projection["scope"]["candidateBound"] = bound
+                facts, _, _ = session.quality_process(result)
+                self.assertEqual([item["id"] for item in facts if item["role"] == "REVIEWER"],
+                                 ["QI01", "QI03", "QI04"] if bound else [])
+                self.assertEqual([(item["id"], item["state"]) for item in facts if item["role"] == "PRIVATE_QI"],
+                                 [("QI04", "NOT_RUN")])
 
     def test_paired_check_needs_evidence_lookup_in_both_languages(self):
         for request, prompt in (("Check delivery.", "Check existing host runs"),
@@ -211,8 +344,11 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertNotIn("notice_sent_expected", results)
         self.assertNotIn(view["candidate"]["commit"], results)
         self.assertIn(view["candidate"]["commit"], process)
-        self.assertIn("对照 · notice_sent_expected", process)
-        self.assertIn("变体 · duplicate_created", process)
+        self.assertIn("Control · notice_sent_expected", process)
+        self.assertIn("Variant · duplicate_created", process)
+        self.assertNotIn("对照 ·", process)
+        self.assertNotIn("变体 ·", process)
+        self.assertIn("对照 · notice_sent_expected", [check["name"] for check in view["checks"]])
         self.assertIn("Use a separate readback.", process)
         self.assertIn("Executed command</dt><dd>test-project --local", process)
         self.assertIn("Completed cases reported by the host runner</dt><dd>1", process)
@@ -300,6 +436,99 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("<td>1<br>0</td>", results)
         self.assertIn("Execution complete", results)
         self.assertIn("Awaiting business acceptance", results)
+        self.assertIn("Independent evidence conflicts for", results)
+        self.assertIn("Hold release until the independent reviewer resolves the conflicting evidence", results)
+        self.assertNotIn("Fix the verified discrepancy", results)
+        zh = render_current_quality(dict(view, request="核对同一版本的验收证据。")).split('<div id="work">', 1)[0]
+        self.assertIn("同一版本的独立证据有冲突", zh)
+        self.assertIn("暂缓交付，先由独立评审核清冲突证据", zh)
+
+        required_failure = dict(row, id="second_workflow", reason="ADMITTED_FAILURE",
+                                case=dict(row["case"], id="second_workflow"))
+        view["businessObligations"]["obligations"].append(required_failure)
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertNotIn("the confirmed required failures are fixed and retested", results)
+        view["businessObligations"]["findings"] = [dict(id="cause", state="OPEN", caseId="second_workflow",
+            receipt=current_failure["pin"], title="Confirmed cause", cause="Independent cause review.")]
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn("resolves the conflicting evidence and the confirmed required failures are fixed and retested",
+                      results)
+
+    def measurement_correction(self):
+        view = self.model()
+        projection = view['businessObligations']
+        row = projection['obligations'][0]
+        accepted = row['receipts'][-1]
+        original = dict(accepted, pin='6' * 64, decision='FAIL',
+                        review='First observation used the stale counter.',
+                        checks=[dict(name='click_count', expected=1, actual=0, status='FAIL')])
+        row['receipts'].insert(-1, original)
+        correction = dict(kind='TEST_MEASUREMENT_ERROR', obligation=row['id'], failure=original['pin'],
+                          replacement=accepted['pin'], assertions=['click_count'],
+                          reason='The counter targeted <another element>.', status='APPLIED',
+                          reviewer='independent-reviewer', registeredAt='2026-12-22T13:00:00Z',
+                          scopePin=projection['scope']['pin'])
+        projection['measurementCorrections'] = [correction]
+        return view, row, original, correction
+
+    def test_applied_measurement_correction_preserves_original_without_current_failure_credit(self):
+        view, row, original, correction = self.measurement_correction()
+        view['businessObligations']['history'][0]['receipts'].append(dict(original))
+        original['disposition'] = 'MEASUREMENT_ERROR'
+        for request, section, status, disposition, observed in (
+                ('Check the workflow.', 'Test measurement corrections', 'Applied to current evidence',
+                 'Excluded from current assertions by a measurement correction', 'Original measurements'),
+                ('核验本次交付。', '测试测量更正', '本轮已生效', '因测试测量更正，不计入当前断言', '原始测量')):
+            with self.subTest(request=request):
+                view['request'] = request
+                results, process = render_current_quality(view).split('<div id="work">', 1)
+                evidence = render_obligation_artifact(view, 'EXECUTION_EVIDENCE')
+                plan = render_obligation_artifact(view, 'TEST_PLAN')
+                for page in (results, evidence):
+                    self.assertIn(f'<h2>{section}</h2>', page)
+                    self.assertIn(status, page)
+                    self.assertIn('The counter targeted &lt;another element&gt;.', page)
+                    self.assertIn(correction['replacement'], page)
+                self.assertNotIn(section, plan)
+                self.assertNotIn(original['review'], results)
+                for page in (process, evidence):
+                    self.assertIn(original['review'], page)
+                    self.assertIn(original['pin'], page)
+                    self.assertIn(disposition, page)
+                    self.assertIn(observed, page)
+                    self.assertRegex(page, r'<span class="code">FAIL</span>.*?First observation used the stale counter\.'
+                                           r'.*?<dt>(?:Measured actual|本轮实测)</dt><dd>0</dd>')
+        view['request'] = 'Check the workflow.'
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn('1 measured / 1 frozen', results)
+        self.assertIn('1 passed · 0 failed · 0 conflicted', results)
+        self.assertIn('Retained case failure receipts</dt><dd>1', results)
+        self.assertIn('Confirmed defects</dt><dd>0', results)
+
+    def test_unverified_or_historical_correction_does_not_hide_a_current_conflict(self):
+        view, row, original, correction = self.measurement_correction()
+        row['admittedPins'].append(original['pin'])
+        row.update(status='FAIL', reason='CONFLICT')
+        view.update(verdict='FAIL', executionStatus='COMPLETED')
+        for status, label in (('UNVERIFIED', 'Evidence needs review'), ('HISTORICAL', 'Historical correction')):
+            with self.subTest(status=status):
+                correction['status'] = status
+                results, process = render_current_quality(view).split('<div id="work">', 1)
+                self.assertIn(label, results)
+                self.assertIn('0 passed · 0 failed · 1 conflicted', results)
+                self.assertIn('Independent evidence conflicts for', results)
+                self.assertNotIn('Excluded from current assertions', process)
+        original['disposition'] = 'MEASUREMENT_ERROR'
+        correction['status'] = 'APPLIED'
+        later_failure = dict(original, pin='9' * 64, review='A different failure still applies.')
+        del later_failure['disposition']
+        row['admittedPins'] = [correction['replacement'], later_failure['pin']]
+        row['receipts'].append(later_failure)
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn('Applied to current evidence', results)
+        self.assertIn('0 passed · 0 failed · 1 conflicted', results)
+        self.assertIn('Independent evidence conflicts for', results)
+        self.assertIn('A different failure still applies.', results)
 
     def test_sidecar_defect_and_coverage_claims_need_available_sources(self):
         view = self.model()
@@ -484,6 +713,25 @@ class CurrentQualityReportTest(unittest.TestCase):
         self.assertEqual(original, {name: (self.folder / name).read_bytes() for name in original})
         self.assertFalse((self.folder / "runs.json").exists())
         self.assertFalse((self.folder / "active-worktree").exists())
+
+    def test_local_review_report_records_zero_new_remote_requests_and_preserves_prior_report(self):
+        waiting_path = Path(self.current()["currentReport"]["path"])
+        waiting_bytes = waiting_path.read_bytes()
+        self.assertNotIn(b"Remote QI requests for this report", waiting_bytes)
+        reviewer = "22222222-2222-4222-8222-222222222222"
+        self.cli("--local-review", "--assign", reviewer, "--mission", self.opened["mission"])
+        result = self.current()
+        self.assertEqual((result["reviewMode"], result["remote"], result["dispatch"]),
+                         ("LOCAL_REVIEW", "NOT_CALLED", "NOT_SENT"))
+        self.assertNotIn("qiInvocation", result)
+        self.assertNotIn("remoteAttempt", result)
+        self.assertEqual(reviewer, result["reviewer"])
+        page = Path(result["currentReport"]["path"]).read_text()
+        self.assertIn("Remote QI requests for this report</dt><dd>0 calls", page)
+        self.assertIn("Private QI · Not executed · This report did not request remote design.", page)
+        self.assertIn("Actual cost</dt><dd>Unknown", page)
+        self.assertNotIn("Original remote design attempt", page)
+        self.assertEqual(waiting_bytes, waiting_path.read_bytes())
 
     def test_material_is_candidate_bound_and_changed_original_is_unavailable(self):
         reference = self.root / "prior-plan.md"

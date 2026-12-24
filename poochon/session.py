@@ -1,6 +1,6 @@
 """Free local project checks and compatibility with previously authorized designs."""
 from datetime import datetime, timezone
-from hashlib import sha256
+from hashlib import sha1, sha256
 from pathlib import Path
 import fcntl
 import http.client
@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
@@ -713,12 +714,35 @@ def evidence_location(folder, challenge, *, create):
                 instruction='Check prior activity first. Before cleanup, retain authorized inputs, outputs and required before/after states here. Keep both actors separate. Never overwrite or infer a result from the directory.')
 
 
-def project_guide(stage, result):
+def _obligation_revision_choices(projection):
+    """Report the existing freeze revision rule for the current scope."""
+    if not (projection.get('scope') or {}).get('candidateBound'):
+        return {}
+    recorded = {}
+    current = projection.get('obligations', [])
+    for row in [*projection.get('history', []), *current]:
+        if 'revision' in row:
+            identity = row['id']
+            recorded[identity] = max(row['revision'], recorded.get(identity, 0))
+    choices = {}
+    for row in current:
+        if row['scopeStatus'] not in ('REQUIRED', 'OPTIONAL'):
+            continue
+        identity = row['id']
+        last = recorded.get(identity)
+        choices[identity] = (dict(recorded=last, unchangedPlan=last, revisedPlan=last+1)
+                             if last else dict(recorded=None, firstPlan=1))
+    return choices
+
+
+def project_guide(stage, result, candidate_worktree=None):
     """Describe existing inputs. A template is not a plan, authority or an execution receipt."""
     from obligations import CASE_TYPES, METHODS, PRIORITIES, PROFESSIONAL_TYPES, SCOPE_STATUSES
     target=result['candidate']
     mission=result.get('mission')
     suffix=['--mission',mission] if mission else []
+    if candidate_worktree is not None:
+        suffix += ['--candidate-worktree', str(candidate_worktree)]
     request=result.get('request')
     scope=(result.get('businessObligations') or {}).get('scope') or {}
     binding=dict(target=target,request=result.get('requestSha256'),design=result.get('obligationDesign'))
@@ -774,15 +798,31 @@ def project_guide(stage, result):
                                  'Use P00 or P0 for core risks. For an empty confirmed risk list supply emptyReason.',
                                  'Reuse applicable definitions and test references only. Omit the legacy reuse field.',
                                  'Preserve prior definitions, requirements, risks, failures and scope on a successor.'])
+        info['fieldRules'] = dict(INPUT_FORMAT, requirementChecks=(
+            'In definition, map each requirement ID to its own nonempty list of frozen checks, especially when a case covers multiple requirements. '
+            'Cover the complete oracle using control.field, variant.field, values.field or claims.field. Use riskChecks for separate risk links.'))
+        info['findingTemplate']=dict(id=None,obligation=None,receipt=None,title=None,cause=None)
+        info['constraints'].append('For a confirmed product cause append one finding to the unchanged successor scope with the admitted FAIL pin. Keep test and environment issues separate.')
     if stage=='freeze':
+        info['fieldRules'] = dict(info['fieldRules'], **{
+            'obligation.scope': 'Use one plain text string of 4–1500 characters describing the business behavior and boundary examined by this case.',
+            'obligation.method': 'Use the method already registered for this obligation. The policy table maps each method to its required evidence kind.',
+            'obligation.evidencePolicy': 'Supply environment, evidence and maxAgeSeconds. Match the registered environment and the evidence kind for the chosen method. Choose an integer from 1 to 86400 seconds for this case.'
+        })
+        info['examples']['obligation.scope'] = 'Saved preferences in the isolated project after restarting the application.'
+        info['examples']['methodAndEvidenceKind'] = {
+            'method': 'SINGLE_EXECUTION', 'evidence': METHODS['SINGLE_EXECUTION']}
         info.update(template=dict(v=1,**binding,script=None,source=dict(file=None,sha256=None,answer=None),
                     steps=[],oracle={},obligation=dict(id=None,revision=None,sourceRefs=[],objective=None,risk=None,
                     scope=None,applicability=dict(status=None,reason=None),prerequisites=[],dependencies=[],required=None,
                     method=None,evidencePolicy=dict(environment=None,evidence=None,maxAgeSeconds=None))),
                     policy=METHODS,scopePin=scope.get('pin'),
+                    obligationRevisions=_obligation_revision_choices(result.get('businessObligations') or {}),
                     evidenceForms={name:_evidence_form(name,target) for name in ('run','admit')},
                     constraints=['Match the independently registered case exactly. Copy its approved criteria, not the observed results.',
-                                 'Use a tracked relative source file, its digest and rationale. Script is an absolute private path.',
+                                 'For the selected obligation, keep its recorded revision when the entire frozen plan stays unchanged. Use the next revision for a changed plan. A new obligation starts at 1. Case definition versions are separate.',
+                                 'Use a tracked relative source file, its digest and rationale.',
+                                 'Before freezing, put the script and any required untracked inputs at approved durable private paths outside disposable fixtures. Submit the absolute script path.',
                                  'Use ISOLATED for local tests. Production evidence requires a trusted adapter.',
                                  'For readback, freeze one script with separate primary and read-only modes. Both receipts must name that exact script path and digest, with the active challenge in both commands.',
                                  'For readback, verify that the test preserves authorized raw evidence for each observation before cleanup, including any required before and after states. An exit code cannot supply these values. If the reviewer cannot inspect them later, stop before execution.',
@@ -797,9 +837,14 @@ def project_guide(stage, result):
         info['constraints']=['Use the actual active challenge. Never repeat a write for evidence. Check the existing next action first.',
            'Record separate native primary and reviewer runs in chronological order. Sign no result for another actor.',
            'For readback use the frozen script and challenge for both commands. The independent reviewer must inspect originals in read-only mode.',
-           'Two invocations of the same script are a rerun, not independent measurements. Keep raw private files distinct.']
+           'Two invocations of the same script are a rerun, not independent measurements. Keep raw private files distinct.',
+           'Write the raw evidence and receipts to their final private paths. Verify that admission names those exact paths. Copies do not replace the admitted paths.']
     if stage in ('run','admit'):
         info.update(_evidence_form(stage,target))
+    if stage=='admit':
+        from obligations import FAILURE_KINDS
+        info['optionalFailureKind']=list(FAILURE_KINDS)
+        info['constraints'].append('Only for a failed observation, explain proof.failureKind in review. A suspicion does not confirm a defect. For a proven product cause follow the scope guide after admission.')
     return info
 
 
@@ -811,13 +856,14 @@ def _evidence_form(stage,target):
                     startedAt=None,finishedAt=None,exitCode=None,outputSha256=None),
                     timing='Capture actual UTC times with microseconds for each run. Require startedAt < finishedAt. Start independent work after the primary finishes. Never round or invent times.',
                     primary='EXECUTE',independent='Use the frozen evidence kind. Match objectRef. Both commands contain the absolute script and challenge.',
+                    negativeExit='Only completed business failures with exit 1 may use the final POOCHON_COMPLETION record on both outputs. See Freeze and verify an independent business obligation. Preserve all real codes. Do not edit logs.',
                     format='Keep original output and append POOCHON_OBSERVATION or POOCHON_READBACK followed by a space and JSON with v=1, challenge, values and branch (control/variant) or objectRef (readback). For semantic review follow the semantic evidence rules.')
     if stage=='admit':
         return dict(template=dict(v=1,challenge=None,proof=dict(raw=None,review=None,gaps=None,
                     runs=dict(primary=None,readback=None),readback=None,
                     execution=dict(command=None,startedAt=None,finishedAt=None,exitCode=None))),
                     paired='For a rerun replace proof.readback with observations (file with v=1, challenge and observations by branch). Add count=2, replay (reviewer output path) and extracts (control and variant, each a pair of distinct matching raw excerpts) to execution.',
-                    paths='Use absolute paths for raw outputs, observations and both receipt files. Use the real primary receipt for execution.')
+                    paths='Use the final durable private absolute paths for raw outputs, observations and both receipt files. Use the real primary receipt for execution.')
     raise ValueError('UNKNOWN_EVIDENCE_FORM')
 
 
@@ -831,8 +877,9 @@ def project_entry(args):
     if args.guide:
         require(not any((args.share_usage,args.report_material,args.export_report,args.report_project,
             args.report_task,args.allow_remote,args.design_strategy,args.extension,args.local_review,
-            args.brief,args.request,args.candidate_worktree,args.review_sha256,args.attachment,args.host_witness)))
+            args.brief,args.request,args.review_sha256,args.attachment,args.host_witness)))
         if not args.mission:
+            require(not args.candidate_worktree)
             return project_guide(args.guide,dict(host=host,candidate=revision_at(root,root)))
         args.reopen=True
     if args.discover:
@@ -877,8 +924,6 @@ def project_entry(args):
     require(bool(args.allow_remote)==bool(args.design or args.recover))
     if args.design or args.recover:
         require(not os.getenv('POOCHON_OFFLINE'))
-    if args.begin:
-        installation()
     actor=session
     require(not args.extension or (args.verify and re.fullmatch('[a-f0-9]{64}',args.extension)))
     require(not args.continue_reviewer or (args.mission and args.host_witness))
@@ -987,6 +1032,8 @@ def project_entry(args):
         if not args.candidate_worktree and locator.exists():
             work=Path(read(locator,4096).decode())
             revision=current(doc['candidate'])
+        elif args.guide and args.candidate_worktree:
+            revision=current(doc['candidate'])
         gaps=[i for i,f in enumerate(doc['files']) if selected(Path(f['path']))!=f or not f['sha256']]
         result=dict(status='LOCAL_HANDOFF',host=host,mission=mission,candidate=revision,initial=doc['candidate'],
                     request=str(packet),requestSha256=evidence(packet),attachmentGaps=gaps,
@@ -1046,22 +1093,26 @@ def project_entry(args):
                 readback.update(comparisonStatus='NONE' if absent else readback['status'],
                                 comparisonVerdict=readback['verdict'], status='SCOPE_'+handoff['state'],
                                 verdict=readback['missionVerdict'], next=handoff['nextAction'])
+            guide_worktree = work if work != root else None
             if args.guide:
-                return project_guide(args.guide,readback)
+                return project_guide(args.guide,readback,guide_worktree)
             if not args.request and not readback.get('reviewer') and readback.get('status')=='LOCAL_HANDOFF' and not gaps:
                 readback['localAssignmentPattern']=project_command('--local-review','--assign',
                         'CHILD_ID' if host=='claude-code' else 'NATIVE_THREAD_ID','--mission',mission)
             if readback.get('obligationDesign') and not projection.get('scope') and not gaps and not recovery:
-                readback['scopeTemplate']=project_command('--guide','scope','--mission',mission)
+                scope_args=['--guide','scope','--mission',mission]
+                if guide_worktree is not None:
+                    scope_args += ['--candidate-worktree', str(guide_worktree)]
+                readback['scopeTemplate']=project_command(*scope_args)
                 # Use the same blank form after assignment or recovery. Pass it to the
                 # native reviewer with that receipt, never store it as evidence.
                 if (readback.get('reviewer') and not recovery
                         and readback.get('status') in ('AWAITING_LOCAL_DESIGN','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED')):
-                    readback['inputGuide']=project_guide('scope',readback)
+                    readback['inputGuide']=project_guide('scope',readback,guide_worktree)
             if (args.register_scope and not gaps and not recovery
                     and (projection.get('action') or {}).get('status')=='REGISTERED'
                     and any(row.get('reason')=='AWAITING_FREEZE' for row in projection.get('obligations',[]))):
-                readback['inputGuide']=project_guide('freeze',readback)
+                readback['inputGuide']=project_guide('freeze',readback,guide_worktree)
             if args.begin and work == root:
                 readback['projectLibrary'] = _library_names(root, project_key)
             return readback
@@ -1092,7 +1143,7 @@ def project_entry(args):
                     raise
                 reviewed=dict(result,status='EVIDENCE_UNAVAILABLE',acceptance='OPEN',
                     next='The existing evidence or design could not be verified. Preserve the historical records and inspect the missing or changed source.')
-            if (not args.current_report and not obligation_input and args.candidate_worktree
+            if (not args.current_report and not args.guide and not obligation_input and args.candidate_worktree
                     and reviewed['status'] in ('RETEST_REQUIRED','DESIGN_RECEIVED','ADVISORY_STRATEGY_RECEIVED',
                                                'AWAITING_EVIDENCE','INDEPENDENT_COMPARISON','REVIEWER_CONTINUED')):
                 save(locator,str(work).encode())
@@ -1363,6 +1414,16 @@ def quality_process(result):
                                  ('standardRateUSD','Recorded Private QI rate estimate','USD')):
             if type(design.get(field)) in (int,float):
                 timing.append(dict(label=label,value=design[field],unit=unit))
+    professional=projection.get('professional') or {}
+    if scope.get('candidateBound') and scope.get('reviewer'):
+        requirements=(professional.get('requirements') or {}).get('registered')
+        risks=(professional.get('coreRisks') or {}).get('registered')
+        if type(requirements) is int and requirements > 0:
+            fact(1,'REVIEWER','CURRENT',f'The independent reviewer registered {requirements} requirements for this scope.')
+        if type(risks) is int and risks > 0:
+            fact(3,'REVIEWER','CURRENT',f'The independent reviewer registered {risks} core risks for this scope.')
+        if professional.get('strategy') in ('FOCUSED','CHANGE','RELEASE'):
+            fact(4,'REVIEWER','CURRENT','The independent reviewer selected the verification strategy for this scope.')
     if receipts:
         fact(2,'HOST','RECORDED','Admitted evidence is bound to the candidate and the project’s native tools.')
         fact(6,'HOST','RECORDED',f'{len(receipts)} current receipts record host execution and independent observations.')
@@ -1381,7 +1442,10 @@ def quality_process(result):
         fact(7,'PUBLIC_CLIENT','CURRENT','The client validated current receipts and applied the registered scope.')
     if result.get('missionHandoff'):
         fact(8,'PUBLIC_CLIENT','CURRENT','The client identified the next action, its owner and recovery conditions.')
-    if invocation.get('request')=='NONE':
+    local_only=(not invocation and not remote_design and not result.get('remoteAttempt')
+                and result.get('reviewMode')=='LOCAL_REVIEW'
+                and result.get('remote')=='NOT_CALLED' and result.get('dispatch')=='NOT_SENT')
+    if invocation.get('request')=='NONE' or local_only:
         timing.append(dict(label='Remote QI requests for this report',value=0,unit='calls'))
         if not remote_design:
             fact(4,'PRIVATE_QI','NOT_RUN','This report did not request remote design.')
@@ -1400,13 +1464,15 @@ def quality_process(result):
     return facts,timing,max(filter(None,stamps),key=point,default=None)
 
 
-def obligation_artifacts(folder, doc, revision, view, result=None):
+def obligation_artifacts(folder, doc, revision, view, result=None, *, evidence_anchors=None):
     from display import render_obligation_artifact
 
     links=[]
     seen=set()
     for obligation in [*view['obligations'],*view['history']]:
         for receipt in obligation['receipts']:
+            anchor = (evidence_anchors or {}).get(receipt['pin'])
+            locate = evidence_reader(folder, anchor, locate=True) if anchor is not None else None
             for evidence in receipt['evidence']:
                 path=Path(evidence['path'])
                 if path in seen or path.suffix.lower() not in (
@@ -1415,11 +1481,16 @@ def obligation_artifacts(folder, doc, revision, view, result=None):
                     continue
                 seen.add(path)
                 try:
-                    available=snapshot(path)==evidence
+                    if locate is None:
+                        checked_evidence(evidence)
+                        link = path
+                    else:
+                        link = locate(evidence)
                 except (ValueError,RuntimeError,OSError):
-                    available=False
+                    link = None
                 links.append(dict(label=f"{obligation['id']} · {path.name}",kind='EXECUTION_EVIDENCE',
-                                  sha256=evidence['sha256'],available=available,href=path.as_uri() if available else None))
+                                  sha256=evidence['sha256'],available=link is not None,
+                                  href=link.as_uri() if link is not None else None))
     fields=('id','revision','case','definition','scopeStatus','objective','risk','sourceRefs','prerequisites','dependencies',
             'scope','statusReason','applicability','required','method','evidencePolicy','challenge','planDigest',
             'target','frozenAt','steps','oracle','script','source','evidenceRequirements','planFreeze')
@@ -1505,9 +1576,15 @@ def assurance_handoff(result, view, comparison):
             phase,role,recovery='DEFERRED','REVIEWER',reason
         elif status=='FAIL' and reason!='ADMITTED_FAILURE':
             phase,role,recovery='BLOCKED','REVIEWER','REVIEW_PRESERVED_FAILURE'
-        elif status in ('PASS','FAIL','NOT_APPLICABLE'):
-            phase,role,recovery='ADMITTED','REVIEWER',(
-                'REPAIR_AND_RETEST' if status=='FAIL' else 'RETAIN_CURRENT_RECEIPT')
+        elif status=='FAIL':
+            phase,role='ADMITTED','REVIEWER'
+            recovery='REPAIR_AND_RETEST' if any(
+                proof.get('findingId') and proof.get('pin') in row.get('admittedPins',[])
+                and proof.get('evidenceState')=='ADMITTED' and proof.get('disposition')!='MEASUREMENT_ERROR'
+                and any(f.get('id')==proof['findingId'] and f.get('state')=='OPEN' for f in view.get('findings',[]))
+                for proof in row.get('receipts',[])) else 'QUALIFY_FAILURE'
+        elif status in ('PASS','NOT_APPLICABLE'):
+            phase,role,recovery='ADMITTED','REVIEWER','RETAIN_CURRENT_RECEIPT'
         elif policy.get('environment')=='PRODUCTION' or row.get('environment')=='PRODUCTION':
             phase,role,recovery='BLOCKED','OWNER_AND_REVIEWER','READ_CURRENT_STATE_BEFORE_EXECUTION'
         elif status=='BLOCKED':
@@ -1543,6 +1620,8 @@ def assurance_handoff(result, view, comparison):
         action='Recover the existing design response by request ID before any new dispatch.'
     elif any(t['recovery']=='REVIEW_PRESERVED_FAILURE' for t in required):
         action='Review the retained failure and conflicting evidence before assigning a repair.'
+    elif any(t['recovery']=='QUALIFY_FAILURE' for t in required):
+        action='Have the independent reviewer identify the cause. Register a proven product defect once with the failed receipt. Keep test, environment and evidence issues out of code repair.'
     elif (result.get('reportHistorical') and result['missionVerdict']!='PASS'
           and not any(t['recovery']=='REPAIR_AND_RETEST' for t in required)):
         action=result['next']
@@ -1976,6 +2055,78 @@ def snapshot(path):
     return dict(path=str(p),sha256=sha256(read(p,16*1024*1024)).hexdigest())
 
 
+def checked_evidence(ref, maximum=16*1024*1024):
+    require(type(ref) is dict and set(ref) == {'path', 'sha256'})
+    path = Path(ref['path'])
+    require(path.is_absolute() and path.resolve(strict=True) == path)
+    raw = read(path, maximum)
+    require(sha256(raw).hexdigest() == ref['sha256'])
+    return raw
+
+
+def _read_retained_evidence(directory, name, expected, maximum):
+    require(directory.resolve(strict=True) == directory)
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory_fd)
+        require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+                    and not info.st_mode & 0o077 and info.st_size <= maximum)
+            raw = stream.read(maximum + 1)
+        require(len(raw) <= maximum and sha256(raw).hexdigest() == expected)
+        return raw
+    finally:
+        os.close(directory_fd)
+
+
+def _retained_evidence_name(ref):
+    require(valid_witness(ref['sha256']))
+    suffix = Path(ref['path']).suffix.lower()
+    return 'evidence-' + ref['sha256'] + (suffix if re.fullmatch(r'\.[a-z0-9]{1,8}', suffix) else '')
+
+
+def evidence_reader(folder, anchor, *, locate=False):
+    """Resolve previously pinned bytes while keeping the logical original path."""
+    directory = Path(evidence_location(folder, digest(anchor), create=False)['directory'])
+    def read_ref(ref, maximum=16*1024*1024):
+        path = Path(ref['path'])
+        try:
+            raw = checked_evidence(ref, maximum)
+        except FileNotFoundError:
+            # A replaced/symlinked path or modified live original remains invalid evidence.
+            require(path.resolve(strict=False) == path)
+            name = _retained_evidence_name(ref)
+            try:
+                raw = _read_retained_evidence(directory, name, ref['sha256'], maximum)
+            except FileNotFoundError:
+                # Existing Mission archives used the name of the original file.
+                name = path.name
+                raw = _read_retained_evidence(directory, name, ref['sha256'], maximum)
+            path = directory/name
+        return path if locate else raw
+    return read_ref
+
+
+def retain_evidence(folder, anchor, refs):
+    """Keep checked copies after original-only admission under the Mission lock."""
+    directory = Path(evidence_location(folder, digest(anchor), create=True)['directory'])
+    for ref in refs:
+        raw = checked_evidence(ref)
+        name = _retained_evidence_name(ref)
+        try:
+            _read_retained_evidence(directory, name, ref['sha256'], 16*1024*1024)
+        except FileNotFoundError:
+            save(directory/name, raw)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 _THREAD_ID = r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 
 
@@ -2307,27 +2458,41 @@ def compare_project(plan, anchor, measured):
     return rows
 
 
-def native_evidence(run,anchor,raw,observed,now,*,coverage=False):
+def business_failure_completion(raw, anchor, exit_code):
+    """Accept a bounded terminal record, never an exit code alone, for a business FAIL."""
+    marker=b'POOCHON_COMPLETION '
+    lines=raw.splitlines()
+    records=[line for line in lines if line.startswith(marker)]
+    require(len(records)==1 and lines[-1]==records[0])
+    record=decode(records[0][len(marker):],8192)
+    require(set(record)=={'v','challenge','completed','businessStatus','exitCode'} and
+            type(record['v']) is int and record['v']==1 and record['challenge']==digest(anchor) and
+            record['completed'] is True and record['businessStatus']=='FAIL' and
+            type(record['exitCode']) is int and record['exitCode'] in (0,1) and
+            record['exitCode']==exit_code)
+
+
+def native_evidence(run,anchor,raw,observed,now,*,coverage=False,replay_ref=None,read_ref=checked_evidence):
     """Reopen the two originals. The reviewer still has to establish execution and meaning."""
     require(set(run)=={'command','startedAt','finishedAt','count','exitCode','replay','extracts'})
-    require(type(run['exitCode']) is int and run['exitCode']==0 and type(run['count']) is int and run['count']>0)
+    require(type(run['exitCode']) is int and (run['exitCode']==0 or coverage and run['exitCode']==1)
+            and type(run['count']) is int and run['count']>0)
     require(isinstance(run['command'],str) and 4<=len(run['command'].strip())<=1200
             and not re.search(r"(?i)bearer |sk-(?:proj-)?[A-Za-z_0-9-]{18,}|password=|api[_-]?key=",run['command']))
     parse=lambda ts:datetime.fromisoformat(ts.replace("Z","+00:00"))
     require(parse(anchor['frozenAt'])<=parse(run['startedAt'])<=parse(run['finishedAt'])<=parse(now))
-    replay=snapshot(run['replay'])
+    replay = snapshot(run['replay']) if replay_ref is None else replay_ref
+    require(replay['path'] == run['replay'])
     require(len({x['sha256'] for x in (observed,raw,replay,anchor['script'])})==4)
     refs=run['extracts']
     require(set(refs)=={'control','variant'} and all(type(v) is list and len(v)==2 for v in refs.values()))
     # Recompute both witnesses against this exact freeze, including on a cold read.
     # The independent reviewer must still check their provenance and meaning.
-    payload=read(Path(observed['path']))
-    require(sha256(payload).hexdigest()==observed['sha256'])
+    payload=read_ref(observed,65536)
     measured=decode(payload,65536)
     markers=(b'POOCHON_OBSERVATION ', b'POOCHON_READBACK ')
     for i,item in enumerate((raw,replay)):
-        data=read(Path(item['path']),16*1024*1024)
-        require(sha256(data).hexdigest()==item['sha256'])
+        data=read_ref(item)
         lines=data.splitlines()
         prefix=markers[i]
         records=[decode(line[len(prefix):],8192) for line in lines if line.startswith(prefix)]
@@ -2343,11 +2508,12 @@ def native_evidence(run,anchor,raw,observed,now,*,coverage=False):
                     raise ValueError("COVERAGE_READBACK_CONFLICT")
             require(wire(record)==wire(dict(v=1,challenge=digest(anchor),branch=kind,
                                             values=measured['observations'][kind])))
-        original=b'\n'.join(line for line in lines if not line.startswith(markers))
+        original=b'\n'.join(line for line in lines if not line.startswith((*markers,b'POOCHON_COMPLETION ')))
         require(refs['control'][i]!=refs['variant'][i])
         for pair in refs.values():
             part=pair[i]
-            require(type(part) is str and 6<=len(part.strip())<=500 and all(m.decode().strip() not in part for m in markers)
+            require(type(part) is str and 6<=len(part.strip())<=500 and
+                    all(m.decode().strip() not in part for m in (*markers,b'POOCHON_COMPLETION '))
                     and part.encode() in original)
     return replay
 
@@ -2456,20 +2622,21 @@ def freeze_coverage(review, revision, base, reviewer, current, witness):
     return dict(id=identity,anchor=anchor,design=design)
 
 
-def coverage_runs(paths, anchor, raw, replay, execution, now):
+def coverage_runs(paths, anchor, raw, replay, execution, now, *, pinned=None, read_ref=checked_evidence):
     """Pin the two native receipts as well as their separate raw observations."""
-    require(set(paths)=={'primary','readback'})
+    require(set(paths)=={'primary','readback'} and type(execution['exitCode']) is int)
     parse=lambda ts:datetime.fromisoformat(ts.replace('Z','+00:00'))
     end=parse(anchor['frozenAt'])
     files={}
+    run_codes={}
     for kind,output in (('primary',raw),('readback',replay)):
-        ref=snapshot(paths[kind])
-        content=read(Path(ref['path']))
-        require(sha256(content).hexdigest()==ref['sha256'])
+        ref=snapshot(paths[kind]) if pinned is None else pinned[kind]
+        require(ref['path']==paths[kind])
+        content=read_ref(ref,65536)
         run=decode(content,65536)
         require({'v','challenge','candidate','tree','scriptSha256','command','startedAt',
                  'finishedAt','exitCode','outputSha256'}<=set(run) and run['v']==1 and
-                type(run['exitCode']) is int and run['exitCode']==0)
+                type(run['exitCode']) is int and run['exitCode'] in (0,1))
         require(run['challenge']==digest(anchor) and run['candidate']==anchor['target']['commit'] and
                 run['tree']==anchor['target']['tree'] and run['scriptSha256']==anchor['script']['sha256'] and
                 run['outputSha256']==output['sha256'])
@@ -2485,17 +2652,25 @@ def coverage_runs(paths, anchor, raw, replay, execution, now):
         if kind=='primary':
             require(all(run[k]==execution[k] for k in ('command','startedAt','finishedAt','exitCode')))
         files[kind]=ref
+        run_codes[kind]=run['exitCode']
+    for kind, output in (('primary',raw),('readback',replay)):
+        data = read_ref(output)
+        if 1 in run_codes.values():
+            business_failure_completion(data, anchor, run_codes[kind])
+        else:
+            require(not any(line.startswith(b'POOCHON_COMPLETION ') for line in data.splitlines()))
     return files
 
 
-def coverage_comparison(entry, proof):
+def coverage_comparison(entry, proof, *, read_ref=checked_evidence):
     anchor=entry['anchor']
     raw,observed=proof['raw'],proof['observations']
-    require(all(snapshot(item['path'])==item for item in (raw,observed,anchor['script'])))
+    read_ref(anchor['script'])
     run=proof['execution']
-    replay=native_evidence(run,anchor,raw,observed,proof['checkedAt'],coverage=True)
-    require(replay==proof['replay'])
-    receipts=coverage_runs({k:v['path'] for k,v in proof['runs'].items()},anchor,raw,replay,run,proof['checkedAt'])
+    replay=native_evidence(run,anchor,raw,observed,proof['checkedAt'],coverage=True,
+                           replay_ref=proof['replay'],read_ref=read_ref)
+    receipts=coverage_runs({k:v['path'] for k,v in proof['runs'].items()},anchor,raw,replay,run,proof['checkedAt'],
+                           pinned=proof['runs'],read_ref=read_ref)
     require(receipts==proof['runs'])
     sources=[raw,observed,replay,*receipts.values()]
     require(len({v['path'] for v in [*sources,anchor['script']]})==6 and
@@ -2503,8 +2678,10 @@ def coverage_comparison(entry, proof):
     oracle=entry['design']['oracle']
     checks=[dict(field=k,control=oracle['control'][k],variant=oracle['variant'][k])
             for k in sorted(oracle['control'])]
-    rows=compare_project({'checks':checks},anchor,decode(read(Path(observed['path'])),65536))
+    rows=compare_project({'checks':checks},anchor,decode(read_ref(observed,65536),65536))
     decision='PASS' if all(row['status']=='PASS' for row in rows) else 'FAIL'
+    if 1 in (run['exitCode'],decode(read_ref(receipts['readback'],65536),65536)['exitCode']):
+        require(decision=='FAIL')
     return rows,decision,sources
 
 
@@ -2792,7 +2969,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                              register_scope=supplied if args.register_scope else None,
                              legacy_failed=(comparison['status'] in ('FAIL','FAILURE_UNRESOLVED') or
                                             (result.get('coverage') or {}).get('missionVerdict')=='FAIL'),
-                             review_witness=review_witness if args.register_scope else None)
+                             review_witness=review_witness if args.register_scope else None,
+                             evidence_folder=folder)
         if args.freeze_obligation and view.get('action', {}).get('challenge'):
             result['evidenceLocation'] = evidence_location(folder, view['action']['challenge'], create=changed)
         if changed:
@@ -2805,11 +2983,14 @@ def project_checks(folder, doc, revision, result, args, actor, current):
         result['missionHandoff']=assurance_handoff(result,view,comparison)
         result['executionStatus']=result['missionHandoff']['state']
         result['assuranceSnapshot']=digest(dict(mission=result['mission'],request=result['requestSha256'],
-            candidate=revision,obligations={key: value for key,value in view.items() if key!='action'},
+            candidate=revision,obligations={key: value for key,value in view.items() if key not in ('action','scopeCaseChanges')},
             comparison=comparison,verdict=result['missionVerdict']))
         if view['obligations'] and (obligation_input or args.current_report):
             try:
-                result['obligationArtifacts']=obligation_artifacts(folder,doc,revision,view,result)
+                anchors = {receipt['pin']: row['anchor'] for row in state_doc.get('businessObligations', [])
+                           for receipt in row['proofs']}
+                result['obligationArtifacts']=obligation_artifacts(folder,doc,revision,view,result,
+                                                                   evidence_anchors=anchors)
             except (OSError,ValueError,RuntimeError):
                 result['obligationArtifactStatus']='UNAVAILABLE'
         return result
@@ -3120,7 +3301,7 @@ def _library_private(path):
     require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
 
 
-def _library_source(folder, mission, actor, project):
+def _library_source(folder, mission, actor, project, portable_case=None):
     """Called only by the original owner under the original Mission lock."""
     from obligations import library_projection
 
@@ -3147,7 +3328,7 @@ def _library_source(folder, mission, actor, project):
                 and read(folder/'design-pin').decode() == design)
     _, reviewers, _ = reviewer_history(reviewer, state, doc, reply, request)
     require(actor not in reviewers)
-    return library_projection(state, request, design, reviewers)
+    return library_projection(state, request, design, reviewers, portable_case)
 
 
 def _library_export(directory, binding, rows):
@@ -3182,6 +3363,9 @@ def _library_restore_preview(path, binding, rows):
             and type(snapshot['cases']) is list)
     # The library has case-insensitive IDs. One version number can refer to
     # competing definitions. Snapshot equality never resolves such a conflict.
+    def definition(row):
+        return {k: v for k, v in row.items() if k != 'retirement'}
+
     current = {}
     unresolved = set()
     for case in rows:
@@ -3207,16 +3391,63 @@ def _library_restore_preview(path, binding, rows):
             seen.add((number, pin))
             candidates = current.get((identity, number), {})
             match = candidates.get(pin)
+            retirement_changed = match is not None and match.get('retirement') != version.get('retirement')
             status = ('REVIEW_REQUIRED' if not candidates else
-                      'IDENTICAL' if match is not None and wire(match) == wire(version) else 'CONFLICT')
+                      'IDENTICAL' if match is not None and wire(definition(match)) == wire(definition(version))
+                      else 'CONFLICT')
             changes.append(dict(id=case['id'], version=number, definitionDigest=pin, status=status,
-                                needsReview=identity in unresolved or status != 'IDENTICAL'))
+                                needsReview=identity in unresolved or status != 'IDENTICAL' or retirement_changed,
+                                **({'retirementChanged': True} if retirement_changed else {})))
     return changes
 
 
-def _library_asset_checks(root, cases):
+def _library_checkout_state(root, head, run):
+    """Prove raw tracked files match the bound tree without invoking Git filters."""
+    try:
+        tree = run('ls-tree', '-rz', head).split(b'\0')[:-1]
+        index = run('ls-files', '-vz', '--stage').split(b'\0')[:-1]
+        if len(tree) != len(index):
+            return 'LOCAL_CHANGES'
+        # Large, sparse or unusual checkouts remain reviewable without an
+        # unbounded byte scan. Working-tree filters are never invoked here.
+        if len(tree) > 4000:
+            return 'UNKNOWN'
+        if run('ls-files', '-z', '--others', '--exclude-standard'):
+            return 'LOCAL_CHANGES'
+        remaining = 128 * 1024 * 1024
+        for spec, staged in zip(tree, index):
+            tree_info, name = spec.split(b'\t', 1)
+            mode, kind, oid = tree_info.split()
+            if kind != b'blob' or mode not in (b'100644', b'100755') or not staged.startswith(b'H '):
+                return 'UNKNOWN'
+            if staged != b'H ' + mode + b' ' + oid + b' 0\t' + name:
+                return 'LOCAL_CHANGES'
+            path = root / os.fsdecode(name)
+            if not path.is_relative_to(root) or path.resolve(strict=True) != path:
+                return 'UNKNOWN'
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(path, flags), 'rb') as handle:
+                before = os.fstat(handle.fileno())
+                if not stat.S_ISREG(before.st_mode) or before.st_size > min(remaining, 16 * 1024 * 1024):
+                    return 'UNKNOWN'
+                raw = handle.read(before.st_size + 1)
+                after = os.fstat(handle.fileno())
+                if (len(raw) != before.st_size or before.st_mtime_ns != after.st_mtime_ns or
+                        before.st_ctime_ns != after.st_ctime_ns):
+                    return 'UNKNOWN'
+            remaining -= len(raw)
+            blob = sha1(b'blob %d\x00' % len(raw), usedforsecurity=False)
+            blob.update(raw)
+            if blob.hexdigest().encode() != oid or bool(before.st_mode & stat.S_IXUSR) != (mode == b'100755'):
+                return 'LOCAL_CHANGES'
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return 'UNKNOWN'
+    return 'MATCHES_COMMITTED_TREE'
+
+
+def _library_asset_checks(root, cases, force_checkout=False):
     """Compare tracked test references on request. No scripts, hooks, filters or network."""
-    git = ['/usr/bin/git', '--no-replace-objects', '-c', 'core.hooksPath=/dev/null',
+    git = ['/usr/bin/git', '--no-replace-objects', '--no-optional-locks', '-c', 'core.hooksPath=/dev/null',
            '-c', 'core.fsmonitor=false', '-C', str(root)]
     env = dict(PATH='/usr/bin:/bin', GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='',
                GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_LITERAL_PATHSPECS='1')
@@ -3265,7 +3496,11 @@ def _library_asset_checks(root, cases):
 
     checks, cache = [], {}
     for case in cases:
+        if case['lifecycle'] == 'RETIRED':
+            continue
         for version in case['versions']:
+            if 'retirement' in version:
+                continue
             for source in version['sources']:
                 key = source['candidate'], source['executableRef']
                 if key not in cache:
@@ -3274,24 +3509,127 @@ def _library_asset_checks(root, cases):
                     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
                         cache[key] = 'UNAVAILABLE'
                 checks.append(dict(case=case['id'], version=version['version'], source=source['source'],
+                                   scopePin=source['scopePin'],
                                    ref=key[1], original=key[0], current=head, status=cache[key],
                                    revisionChange=revision_change(key[0]), executed=False))
+    selected = {(case['id'], case['selectedVersion']) for case in cases if case['selectedVersion'] is not None}
+    needs_checkout = any(case['lifecycle'] == 'UPDATED' for case in cases) or any(
+        (check['case'], check['version']) in selected and (
+            check['status'] in ('CHANGED', 'LOCAL_CHANGE') or
+            check['status'] == 'SAME_FILE' and check['revisionChange'] != 'TREE_CHANGED')
+        for check in checks)
+    checkout = _library_checkout_state(root, head, run) if needs_checkout or force_checkout else 'NOT_CHECKED'
     require(run('rev-parse', 'HEAD').decode().strip() == head)
-    return checks
+    return checks, head, checkout
+
+
+def _library_regression_plan(cases, checks, head, checkout):
+    """Triage approved definitions against a tracked revision without reusing evidence."""
+    assets = {(check['case'], check['version'], check['source'], check['scopePin']): check for check in checks}
+    rows = []
+    for case in cases:
+        row = dict(case=case['id'], version=case['selectedVersion'],
+                   impact='NEEDS_REVIEW', selection='REVIEW_BEFORE_SELECTION', reasons=[])
+        rows.append(row)
+        if case['lifecycle'] == 'RETIRED':
+            row.update(impact='EXCLUDED', selection='EXCLUDED', reasons=['RETIRED_BY_CURRENT_LIBRARY'])
+            row['retirement'] = case['versions'][-1]['retirement']
+            continue
+        if case['selectedVersion'] is None:
+            row['reasons'].append('CONFLICTING_OR_INCOMPLETE_DEFINITION_HISTORY')
+            continue
+        version, = [entry for entry in case['versions'] if entry['version'] == case['selectedVersion']]
+        comparisons = [assets[case['id'], version['version'], src['source'], src['scopePin']]
+                       for src in version['sources']]
+        reasons = row['reasons']
+        if case['lifecycle'] == 'UPDATED':
+            reasons.append('CASE_DEFINITION_UPDATED')
+        if any(check['status'] in ('CHANGED', 'LOCAL_CHANGE') for check in comparisons):
+            reasons.append('EXECUTABLE_REFERENCE_CHANGED')
+        if reasons:
+            row.update(impact='AFFECTED', selection='REGRESSION_CANDIDATE')
+        if any(check['status'] in ('NO_REFERENCE', 'UNAVAILABLE') for check in comparisons):
+            reasons.append('EXECUTABLE_REFERENCE_UNVERIFIED')
+        if len({check['ref'] for check in comparisons}) != 1:
+            reasons.append('EXECUTABLE_REFERENCES_DISAGREE')
+        if any(check['revisionChange'] == 'TREE_CHANGED' for check in comparisons):
+            reasons.append('TRACKED_TREE_CHANGED_REVIEW_REQUIREMENTS_RUNTIME_AND_DEPENDENCIES')
+        if any(src.get('historicalFindings') for prior in case['versions'] for src in prior['sources']):
+            reasons.append('HISTORICAL_FINDING_REQUIRES_REVIEW')
+        constraints = [src.get('reviewConstraints') for src in version['sources']]
+        if any(value is None or value['dependencyCount'] for value in constraints):
+            reasons.append('CASE_DEPENDENCIES_REQUIRE_REVIEW')
+        open_prerequisites = sorted({name for value in constraints if value
+                                     for name in value['openPrerequisites']})
+        if open_prerequisites:
+            row.update(selection='PREREQUISITES_OPEN', prerequisites=open_prerequisites)
+            reasons.append('PREREQUISITES_PREVIOUSLY_OPEN')
+        elif version['prerequisites']:
+            reasons.append('PREREQUISITES_REQUIRE_CURRENT_REVIEW')
+        if version['environment'] == 'PRODUCTION':
+            row['selection'] = 'PREREQUISITES_OPEN'
+            reasons.append('PRODUCTION_AUTHORITY_AND_CURRENT_READBACK_REQUIRED')
+        elif version['primaryTestType'] != 'UNIT' or version['method'] not in ('CONTROLLED_COMPARISON', 'STATE_INVARIANT'):
+            reasons.append('DETERMINISTIC_LOCAL_INPUTS_UNVERIFIED')
+        if any(check['status'] == 'LOCAL_CHANGE' for check in comparisons) or checkout == 'LOCAL_CHANGES':
+            reasons.append('UNCOMMITTED_INPUTS_REQUIRE_CURRENT_REVIEW')
+            if row['selection'] == 'REGRESSION_CANDIDATE':
+                row['selection'] = 'REVIEW_BEFORE_SELECTION'
+        if row['selection'] == 'REGRESSION_CANDIDATE' and checkout != 'MATCHES_COMMITTED_TREE':
+            row['selection'] = 'REVIEW_BEFORE_SELECTION'
+            reasons.append('WORKING_COPY_INTEGRITY_UNVERIFIED')
+        if not reasons:
+            if checkout == 'MATCHES_COMMITTED_TREE' and all(check['status'] == 'SAME_FILE' for check in comparisons):
+                row.update(impact='UNAFFECTED', selection='NO_TRACKED_REVISION_TRIGGER')
+                reasons.append('MATCHING_TRACKED_TREE_AND_APPROVED_EXECUTABLE')
+            else:
+                reasons.append('WORKING_COPY_INTEGRITY_UNVERIFIED')
+    return dict(candidate=head, checkout=checkout, basis='TRACKED_REVISION_ONLY',
+                currentEnvironment='NOT_VERIFIED', currentEvidence='NOT_VERIFIED', cases=rows)
 
 
 _LIBRARY_LISTING = ('On approval, other sessions in this local Git project can find the collection by name '
                     'and consult its approved definitions. No result, execution right or private evidence is shared.')
+_LIBRARY_RETIREMENT = ('On approval, this exact definition becomes historical in the collection. Its approved '
+                       'definition and rationale remain visible. The original Mission and its results stay unchanged.')
 
 
 def _library_catalog(index, binding):
     _library_private(index)
-    catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT)
+    catalog = decode(read(index, _LIBRARY_LIMIT), _LIBRARY_LIMIT, versions=(1, 2))
     pin = catalog.pop('sha256')
+    fields = {'v', 'binding', 'shares', 'revocations'}
+    if catalog['v'] == 2:
+        fields.add('retirements')
+        require(type(catalog['retirements']) is list and catalog['retirements'])
     require(pin == digest(catalog) and catalog['binding'] == binding
-            and set(catalog) == {'v', 'binding', 'shares', 'revocations'}
+            and set(catalog) == fields
             and isinstance(catalog['shares'], dict) and isinstance(catalog['revocations'], dict))
     return catalog
+
+
+def _library_retirement(catalog, source, case_id, basis):
+    from obligations import library_cases, require_shareable_library_text
+
+    require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_.:-]{0,63}', case_id))
+    # Read the owner's proposed text without placing it in a command argument.
+    raw = sys.stdin.buffer.read(2001)
+    require(len(raw) <= 2000)
+    reason = raw.decode('utf-8').strip()
+    require(12 <= len(reason) <= 500 and reason.isprintable())
+    require_shareable_library_text(reason)
+
+    cases = library_cases(catalog['shares'], catalog.get('retirements', ()))
+    case = next((case for case in cases if case['id'].casefold() == case_id.casefold()), None)
+    if not case or case['selectedVersion'] is None:
+        raise ValueError('RETIREMENT_CASE_UNAVAILABLE')
+    current = case['versions'][-1]
+    sources = current['sources']
+    if len(sources) != 1 or sources[0]['source'] != source:
+        raise ValueError('RETIREMENT_SOURCE_NOT_OWNED')
+    return dict(id=current['id'], version=current['version'], definitionDigest=current['definitionDigest'],
+                source=source, scopePin=sources[0]['scopePin'], candidate=sources[0]['candidate'],
+                basis=basis, reason=reason)
 
 
 def _library_lineage(root, project, candidate):
@@ -3354,9 +3692,33 @@ def _library_names(root, project):
     return listing
 
 
+def _library_access(directory, read_only):
+    """Use the collection lock if present. A preview of a new collection has no catalog."""
+    from contextlib import nullcontext
+
+    for parent in (directory.parent.parent, directory.parent, directory):
+        if read_only:
+            try:
+                parent.lstat()
+            except FileNotFoundError:
+                # No snapshot or authority to carry forward. Sharing always locks
+                # and recomputes the digest, including any intervening approvals.
+                return nullcontext()
+        else:
+            parent.mkdir(mode=0o700, exist_ok=True)
+        _library_private(parent)
+        require(parent.is_dir())
+    lock = directory/'lock'
+    if read_only:
+        _library_private(lock)
+        require(lock.is_file())
+        return os.fdopen(os.open(lock, os.O_RDONLY | os.O_NOFOLLOW), 'rb')
+    return os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), 'r+b')
+
+
 def project_library(args):
     """Project only opt-in summaries. All reviewer operations stay in project_entry."""
-    from obligations import library_cases, PROFESSIONAL_TYPES
+    from obligations import library_cases, library_definition_key, PROFESSIONAL_TYPES
     from display import render_library, library_terms
 
     os.umask(0o077)
@@ -3365,12 +3727,14 @@ def project_library(args):
     require(actor and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
             and (root/'.git').exists() and not (root/'.git').is_symlink())
     require(re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,39}', args.collection))
-    mission = args.share or args.preview or args.revoke
+    mission = args.share or args.preview or args.revoke or args.retire or args.portable_preview or args.portable_share
     require(not mission or re.fullmatch('mission-[0-9a-f]{24}', mission))
-    require((args.approve is not None) == (args.share is not None))
     require(len(args.search) <= 240 and (not args.test_type or args.test_type.upper() in PROFESSIONAL_TYPES))
     require(not (mission or args.restore_preview) or not (args.search or args.priority or args.test_type or args.updated))
     require(not args.check_assets or not (mission or args.restore_preview or args.export))
+    require(not (args.portable_preview or args.portable_share) or args.case)
+    require(not args.select or not (mission or args.restore_preview or args.export or args.search
+                                    or args.priority or args.test_type or args.updated))
     try:
         project = revision_at(root, root, project_key=True)
     except subprocess.SubprocessError as error:
@@ -3379,25 +3743,27 @@ def project_library(args):
     home = Path.home()/'.poochon'
     directory = home/'libraries'/binding
     require(directory.resolve() == directory and not directory.is_relative_to(root))
-    for parent in (home, directory.parent, directory):
-        parent.mkdir(mode=0o700, exist_ok=True)
-        _library_private(parent)
     result = dict(remote='NOT_CALLED', verdict='NOT_VERIFIED', collection=args.collection,
                   scope='LOCAL_DEFINITION_REFERENCES_ONLY', project=project, matched=0, cases=[])
-    lock = os.open(directory/'lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(lock, 'r+b') as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    read_only = bool(args.preview or args.portable_preview or args.restore_preview or args.select
+                     or (args.retire and args.approve is None))
+    with _library_access(directory, read_only) as handle:
+        if handle is not None:
+            mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
+            fcntl.flock(handle, mode | fcntl.LOCK_NB)
         index = directory/'approved.json'
         html = directory/'library.html'
         require(not index.is_symlink() and not html.is_symlink())
         catalog = dict(v=1, binding=binding, shares={}, revocations={})
         if index.exists():
+            require(handle is not None)
             catalog = _library_catalog(index, binding)
         listing = directory.parent/('project-'+project)
         locator = listing/binding
         shares = catalog['shares']
 
         def persist():
+            require(not read_only and handle is not None)
             raw = wire(dict(catalog, sha256=digest(catalog)))
             require(len(raw) <= _LIBRARY_LIMIT)
             html.unlink(missing_ok=True)
@@ -3407,11 +3773,68 @@ def project_library(args):
             owner = digest(str(root))
             # The collection spans hosts. Authority to share or revoke never does.
             source = digest([binding, owner, actor, mission] + ([] if host=='Codex' else [host]))
+            if args.portable_preview or args.portable_share:
+                require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_.:-]{0,63}', args.case))
+                if source not in shares:
+                    raise ValueError('PORTABLE_SOURCE_NOT_APPROVED')
+                folder = home/'requests'/owner/digest(actor)/mission
+                for parent in (folder.parents[2], folder.parents[1], folder.parent, folder):
+                    _library_private(parent)
+                with os.fdopen(os.open(folder/'lock', os.O_RDONLY | os.O_NOFOLLOW), 'rb') as original:
+                    fcntl.flock(original, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    if mission_record(folder/'request.json',1048576).get('host','Codex') != host:
+                        raise ValueError('MISSION_HOST_MISMATCH')
+                    projection = _library_source(folder, mission, actor, owner, args.case)
+                _library_lineage(root, project, projection['candidate'])
+                detailed, = [row for row in projection['cases'] if 'portable' in row]
+                key = f"{detailed['id'].casefold()}:{detailed['version']}:{detailed['definitionDigest']}"
+                ordinary = dict(projection, cases=[{k: v for k, v in row.items() if k != 'portable'}
+                                                   for row in projection['cases']])
+                approved = {k: shares[source][k] for k in ordinary}
+                if wire(ordinary) != wire(approved):
+                    raise ValueError('PORTABLE_APPROVED_DEFINITION_CHANGED')
+                # Only this explicit approval can add the detailed local contract.
+                approval = digest([catalog, source, key, detailed['portable'],
+                                   detailed['executableRef'], 'LOCAL_PORTABLE_CASE_ONLY'])
+                preview = dict(result, status='REVIEW_BEFORE_PORTABLE_SHARING', case=detailed['id'],
+                               version=detailed['version'], definitionDigest=detailed['definitionDigest'],
+                               executableRef=detailed['executableRef'], portable=detailed['portable'],
+                               approvalSha256=approval, scope='LOCAL_PORTABLE_CASE_ONLY',
+                               execution='NOT_AUTHORIZED', evidence='NOT_VERIFIED')
+                if args.portable_preview:
+                    return preview
+                if approval != args.approve:
+                    raise ValueError('PORTABLE_PREVIEW_CHANGED')
+                shares[source].setdefault('portableCases', {})[key] = dict(
+                    definitionDigest=detailed['definitionDigest'], scopePin=projection['scopePin'],
+                    candidate=projection['candidate'], executableRef=detailed['executableRef'],
+                    contract=detailed['portable'])
+                persist()
+                return dict(preview, status='PORTABLE_SHARED', portable=None)
+            if args.retire:
+                decision = _library_retirement(catalog, source, args.case, args.basis)
+                approval = digest([catalog, decision, _LIBRARY_RETIREMENT])
+                approved = dict(result, retirement=decision, projectImpact=_LIBRARY_RETIREMENT, approvalSha256=approval)
+                if args.approve is None:
+                    return dict(approved, status='REVIEW_BEFORE_RETIRING')
+                if approval != args.approve:
+                    raise ValueError('RETIREMENT_PREVIEW_CHANGED')
+                # Older clients cannot safely select from a collection with a
+                # retirement. They decline the versioned catalog, never reuse it.
+                recorded = dict(decision, approvedAt=datetime.now(timezone.utc).isoformat())
+                catalog.update(v=2, retirements=[*catalog.get('retirements', ()), recorded])
+                persist()
+                return dict(approved, status='RETIRED', retirement=recorded)
             if args.revoke:
                 require(source in shares)
                 prior = shares.pop(source)
                 catalog['revocations'][source] = dict(approvedAt=prior['approvedAt'],
                                                         revokedAt=datetime.now(timezone.utc).isoformat())
+                if 'retirements' in catalog:
+                    catalog['retirements'] = [row for row in catalog['retirements'] if row['source'] != source]
+                    if not catalog['retirements']:
+                        catalog.pop('retirements')
+                        catalog['v'] = 1
                 persist()
                 if not any(s.get('listed') is True for s in shares.values()):
                     # Removal of a stale hint can never be a precondition for revocation.
@@ -3430,12 +3853,30 @@ def project_library(args):
                     raise ValueError('MISSION_HOST_MISMATCH')
                 projection = _library_source(folder, mission, actor, owner)
                 _library_lineage(root, project, projection['candidate'])
+                protected = False
+                if retirements := catalog.get('retirements'):
+                    definitions = {library_definition_key(row) for row in projection['cases']}
+                    for row in retirements:
+                        matches = library_definition_key(row) in definitions
+                        if row['source'] == source:
+                            protected = True
+                            if (not matches or projection['scopePin'] != row['scopePin']
+                                    or projection['candidate'] != row['candidate']):
+                                raise ValueError('RETIREMENT_SOURCE_CHANGED')
+                        elif matches:
+                            raise ValueError('LIBRARY_DEFINITION_RETIRED')
+                if protected:
+                    original = {key: shares[source][key] for key in projection}
+                    if wire(original) != wire(projection):
+                        raise ValueError('RETIREMENT_SOURCE_CHANGED')
                 approval = digest([catalog, source, projection, _LIBRARY_LISTING])
                 if args.preview:
                     return dict(result, status='REVIEW_BEFORE_SHARING', source=source, approvalSha256=approval,
                                 projectDiscovery=_LIBRARY_LISTING,
                                 matched=len(projection['cases']), **projection)
                 require(args.approve == approval)
+                if protected:
+                    return dict(result, status='SHARED', source=source, matched=len(projection['cases']))
                 if source in shares:
                     prior = shares[source]
                     require(prior['revision'] <= projection['revision'] and
@@ -3450,10 +3891,17 @@ def project_library(args):
 
         for candidate in {share['candidate'] for share in shares.values()}:
             _library_lineage(root, project, candidate)
-        cases = library_cases(shares)
+        cases = library_cases(shares, catalog.get('retirements', ()))
         if args.restore_preview:
             changes = _library_restore_preview(args.restore_preview, binding, cases)
             return dict(result, status='RESTORE_PREVIEW_ONLY', changes=changes, imported=False)
+        case_counts = dict(
+            eligible=sum(case['selectedVersion'] is not None for case in cases),
+            updated=sum(case['lifecycle'] == 'UPDATED' for case in cases),
+            retired=sum(case['lifecycle'] == 'RETIRED' for case in cases),
+            needsReview=sum(case['lifecycle'] == 'NEEDS_REVIEW' for case in cases),
+            retiredDefinitions=sum('retirement' in version for case in cases for version in case['versions']),
+        )
         selected = []
         for case in cases:
             current = case['versions'][-1:] if case['selectedVersion'] else case['versions']
@@ -3467,9 +3915,51 @@ def project_library(args):
             if args.search.strip().lower() in library_terms(case):
                 selected.append(case)
         result.update(status='AVAILABLE' if shares else 'EMPTY', cases=selected, matched=len(selected),
-                      visibleTotal=len(cases), approvedSources=len(shares))
-        if args.check_assets:
-            result['assetChecks'] = _library_asset_checks(root, selected)
+                      visibleTotal=len(cases), approvedSources=len(shares), caseCounts=case_counts)
+        if args.check_assets or args.select:
+            checks, head, checkout = _library_asset_checks(root, selected, force_checkout=bool(args.select))
+            result['assetChecks'] = checks
+            result['regressionPlan'] = _library_regression_plan(selected, checks, head, checkout)
+        if args.select:
+            matches = [case for case in cases if case['id'].casefold() == args.select.casefold()]
+            if len(matches) != 1:
+                raise ValueError('PORTABLE_CASE_UNAVAILABLE')
+            case = matches[0]
+            selection = dict(case=case['id'], status='BLOCKED', reasons=[], executed=False,
+                             evidence='NOT_VERIFIED', executionAuthority='NOT_GRANTED')
+            if case['selectedVersion'] is None:
+                selection['reasons'].append('NO_SELECTED_DEFINITION')
+            else:
+                version, = [row for row in case['versions'] if row['version'] == case['selectedVersion']]
+                key = f"{case['id'].casefold()}:{version['version']}:{version['definitionDigest']}"
+                approved = [shares[src['source']].get('portableCases', {}).get(key)
+                            for src in version['sources']]
+                approved = [entry for entry in approved if entry is not None]
+                if not approved:
+                    selection['reasons'].append('PORTABLE_CONTRACT_NOT_APPROVED')
+                elif len({digest([entry['contract'], entry['executableRef']]) for entry in approved}) != 1:
+                    selection['reasons'].append('PORTABLE_CONTRACTS_DISAGREE')
+                else:
+                    contract = approved[0]
+                    related = [row for row in checks if row['case'] == case['id']
+                               and row['version'] == version['version']
+                               and row['scopePin'] == contract['scopePin']
+                               and row['original'] == contract['candidate']
+                               and row['ref'] == contract['executableRef']]
+                    if not related or any(row['status'] != 'SAME_FILE' for row in related) or checkout != 'MATCHES_COMMITTED_TREE':
+                        selection['reasons'].append('TRACKED_ASSET_OR_DEPENDENCIES_CHANGED_OR_UNAVAILABLE')
+                    else:
+                        if any(row['revisionChange'] == 'TREE_CHANGED' for row in related):
+                            selection['reasons'].append('REVIEW_RULES_AND_DEPENDENCIES_ON_CHANGED_TREE')
+                        if contract['contract']['dependencies'] or any(
+                                src.get('reviewConstraints', {}).get('openPrerequisites') for src in version['sources']):
+                            selection['reasons'].append('CHECK_CURRENT_PREREQUISITES')
+                        selection.update(status='IMPACT_REVIEW_REQUIRED' if selection['reasons'] else 'READY_FOR_CURRENT_REVIEW',
+                                         definitionDigest=version['definitionDigest'],
+                                         scopePin=contract['scopePin'], candidate=head,
+                                         executableRef=contract['executableRef'],
+                                         contract=contract['contract'])
+            result['portableSelection'] = selection
         if args.export:
             require(selected)
             result['export'] = _library_export(args.export, binding, selected)
@@ -3479,6 +3969,8 @@ def project_library(args):
             raw = render_library(dict(result, cases=cases, viewRevision=revision)).encode()
             require(len(raw) <= 4 * _LIBRARY_LIMIT)
             if not html.exists() or read(html, 4 * _LIBRARY_LIMIT) != raw:
+                if read_only:
+                    return result
                 save(html, raw)
             view = html.as_uri()
             if len(selected) != len(cases):
