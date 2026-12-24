@@ -82,14 +82,6 @@ def _fields(values, predicate):
             and all(_id(key) and predicate(value) for key, value in values.items()))
 
 
-def _checked(ref, maximum=16 * 1024 * 1024):
-    path = Path(ref['path'])
-    require(path.resolve(strict=True) == path)
-    data = session.read(path, maximum)
-    require(session.sha256(data).hexdigest() == ref['sha256'])
-    return data
-
-
 def _freeze(value, target, request, design, reviewer, operator, current, now):
     freeze = _load(value)
     keys = {'v', 'target', 'request', 'design', 'obligation', 'source', 'script', 'oracle'}
@@ -453,7 +445,8 @@ def _scope_ledger(state, request):
     return validated
 
 
-def _register(value, ledger, rows, target, request, design, reviewer, now, review_witness, current):
+def _register(value, ledger, rows, target, request, design, reviewer, now, review_witness, current,
+              *, evidence_folder=None):
     scope = _scope_input(value)
     require(scope['target'] == target and scope['request'] == request and scope['design'] == design)
     if ledger and scope == ledger[-1]['scope']:
@@ -484,7 +477,7 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
         if obligation['required']:
             require(obligation['id'] in required)
     for row in _scope_reuse(scope, rows):
-        sealed = _row_view(row, target, current, now, scoped=True)
+        sealed = _row_view(row, target, current, now, scoped=True, evidence_folder=evidence_folder)
         require(any(receipt['evidenceState'] == 'ADMITTED' for receipt in sealed['receipts']))
     previous_findings = {f['id']: f for f in ledger[-1]['scope'].get('findings', [])} if ledger else {}
     prior_view = None
@@ -495,7 +488,8 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
         if len(links) > old_count:
             require(prior and len(links) == old_count + 1)
             if prior_view is None:
-                prior_view = _scoped_project(rows, ledger, target, design, current, now)
+                prior_view = _scoped_project(rows, ledger, target, design, current, now,
+                                             evidence_folder=evidence_folder)
             earlier, = [r for r in prior_view['findings'] if r['id'] == finding['id']]
             require(earlier['state'] == 'RESOLVED' and links[-1]['repair'] == earlier['repairReceipt']
                     and links[-1]['failure'] in earlier['pendingFailurePins'])
@@ -503,7 +497,7 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
             continue
         row, = [row for row in rows if row['plan']['obligation']['id'] == finding['obligation']
                 and any(p['decision'] == 'FAIL' and p['pin'] == finding['receipt'] for p in row['proofs'])]
-        originals = _row_view(row, None, current, now, scoped=True)['receipts']
+        originals = _row_view(row, None, current, now, scoped=True, evidence_folder=evidence_folder)['receipts']
         require(any(p['pin'] == finding['receipt'] and p.get('checks') for p in originals))
     record = dict(scope=scope, reviewer=reviewer, registeredAt=now.isoformat())
     if review_witness is not None:
@@ -670,8 +664,8 @@ def _legacy_keys(state):
     return used
 
 
-def _roles(anchor, proof, readback_kind):
-    receipts = {key: decode(_checked(ref, 65536), 65536) for key, ref in proof['runs'].items()}
+def _roles(anchor, proof, readback_kind, read_ref):
+    receipts = {key: decode(read_ref(ref, 65536), 65536) for key, ref in proof['runs'].items()}
     primary, expert = receipts['primary'], receipts['readback']
     require(primary['actor'] == anchor['operator'] and expert['actor'] == anchor['reviewer']
             and primary['actor'] != expert['actor'] and primary['kind'] == 'EXECUTE' and expert['kind'] == readback_kind
@@ -704,28 +698,29 @@ def _rows(expected, actual):
             for key, value in sorted(expected.items())]
 
 
-def _observed(row, proof, target, current, *, historical=False):
+def _observed(row, proof, target, current, *, historical=False, read_ref=session.checked_evidence):
     anchor, plan = row['anchor'], row['plan']
     policy = plan['obligation']['evidencePolicy']
     if policy['environment'] != 'ISOLATED':
         raise ValueError('OBLIGATION_PRODUCTION_UNADMITTED')
     if not historical:
         require(current(source=anchor['source'], clean=True) == target)
-    _checked(anchor['script'])
+    read_ref(anchor['script'])
     refs = [anchor['script'], *_proof_refs(proof)]
     require(len(_artifact_keys(refs)) == 2 * len(refs))
     kind = policy['evidence']
-    obj, observed_at, timeline = _roles(anchor, proof, kind)
+    obj, observed_at, timeline = _roles(anchor, proof, kind, read_ref)
     require(0 <= (_instant(proof['checkedAt']) - _instant(anchor['frozenAt'])).total_seconds()
             <= policy['maxAgeSeconds'])
     if kind == 'INDEPENDENT_RERUN':
-        checks, decision, _ = session.coverage_comparison(dict(anchor=anchor, design=plan), proof)
+        checks, decision, _ = session.coverage_comparison(dict(anchor=anchor, design=plan), proof, read_ref=read_ref)
         return checks, decision, observed_at, timeline
 
     receipts = session.coverage_runs({key: ref['path'] for key, ref in proof['runs'].items()},
-                                     anchor, proof['raw'], proof['readback'], proof['execution'], proof['checkedAt'])
+                                     anchor, proof['raw'], proof['readback'], proof['execution'], proof['checkedAt'],
+                                     pinned=proof['runs'], read_ref=read_ref)
     require(receipts == proof['runs'])
-    raw, independent = _checked(proof['raw']), _checked(proof['readback'])
+    raw, independent = read_ref(proof['raw']), read_ref(proof['readback'])
     if kind == 'INDEPENDENT_READBACK':
         before = _record(raw, OBSERVATION, anchor, obj)
         after = _record(independent, READBACK, anchor, obj)
@@ -740,7 +735,7 @@ def _observed(row, proof, target, current, *, historical=False):
                 and document['challenge'] == session.digest(anchor) and document['objectRef'] == obj)
         expected, claims = plan['oracle']['claims'], document['claims']
         require(claims.keys() == expected.keys() and len(raw.strip()) >= 16)
-        source = _checked(anchor['sourceArtifact'])
+        source = read_ref(anchor['sourceArtifact'])
         for item in claims.values():
             require(set(item) == {'supported', 'outputQuote', 'sourceQuote', 'counterevidence', 'reason'}
                     and type(item['supported']) is bool and _text(item['reason'], 12)
@@ -777,10 +772,12 @@ def _admit(row, value, target, current, now):
                 receipt=session.digest(value))
 
 
-def _row_view(row, target, current, now, *, scoped=False):
+def _row_view(row, target, current, now, *, scoped=False, evidence_folder=None):
     anchor, plan = row['anchor'], row['plan']
     checked = []
     challenge = session.digest(anchor)
+    read_ref = (session.checked_evidence if evidence_folder is None else
+                session.evidence_reader(evidence_folder, anchor))
     for receipt in row['proofs']:
         proof, decision = receipt['proof'], receipt['decision']
         require(receipt['pin'] == session.digest([anchor, proof, decision]))
@@ -795,7 +792,8 @@ def _row_view(row, target, current, now, *, scoped=False):
         historical = anchor['target'] != target
         if not historical or scoped:
             try:
-                checks, measured, observed_at, timeline = _observed(row, proof, target, current, historical=historical)
+                checks, measured, observed_at, timeline = _observed(
+                    row, proof, target, current, historical=historical, read_ref=read_ref)
                 require(measured == decision and observed_at.isoformat() == receipt['observedAt'])
             except (KeyError, TypeError, ValueError, OSError, RuntimeError):
                 if not historical:
@@ -817,11 +815,11 @@ def _row_view(row, target, current, now, *, scoped=False):
                 planDigest=anchor['planDigest'], script=anchor['script'], source=anchor['source'], receipts=checked)
 
 
-def _project(rows, target, current, now, action=None):
+def _project(rows, target, current, now, action=None, *, evidence_folder=None):
     latest = {}
     history, selected = [], {}
     for row in rows:
-        view = _row_view(row, target, current, now)
+        view = _row_view(row, target, current, now, evidence_folder=evidence_folder)
         if view['target'] != target:
             history.append(view)
             continue
@@ -1027,9 +1025,10 @@ def _scope_case_changes(ledger, bound):
     return changes
 
 
-def _scoped_project(rows, ledger, target, design, current, now, action=None, *, legacy_failed=False):
+def _scoped_project(rows, ledger, target, design, current, now, action=None, *, legacy_failed=False,
+                    evidence_folder=None):
     if not ledger:
-        return _project(rows, target, current, now, action)
+        return _project(rows, target, current, now, action, evidence_folder=evidence_folder)
     record = ledger[-1]
     scope = record['scope']
     bound = scope['target'] == target and scope['design'] == design
@@ -1046,11 +1045,11 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
     for row in rows:
         frozen_under = by_pin.get(row['anchor'].get('scopePin'))
         if _live_scope_row(row, ledger, bound):
-            view = _row_view(row, target, current, now, scoped=True)
+            view = _row_view(row, target, current, now, scoped=True, evidence_folder=evidence_folder)
             _scope_row_metadata(view, frozen_under or record)
             active.setdefault(view['id'], []).append(view)
         else:
-            historical = _row_view(row, None, current, now, scoped=True)
+            historical = _row_view(row, None, current, now, scoped=True, evidence_folder=evidence_folder)
             if frozen_under:
                 _scope_row_metadata(historical, frozen_under)
             else:
@@ -1240,7 +1239,8 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
 
 
 def project(state, target, request, design, reviewer, current, *, operator,
-            freeze=None, verify=None, register_scope=None, legacy_failed=False, review_witness=None):
+            freeze=None, verify=None, register_scope=None, legacy_failed=False, review_witness=None,
+            evidence_folder=None):
     """Validate before changing the in-memory document; the caller owns the Mission lock and save."""
     require(sum(value is not None for value in (freeze, verify, register_scope)) <= 1)
     rows = state.get('businessObligations', [])
@@ -1264,7 +1264,7 @@ def project(state, target, request, design, reviewer, current, *, operator,
             pass
     def view(action=None, after=None):
         return _scoped_project(rows, ledger if after is None else after, target, design, current, now, action,
-                               legacy_failed=legacy_failed)
+                               legacy_failed=legacy_failed, evidence_folder=evidence_folder)
 
     if freeze is None and verify is None and register_scope is None:
         return view(), False
@@ -1272,7 +1272,7 @@ def project(state, target, request, design, reviewer, current, *, operator,
     require(operator != reviewer and current(clean=True) == target)
     if register_scope is not None:
         registered, changed = _register(register_scope, ledger, rows, target, request, design, reviewer, now,
-                                        review_witness, current)
+                                        review_witness, current, evidence_folder=evidence_folder)
         after = [*ledger, registered] if changed else ledger
         require(len(after) <= 64)
         action = dict(status='REGISTERED' if changed else 'UNCHANGED', pin=registered['pin'],
@@ -1352,6 +1352,11 @@ def project(state, target, request, design, reviewer, current, *, operator,
                     used.update(_artifact_keys(_proof_refs(recorded['proof'])))
             if used.intersection(_artifact_keys(_proof_refs(admission['proof']))):
                 raise ValueError('OBLIGATION_ARTIFACT_ALREADY_USED')
+            if evidence_folder is not None:
+                sources = [anchor['script'], *_proof_refs(admission['proof'])]
+                if 'sourceArtifact' in anchor:
+                    sources.append(anchor['sourceArtifact'])
+                session.retain_evidence(evidence_folder, anchor, sources)
             updated = dict(selected, proofs=[*selected['proofs'], admission])
             rows = [updated if row is selected else row for row in rows]
             changed = True

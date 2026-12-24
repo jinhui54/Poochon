@@ -236,6 +236,92 @@ class ObligationTest(unittest.TestCase):
         self.assertIn('Optional · <span class="pending">No formal execution evidence yet', report)
         self.assertNotIn('Explicitly deferred', report)
 
+    def test_retained_native_rerun_conflict_survives_cold_read(self):
+        mission = self.root / 'mission'
+        mission.mkdir(mode=0o700)
+        plan = self.plan('pickup', method='CONTROLLED_COMPARISON', scope=['pickup'])
+        action = self.run_project(freeze=plan, evidence_folder=mission)[0]['action']
+        for correct in (False, True):
+            submitted = self.evidence(plan, action, good=correct)
+            self.run_project(verify=submitted, evidence_folder=mission)
+
+        row, = self.state['businessObligations']
+        anchor = row['anchor']
+        refs = [anchor['script'], *(ref for receipt in row['proofs']
+                                     for ref in obligations._proof_refs(receipt['proof']))]
+        directory = mission / ('originals-' + action['challenge'])
+        for ref in refs:
+            original = Path(ref['path'])
+            retained = directory / ('evidence-' + ref['sha256'] + original.suffix)
+            self.assertEqual(retained.read_bytes(), original.read_bytes())
+        original_ledger = session.wire(self.state)
+        ledger = mission / 'runs.json'
+        session.save(ledger, original_ledger)
+        for path in {Path(ref['path']) for ref in refs}:
+            path.unlink()
+        self.state = session.mission_record(ledger, 1048576)
+
+        view, changed = self.run_project(evidence_folder=mission)
+        obligation, = view['obligations']
+        self.assertEqual(('FAIL', 'CONFLICT', False), (view['verdict'], obligation['reason'], changed))
+        self.assertEqual(['ADMITTED', 'ADMITTED'], [receipt['evidenceState'] for receipt in obligation['receipts']])
+        self.assertEqual(original_ledger, ledger.read_bytes())
+        self.assertEqual(original_ledger, session.wire(self.state))
+        anchors = {receipt['pin']: anchor for receipt in row['proofs']}
+        evidence = session.obligation_artifacts(
+            mission, {'mission': 'local-report-fixture', 'original': 'Check the pickup.'},
+            self.candidate, view, evidence_anchors=anchors)['EXECUTION_EVIDENCE']
+        run_ref = row['proofs'][0]['proof']['runs']['primary']
+        link = directory / ('evidence-' + run_ref['sha256'] + '.json')
+        self.assertIn(link.as_uri(), Path(evidence['path']).read_text())
+
+        self.clock += timedelta(seconds=61)
+        view, _ = self.run_project(evidence_folder=mission)
+        self.assertEqual('FAIL', view['verdict'])
+        self.assertEqual(['EXPIRED', 'EXPIRED'],
+                         [receipt['evidenceState'] for receipt in view['obligations'][0]['receipts']])
+
+    def test_existing_archive_requires_pinned_bytes_and_same_private_challenge(self):
+        mission = self.root / 'mission'
+        mission.mkdir(mode=0o700)
+        plan = self.plan('pickup', method='SEMANTIC_REVIEW', scope=['pickup'])
+        action = self.run_project(freeze=plan)[0]['action']
+        submitted = self.evidence(plan, action, good=True)
+        self.run_project(verify=submitted)
+        row, = self.state['businessObligations']
+        anchor = row['anchor']
+        proof, = row['proofs']
+        refs = [anchor['script'], anchor['sourceArtifact'], *obligations._proof_refs(proof['proof'])]
+        directory = Path(session.evidence_location(mission, action['challenge'], create=True)['directory'])
+        for ref in refs:
+            path = Path(ref['path'])
+            session.save(directory / path.name, path.read_bytes())
+        before = session.wire(self.state)
+        raw = Path(submitted['proof']['raw'])
+        raw.write_bytes(b'The live original changed.')
+
+        def verdict():
+            return self.run_project(evidence_folder=mission)[0]['verdict']
+
+        self.assertEqual('NOT_VERIFIED', verdict())
+        for ref in refs:
+            Path(ref['path']).unlink()
+        self.assertEqual('PASS', verdict())
+        archived = directory / raw.name
+        original = archived.read_bytes()
+        archived.chmod(0o644)
+        self.assertEqual('NOT_VERIFIED', verdict())
+        archived.chmod(0o600)
+        archived.write_bytes(b'Changed archived bytes.')
+        self.assertEqual('NOT_VERIFIED', verdict())
+        wrong = Path(session.evidence_location(mission, '0' * 64, create=True)['directory']) / raw.name
+        session.save(wrong, original)
+        archived.unlink()
+        self.assertEqual('NOT_VERIFIED', verdict())
+        archived.symlink_to(wrong)
+        self.assertEqual('NOT_VERIFIED', verdict())
+        self.assertEqual(before, session.wire(self.state))
+
     def test_candidate_reviewer_expiry_and_production_do_not_inherit_pass(self):
         production = self.plan('live_action', environment='PRODUCTION')
         action = self.run_project(freeze=production)[0]['action']

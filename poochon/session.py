@@ -1454,13 +1454,15 @@ def quality_process(result):
     return facts,timing,max(filter(None,stamps),key=point,default=None)
 
 
-def obligation_artifacts(folder, doc, revision, view, result=None):
+def obligation_artifacts(folder, doc, revision, view, result=None, *, evidence_anchors=None):
     from display import render_obligation_artifact
 
     links=[]
     seen=set()
     for obligation in [*view['obligations'],*view['history']]:
         for receipt in obligation['receipts']:
+            anchor = (evidence_anchors or {}).get(receipt['pin'])
+            locate = evidence_reader(folder, anchor, locate=True) if anchor is not None else None
             for evidence in receipt['evidence']:
                 path=Path(evidence['path'])
                 if path in seen or path.suffix.lower() not in (
@@ -1469,11 +1471,16 @@ def obligation_artifacts(folder, doc, revision, view, result=None):
                     continue
                 seen.add(path)
                 try:
-                    available=snapshot(path)==evidence
+                    if locate is None:
+                        checked_evidence(evidence)
+                        link = path
+                    else:
+                        link = locate(evidence)
                 except (ValueError,RuntimeError,OSError):
-                    available=False
+                    link = None
                 links.append(dict(label=f"{obligation['id']} · {path.name}",kind='EXECUTION_EVIDENCE',
-                                  sha256=evidence['sha256'],available=available,href=path.as_uri() if available else None))
+                                  sha256=evidence['sha256'],available=link is not None,
+                                  href=link.as_uri() if link is not None else None))
     fields=('id','revision','case','definition','scopeStatus','objective','risk','sourceRefs','prerequisites','dependencies',
             'scope','statusReason','applicability','required','method','evidencePolicy','challenge','planDigest',
             'target','frozenAt','steps','oracle','script','source','evidenceRequirements','planFreeze')
@@ -2030,6 +2037,78 @@ def snapshot(path):
     return dict(path=str(p),sha256=sha256(read(p,16*1024*1024)).hexdigest())
 
 
+def checked_evidence(ref, maximum=16*1024*1024):
+    require(type(ref) is dict and set(ref) == {'path', 'sha256'})
+    path = Path(ref['path'])
+    require(path.is_absolute() and path.resolve(strict=True) == path)
+    raw = read(path, maximum)
+    require(sha256(raw).hexdigest() == ref['sha256'])
+    return raw
+
+
+def _read_retained_evidence(directory, name, expected, maximum):
+    require(directory.resolve(strict=True) == directory)
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory_fd)
+        require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+        with os.fdopen(fd, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+                    and not info.st_mode & 0o077 and info.st_size <= maximum)
+            raw = stream.read(maximum + 1)
+        require(len(raw) <= maximum and sha256(raw).hexdigest() == expected)
+        return raw
+    finally:
+        os.close(directory_fd)
+
+
+def _retained_evidence_name(ref):
+    require(valid_witness(ref['sha256']))
+    suffix = Path(ref['path']).suffix.lower()
+    return 'evidence-' + ref['sha256'] + (suffix if re.fullmatch(r'\.[a-z0-9]{1,8}', suffix) else '')
+
+
+def evidence_reader(folder, anchor, *, locate=False):
+    """Resolve previously pinned bytes while keeping the logical original path."""
+    directory = Path(evidence_location(folder, digest(anchor), create=False)['directory'])
+    def read_ref(ref, maximum=16*1024*1024):
+        path = Path(ref['path'])
+        try:
+            raw = checked_evidence(ref, maximum)
+        except FileNotFoundError:
+            # A replaced/symlinked path or modified live original remains invalid evidence.
+            require(path.resolve(strict=False) == path)
+            name = _retained_evidence_name(ref)
+            try:
+                raw = _read_retained_evidence(directory, name, ref['sha256'], maximum)
+            except FileNotFoundError:
+                # Existing Mission archives used the name of the original file.
+                name = path.name
+                raw = _read_retained_evidence(directory, name, ref['sha256'], maximum)
+            path = directory/name
+        return path if locate else raw
+    return read_ref
+
+
+def retain_evidence(folder, anchor, refs):
+    """Keep checked copies after original-only admission under the Mission lock."""
+    directory = Path(evidence_location(folder, digest(anchor), create=True)['directory'])
+    for ref in refs:
+        raw = checked_evidence(ref)
+        name = _retained_evidence_name(ref)
+        try:
+            _read_retained_evidence(directory, name, ref['sha256'], 16*1024*1024)
+        except FileNotFoundError:
+            save(directory/name, raw)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 _THREAD_ID = r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 
 
@@ -2361,7 +2440,7 @@ def compare_project(plan, anchor, measured):
     return rows
 
 
-def native_evidence(run,anchor,raw,observed,now,*,coverage=False):
+def native_evidence(run,anchor,raw,observed,now,*,coverage=False,replay_ref=None,read_ref=checked_evidence):
     """Reopen the two originals. The reviewer still has to establish execution and meaning."""
     require(set(run)=={'command','startedAt','finishedAt','count','exitCode','replay','extracts'})
     require(type(run['exitCode']) is int and run['exitCode']==0 and type(run['count']) is int and run['count']>0)
@@ -2369,19 +2448,18 @@ def native_evidence(run,anchor,raw,observed,now,*,coverage=False):
             and not re.search(r"(?i)bearer |sk-(?:proj-)?[A-Za-z_0-9-]{18,}|password=|api[_-]?key=",run['command']))
     parse=lambda ts:datetime.fromisoformat(ts.replace("Z","+00:00"))
     require(parse(anchor['frozenAt'])<=parse(run['startedAt'])<=parse(run['finishedAt'])<=parse(now))
-    replay=snapshot(run['replay'])
+    replay = snapshot(run['replay']) if replay_ref is None else replay_ref
+    require(replay['path'] == run['replay'])
     require(len({x['sha256'] for x in (observed,raw,replay,anchor['script'])})==4)
     refs=run['extracts']
     require(set(refs)=={'control','variant'} and all(type(v) is list and len(v)==2 for v in refs.values()))
     # Recompute both witnesses against this exact freeze, including on a cold read.
     # The independent reviewer must still check their provenance and meaning.
-    payload=read(Path(observed['path']))
-    require(sha256(payload).hexdigest()==observed['sha256'])
+    payload=read_ref(observed,65536)
     measured=decode(payload,65536)
     markers=(b'POOCHON_OBSERVATION ', b'POOCHON_READBACK ')
     for i,item in enumerate((raw,replay)):
-        data=read(Path(item['path']),16*1024*1024)
-        require(sha256(data).hexdigest()==item['sha256'])
+        data=read_ref(item)
         lines=data.splitlines()
         prefix=markers[i]
         records=[decode(line[len(prefix):],8192) for line in lines if line.startswith(prefix)]
@@ -2510,16 +2588,16 @@ def freeze_coverage(review, revision, base, reviewer, current, witness):
     return dict(id=identity,anchor=anchor,design=design)
 
 
-def coverage_runs(paths, anchor, raw, replay, execution, now):
+def coverage_runs(paths, anchor, raw, replay, execution, now, *, pinned=None, read_ref=checked_evidence):
     """Pin the two native receipts as well as their separate raw observations."""
     require(set(paths)=={'primary','readback'})
     parse=lambda ts:datetime.fromisoformat(ts.replace('Z','+00:00'))
     end=parse(anchor['frozenAt'])
     files={}
     for kind,output in (('primary',raw),('readback',replay)):
-        ref=snapshot(paths[kind])
-        content=read(Path(ref['path']))
-        require(sha256(content).hexdigest()==ref['sha256'])
+        ref=snapshot(paths[kind]) if pinned is None else pinned[kind]
+        require(ref['path']==paths[kind])
+        content=read_ref(ref,65536)
         run=decode(content,65536)
         require({'v','challenge','candidate','tree','scriptSha256','command','startedAt',
                  'finishedAt','exitCode','outputSha256'}<=set(run) and run['v']==1 and
@@ -2542,14 +2620,15 @@ def coverage_runs(paths, anchor, raw, replay, execution, now):
     return files
 
 
-def coverage_comparison(entry, proof):
+def coverage_comparison(entry, proof, *, read_ref=checked_evidence):
     anchor=entry['anchor']
     raw,observed=proof['raw'],proof['observations']
-    require(all(snapshot(item['path'])==item for item in (raw,observed,anchor['script'])))
+    read_ref(anchor['script'])
     run=proof['execution']
-    replay=native_evidence(run,anchor,raw,observed,proof['checkedAt'],coverage=True)
-    require(replay==proof['replay'])
-    receipts=coverage_runs({k:v['path'] for k,v in proof['runs'].items()},anchor,raw,replay,run,proof['checkedAt'])
+    replay=native_evidence(run,anchor,raw,observed,proof['checkedAt'],coverage=True,
+                           replay_ref=proof['replay'],read_ref=read_ref)
+    receipts=coverage_runs({k:v['path'] for k,v in proof['runs'].items()},anchor,raw,replay,run,proof['checkedAt'],
+                           pinned=proof['runs'],read_ref=read_ref)
     require(receipts==proof['runs'])
     sources=[raw,observed,replay,*receipts.values()]
     require(len({v['path'] for v in [*sources,anchor['script']]})==6 and
@@ -2557,7 +2636,7 @@ def coverage_comparison(entry, proof):
     oracle=entry['design']['oracle']
     checks=[dict(field=k,control=oracle['control'][k],variant=oracle['variant'][k])
             for k in sorted(oracle['control'])]
-    rows=compare_project({'checks':checks},anchor,decode(read(Path(observed['path'])),65536))
+    rows=compare_project({'checks':checks},anchor,decode(read_ref(observed,65536),65536))
     decision='PASS' if all(row['status']=='PASS' for row in rows) else 'FAIL'
     return rows,decision,sources
 
@@ -2846,7 +2925,8 @@ def project_checks(folder, doc, revision, result, args, actor, current):
                              register_scope=supplied if args.register_scope else None,
                              legacy_failed=(comparison['status'] in ('FAIL','FAILURE_UNRESOLVED') or
                                             (result.get('coverage') or {}).get('missionVerdict')=='FAIL'),
-                             review_witness=review_witness if args.register_scope else None)
+                             review_witness=review_witness if args.register_scope else None,
+                             evidence_folder=folder)
         if args.freeze_obligation and view.get('action', {}).get('challenge'):
             result['evidenceLocation'] = evidence_location(folder, view['action']['challenge'], create=changed)
         if changed:
@@ -2863,7 +2943,10 @@ def project_checks(folder, doc, revision, result, args, actor, current):
             comparison=comparison,verdict=result['missionVerdict']))
         if view['obligations'] and (obligation_input or args.current_report):
             try:
-                result['obligationArtifacts']=obligation_artifacts(folder,doc,revision,view,result)
+                anchors = {receipt['pin']: row['anchor'] for row in state_doc.get('businessObligations', [])
+                           for receipt in row['proofs']}
+                result['obligationArtifacts']=obligation_artifacts(folder,doc,revision,view,result,
+                                                                   evidence_anchors=anchors)
             except (OSError,ValueError,RuntimeError):
                 result['obligationArtifactStatus']='UNAVAILABLE'
         return result
