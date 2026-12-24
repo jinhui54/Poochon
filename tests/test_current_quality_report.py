@@ -357,6 +357,12 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("<td>1<br>0</td>", results)
         self.assertIn("Execution complete", results)
         self.assertIn("Awaiting business acceptance", results)
+        self.assertIn("Independent evidence conflicts for", results)
+        self.assertIn("Hold release until the independent reviewer resolves the conflicting evidence", results)
+        self.assertNotIn("Fix the verified discrepancy", results)
+        zh = render_current_quality(dict(view, request="核对同一版本的验收证据。")).split('<div id="work">', 1)[0]
+        self.assertIn("同一版本的独立证据有冲突", zh)
+        self.assertIn("暂缓交付，先由独立评审核清冲突证据", zh)
 
     def test_sidecar_defect_and_coverage_claims_need_available_sources(self):
         view = self.model()
