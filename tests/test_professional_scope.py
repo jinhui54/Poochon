@@ -45,6 +45,131 @@ class ProfessionalScopeTest(unittest.TestCase):
                                   executableRef='tests/test_business_obligations.py')
         return item
 
+    def grouped(self, mapped=True):
+        item = self.defined()
+        plan = self.plan('pickup', method='CONTROLLED_COMPARISON')
+        plan['steps'] = ['Request pickup for both seal states.']
+        item.update(method='CONTROLLED_COMPARISON', steps=plan['steps'], environment='ISOLATED',
+                    prerequisites=[], dependencies=[], evidenceRequirements=['Two independent original records.'],
+                    oracle=plan['oracle'])
+        definition = item['definition']
+        definition['method']['name'] = item['method']
+        definition.update(requirementIds=['handoff_rule', 'release_rule'])
+        if mapped:
+            definition.update(requirementChecks=dict(release_rule=['control.released'],
+                                                     handoff_rule=['variant.released']),
+                              riskChecks=dict(unsafe_release=['variant.released']))
+        return plan, self.scope([item], professional=self.professional(uncovered=True),
+                                frozenPlans=dict(pickup=dict(failWhen=['Release violates policy.'],
+                                                             blockWhen=['Originals cannot be checked.'])))
+
+    def test_different_requirements_in_one_failure_keep_separate_decisions(self):
+        plan, scope = self.grouped()
+        self.project(register_scope=scope, review_witness='a'*64)
+        action = self.project(freeze=plan)[0]['action']
+        view = self.project(verify=self.evidence(plan, action, good=False))[0]
+        self.assertEqual(('FAIL', 'FAIL'), (view['verdict'], view['obligations'][0]['status']))
+        req = view['professional']['requirements']
+        self.assertEqual(['PASS','FAIL'], [r['status'] for r in req['items']])
+        self.assertEqual(2, req['verificationCoverage']['numerator'])
+        self.assertEqual(50.0, req['satisfaction']['percent'])
+        self.assertEqual(1, view['professional']['coreRisks']['exposed'])
+        self.assertEqual(req, self.project()[0]['professional']['requirements'])
+        altered = copy.deepcopy(scope)
+        altered.update(previous=view['scope']['pin'], revision=2)
+        refs = altered['obligations'][0]['definition']['requirementChecks']
+        refs['handoff_rule'], refs['release_rule'] = refs['release_rule'], refs['handoff_rule']
+        with self.assertRaises(ValueError):
+            self.project(register_scope=altered, review_witness='b'*64)
+        self.clock += timedelta(seconds=61)
+        self.assertEqual(['NOT_VERIFIED']*2, [r['status'] for r in
+                         self.project()[0]['professional']['requirements']['items']])
+
+    def test_unmapped_group_failure_cannot_assign_blame_or_pass_a_requirement(self):
+        plan, scope = self.grouped(False)
+        self.project(register_scope=scope, review_witness='a'*64)
+        action = self.project(freeze=plan)[0]['action']
+        view = self.project(verify=self.evidence(plan, action, good=False))[0]
+        self.assertEqual('FAIL', view['verdict'])
+        req = view['professional']['requirements']
+        self.assertEqual(['NOT_VERIFIED']*2, [r['status'] for r in req['items']])
+        self.assertEqual((0, 2), (req['verificationCoverage']['numerator'], req['satisfaction']['denominator']))
+
+    def test_mappings_require_precommitted_complete_and_real_checks(self):
+        for values in ([], ['control.released'], ['values.released'], ['variant.released']*2, ['variant.missing']):
+            _, scope = self.grouped()
+            scope['obligations'][0]['definition']['requirementChecks']['handoff_rule'] = values
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                self.project(register_scope=scope, review_witness='a'*64)
+        _, scope = self.grouped()
+        scope.pop('frozenPlans')
+        with self.assertRaises(ValueError):
+            self.project(register_scope=scope, review_witness='a'*64)
+
+    def test_cause_registration_is_distinct_from_data_rows_and_survives_retest(self):
+        from display import _instructions
+        import session
+        plan, scope = self.grouped()
+        self.project(register_scope=scope, review_witness='a'*64)
+        action = self.project(freeze=plan)[0]['action']
+        evidence = self.evidence(plan, action, good=False)
+        evidence['proof']['failureKind'] = 'SUSPECTED_PRODUCT_DEFECT'
+        failed = self.project(verify=evidence)[0]
+        failure = failed['action']['pin']
+        host = dict(candidate=self.candidate, mission='example', missionVerdict='FAIL')
+        self.assertEqual('QUALIFY_FAILURE',session.assurance_handoff(
+            host, failed, dict(status='NONE'))['tasks'][0]['recovery'])
+        self.assertNotIn('id="handoff-codex"', _instructions(failed, False, host))
+        finding = dict(id='release_gate', title='Unsealed package released',
+                       obligation='pickup', receipt=failure, cause='The seal state is ignored on handoff.')
+        successor = dict(scope, revision=2, previous=failed['scope']['pin'], findings=[finding])
+        with self.assertRaises(ValueError):
+            self.project(register_scope=dict(successor,findings=[finding,dict(finding,id='duplicate')]),
+                         review_witness='b'*64)
+        confirmed = self.project(register_scope=successor, review_witness='b'*64)[0]
+        self.assertEqual(['OPEN'], [f['state'] for f in confirmed['findings']])
+        self.assertIn('id="handoff-codex"', _instructions(confirmed, False, host))
+        self.assertEqual('REPAIR_AND_RETEST',session.assurance_handoff(
+            host, confirmed, dict(status='NONE'))['tasks'][0]['recovery'])
+        self.candidate = dict(commit='8'*40, tree='9'*40)
+        next_scope = dict(successor,target=self.candidate,revision=3,previous=confirmed['scope']['pin'])
+        self.project(register_scope=next_scope,review_witness='c'*64)
+        self.clock += timedelta(seconds=1)
+        plan['target'] = self.candidate
+        _, fixed = self.verify_pass(plan)
+        self.assertEqual(['RESOLVED'], [f['state'] for f in fixed['findings']])
+        self.assertEqual(failure,fixed['findings'][0]['receipt'])
+        self.assertEqual(self.candidate,fixed['findings'][0]['repairCandidate'])
+        self.assertEqual('FAIL', fixed['history'][0]['receipts'][0]['decision'])
+        self.assertEqual(100.0, fixed['professional']['requirements']['satisfaction']['percent'])
+
+    def test_test_error_does_not_confirm_a_product_defect(self):
+        plan, scope = self.grouped()
+        self.project(register_scope=scope, review_witness='a'*64)
+        action = self.project(freeze=plan)[0]['action']
+        evidence = self.evidence(plan, action, good=False)
+        evidence['proof']['failureKind'] = 'PRODUCT_DEFECT'
+        with self.assertRaises(ValueError):
+            self.project(verify=evidence)
+        evidence['proof']['failureKind'] = 'TEST_IMPLEMENTATION_ERROR'
+        failed = self.project(verify=evidence)[0]
+        finding = dict(id='release_gate', title='Unsealed package released', obligation='pickup',
+                       receipt=failed['action']['pin'], cause='Trying to convert a test problem into a defect.')
+        with self.assertRaises(ValueError):
+            self.project(register_scope=dict(scope, revision=2, previous=failed['scope']['pin'], findings=[finding]),
+                         review_witness='b'*64)
+        self.assertEqual('FAIL', self.project()[0]['verdict'])
+
+    def test_parameter_rows_require_distinct_inputs_and_matching_readback(self):
+        from obligations import _parameter_counts
+        data = (b'control weight=2 expected=2 actual=2 ok\n'
+                b'variant weight=4 expected=4 actual=2 MISMATCH\n')
+        self.assertEqual({'control':dict(total=1, mismatches=0), 'variant':dict(total=1,mismatches=1)},
+                         _parameter_counts(data, data))
+        self.assertIsNone(_parameter_counts(data, data.replace(b'weight=2',b'weight=1')))
+        for bad in (data*2, data.replace(b'MISMATCH', b'ok'), data.splitlines()[0], data+b'control incomplete'):
+            self.assertIsNone(_parameter_counts(bad, bad))
+
     def test_complete_inventory_tracks_current_case_and_unknown_to_pass(self):
         item = self.defined()
         value = self.scope([item], professional=self.professional())

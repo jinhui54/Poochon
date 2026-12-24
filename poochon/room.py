@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.14-rc.8"
+BUILD = "r2.3-preview.3.3-p04.14-rc.9"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 CLAUDE_PLUGIN_FILES = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",
@@ -664,7 +664,7 @@ def main():
                                   help="View approved local case definitions. No remote call or new test.")
     library.add_argument("--collection", required=True)
     selection = library.add_mutually_exclusive_group()
-    for action in ("preview", "share", "revoke"):
+    for action in ("preview", "share", "revoke", "portable-preview", "portable-share"):
         selection.add_argument("--" + action, metavar="MISSION")
     selection.add_argument("--retire", metavar="MISSION",
                            help="Preview retirement of an approved case. Read the rationale from stdin.")
@@ -678,6 +678,8 @@ def main():
     library.add_argument("--priority", choices=("P00", "P0", "P1", "P2", "critical"))
     library.add_argument("--type", dest="test_type")
     library.add_argument("--updated", action="store_true")
+    library.add_argument("--select", metavar="CASE_ID",
+                         help="Read one explicitly approved local case contract and check its tracked asset. Never execute it.")
     library.add_argument("--check-assets", action="store_true",
                          help="Compare selected local test files with their source revisions. Never run them.")
     usage = commands.add_parser("usage", allow_abbrev=False, help="Manage optional project activity sharing. Off by default.")
@@ -770,10 +772,13 @@ def main():
             return 2
     if args.command == "library":
         if (args.share is not None and args.approve is None or
-                args.approve is not None and args.share is None and args.retire is None):
+                args.portable_share is not None and args.approve is None or
+                args.approve is not None and args.share is None and args.retire is None
+                and args.portable_share is None):
             parser.error("Sharing requires an approved preview")
-        if bool(args.case) != bool(args.retire) or bool(args.basis) != bool(args.retire):
-            parser.error("Retirement requires --retire MISSION, --case CASE_ID and --basis BASIS. Supply the rationale on stdin.")
+        if (bool(args.case) != bool(args.retire or args.portable_preview or args.portable_share)
+                or bool(args.basis) != bool(args.retire)):
+            parser.error("Retirement or portable sharing requires a case ID; retirement also needs a basis and rationale on stdin.")
         try:
             import session
             result = session.project_library(args)

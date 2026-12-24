@@ -798,6 +798,11 @@ def project_guide(stage, result, candidate_worktree=None):
                                  'Use P00 or P0 for core risks. For an empty confirmed risk list supply emptyReason.',
                                  'Reuse applicable definitions and test references only. Omit the legacy reuse field.',
                                  'Preserve prior definitions, requirements, risks, failures and scope on a successor.'])
+        info['fieldRules'] = dict(INPUT_FORMAT, requirementChecks=(
+            'In definition, map each requirement ID to its own nonempty list of frozen checks, especially when a case covers multiple requirements. '
+            'Cover the complete oracle using control.field, variant.field, values.field or claims.field. Use riskChecks for separate risk links.'))
+        info['findingTemplate']=dict(id=None,obligation=None,receipt=None,title=None,cause=None)
+        info['constraints'].append('For a confirmed product cause append one finding to the unchanged successor scope with the admitted FAIL pin. Keep test and environment issues separate.')
     if stage=='freeze':
         info['fieldRules'] = dict(info['fieldRules'], **{
             'obligation.scope': 'Use one plain text string of 4–1500 characters describing the business behavior and boundary examined by this case.',
@@ -836,6 +841,10 @@ def project_guide(stage, result, candidate_worktree=None):
            'Write the raw evidence and receipts to their final private paths. Verify that admission names those exact paths. Copies do not replace the admitted paths.']
     if stage in ('run','admit'):
         info.update(_evidence_form(stage,target))
+    if stage=='admit':
+        from obligations import FAILURE_KINDS
+        info['optionalFailureKind']=list(FAILURE_KINDS)
+        info['constraints'].append('Only for a failed observation, explain proof.failureKind in review. A suspicion does not confirm a defect. For a proven product cause follow the scope guide after admission.')
     return info
 
 
@@ -847,6 +856,7 @@ def _evidence_form(stage,target):
                     startedAt=None,finishedAt=None,exitCode=None,outputSha256=None),
                     timing='Capture actual UTC times with microseconds for each run. Require startedAt < finishedAt. Start independent work after the primary finishes. Never round or invent times.',
                     primary='EXECUTE',independent='Use the frozen evidence kind. Match objectRef. Both commands contain the absolute script and challenge.',
+                    negativeExit='Only completed business failures with exit 1 may use the final POOCHON_COMPLETION record on both outputs. See Freeze and verify an independent business obligation. Preserve all real codes. Do not edit logs.',
                     format='Keep original output and append POOCHON_OBSERVATION or POOCHON_READBACK followed by a space and JSON with v=1, challenge, values and branch (control/variant) or objectRef (readback). For semantic review follow the semantic evidence rules.')
     if stage=='admit':
         return dict(template=dict(v=1,challenge=None,proof=dict(raw=None,review=None,gaps=None,
@@ -1566,9 +1576,15 @@ def assurance_handoff(result, view, comparison):
             phase,role,recovery='DEFERRED','REVIEWER',reason
         elif status=='FAIL' and reason!='ADMITTED_FAILURE':
             phase,role,recovery='BLOCKED','REVIEWER','REVIEW_PRESERVED_FAILURE'
-        elif status in ('PASS','FAIL','NOT_APPLICABLE'):
-            phase,role,recovery='ADMITTED','REVIEWER',(
-                'REPAIR_AND_RETEST' if status=='FAIL' else 'RETAIN_CURRENT_RECEIPT')
+        elif status=='FAIL':
+            phase,role='ADMITTED','REVIEWER'
+            recovery='REPAIR_AND_RETEST' if any(
+                proof.get('findingId') and proof.get('pin') in row.get('admittedPins',[])
+                and proof.get('evidenceState')=='ADMITTED' and proof.get('disposition')!='MEASUREMENT_ERROR'
+                and any(f.get('id')==proof['findingId'] and f.get('state')=='OPEN' for f in view.get('findings',[]))
+                for proof in row.get('receipts',[])) else 'QUALIFY_FAILURE'
+        elif status in ('PASS','NOT_APPLICABLE'):
+            phase,role,recovery='ADMITTED','REVIEWER','RETAIN_CURRENT_RECEIPT'
         elif policy.get('environment')=='PRODUCTION' or row.get('environment')=='PRODUCTION':
             phase,role,recovery='BLOCKED','OWNER_AND_REVIEWER','READ_CURRENT_STATE_BEFORE_EXECUTION'
         elif status=='BLOCKED':
@@ -1604,6 +1620,8 @@ def assurance_handoff(result, view, comparison):
         action='Recover the existing design response by request ID before any new dispatch.'
     elif any(t['recovery']=='REVIEW_PRESERVED_FAILURE' for t in required):
         action='Review the retained failure and conflicting evidence before assigning a repair.'
+    elif any(t['recovery']=='QUALIFY_FAILURE' for t in required):
+        action='Have the independent reviewer identify the cause. Register a proven product defect once with the failed receipt. Keep test, environment and evidence issues out of code repair.'
     elif (result.get('reportHistorical') and result['missionVerdict']!='PASS'
           and not any(t['recovery']=='REPAIR_AND_RETEST' for t in required)):
         action=result['next']
@@ -2440,10 +2458,25 @@ def compare_project(plan, anchor, measured):
     return rows
 
 
+def business_failure_completion(raw, anchor, exit_code):
+    """Accept a bounded terminal record, never an exit code alone, for a business FAIL."""
+    marker=b'POOCHON_COMPLETION '
+    lines=raw.splitlines()
+    records=[line for line in lines if line.startswith(marker)]
+    require(len(records)==1 and lines[-1]==records[0])
+    record=decode(records[0][len(marker):],8192)
+    require(set(record)=={'v','challenge','completed','businessStatus','exitCode'} and
+            type(record['v']) is int and record['v']==1 and record['challenge']==digest(anchor) and
+            record['completed'] is True and record['businessStatus']=='FAIL' and
+            type(record['exitCode']) is int and record['exitCode'] in (0,1) and
+            record['exitCode']==exit_code)
+
+
 def native_evidence(run,anchor,raw,observed,now,*,coverage=False,replay_ref=None,read_ref=checked_evidence):
     """Reopen the two originals. The reviewer still has to establish execution and meaning."""
     require(set(run)=={'command','startedAt','finishedAt','count','exitCode','replay','extracts'})
-    require(type(run['exitCode']) is int and run['exitCode']==0 and type(run['count']) is int and run['count']>0)
+    require(type(run['exitCode']) is int and (run['exitCode']==0 or coverage and run['exitCode']==1)
+            and type(run['count']) is int and run['count']>0)
     require(isinstance(run['command'],str) and 4<=len(run['command'].strip())<=1200
             and not re.search(r"(?i)bearer |sk-(?:proj-)?[A-Za-z_0-9-]{18,}|password=|api[_-]?key=",run['command']))
     parse=lambda ts:datetime.fromisoformat(ts.replace("Z","+00:00"))
@@ -2475,11 +2508,12 @@ def native_evidence(run,anchor,raw,observed,now,*,coverage=False,replay_ref=None
                     raise ValueError("COVERAGE_READBACK_CONFLICT")
             require(wire(record)==wire(dict(v=1,challenge=digest(anchor),branch=kind,
                                             values=measured['observations'][kind])))
-        original=b'\n'.join(line for line in lines if not line.startswith(markers))
+        original=b'\n'.join(line for line in lines if not line.startswith((*markers,b'POOCHON_COMPLETION ')))
         require(refs['control'][i]!=refs['variant'][i])
         for pair in refs.values():
             part=pair[i]
-            require(type(part) is str and 6<=len(part.strip())<=500 and all(m.decode().strip() not in part for m in markers)
+            require(type(part) is str and 6<=len(part.strip())<=500 and
+                    all(m.decode().strip() not in part for m in (*markers,b'POOCHON_COMPLETION '))
                     and part.encode() in original)
     return replay
 
@@ -2590,10 +2624,11 @@ def freeze_coverage(review, revision, base, reviewer, current, witness):
 
 def coverage_runs(paths, anchor, raw, replay, execution, now, *, pinned=None, read_ref=checked_evidence):
     """Pin the two native receipts as well as their separate raw observations."""
-    require(set(paths)=={'primary','readback'})
+    require(set(paths)=={'primary','readback'} and type(execution['exitCode']) is int)
     parse=lambda ts:datetime.fromisoformat(ts.replace('Z','+00:00'))
     end=parse(anchor['frozenAt'])
     files={}
+    run_codes={}
     for kind,output in (('primary',raw),('readback',replay)):
         ref=snapshot(paths[kind]) if pinned is None else pinned[kind]
         require(ref['path']==paths[kind])
@@ -2601,7 +2636,7 @@ def coverage_runs(paths, anchor, raw, replay, execution, now, *, pinned=None, re
         run=decode(content,65536)
         require({'v','challenge','candidate','tree','scriptSha256','command','startedAt',
                  'finishedAt','exitCode','outputSha256'}<=set(run) and run['v']==1 and
-                type(run['exitCode']) is int and run['exitCode']==0)
+                type(run['exitCode']) is int and run['exitCode'] in (0,1))
         require(run['challenge']==digest(anchor) and run['candidate']==anchor['target']['commit'] and
                 run['tree']==anchor['target']['tree'] and run['scriptSha256']==anchor['script']['sha256'] and
                 run['outputSha256']==output['sha256'])
@@ -2617,6 +2652,13 @@ def coverage_runs(paths, anchor, raw, replay, execution, now, *, pinned=None, re
         if kind=='primary':
             require(all(run[k]==execution[k] for k in ('command','startedAt','finishedAt','exitCode')))
         files[kind]=ref
+        run_codes[kind]=run['exitCode']
+    for kind, output in (('primary',raw),('readback',replay)):
+        data = read_ref(output)
+        if 1 in run_codes.values():
+            business_failure_completion(data, anchor, run_codes[kind])
+        else:
+            require(not any(line.startswith(b'POOCHON_COMPLETION ') for line in data.splitlines()))
     return files
 
 
@@ -2638,6 +2680,8 @@ def coverage_comparison(entry, proof, *, read_ref=checked_evidence):
             for k in sorted(oracle['control'])]
     rows=compare_project({'checks':checks},anchor,decode(read_ref(observed,65536),65536))
     decision='PASS' if all(row['status']=='PASS' for row in rows) else 'FAIL'
+    if 1 in (run['exitCode'],decode(read_ref(receipts['readback'],65536),65536)['exitCode']):
+        require(decision=='FAIL')
     return rows,decision,sources
 
 
@@ -3257,7 +3301,7 @@ def _library_private(path):
     require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
 
 
-def _library_source(folder, mission, actor, project):
+def _library_source(folder, mission, actor, project, portable_case=None):
     """Called only by the original owner under the original Mission lock."""
     from obligations import library_projection
 
@@ -3284,7 +3328,7 @@ def _library_source(folder, mission, actor, project):
                 and read(folder/'design-pin').decode() == design)
     _, reviewers, _ = reviewer_history(reviewer, state, doc, reply, request)
     require(actor not in reviewers)
-    return library_projection(state, request, design, reviewers)
+    return library_projection(state, request, design, reviewers, portable_case)
 
 
 def _library_export(directory, binding, rows):
@@ -3401,7 +3445,7 @@ def _library_checkout_state(root, head, run):
     return 'MATCHES_COMMITTED_TREE'
 
 
-def _library_asset_checks(root, cases):
+def _library_asset_checks(root, cases, force_checkout=False):
     """Compare tracked test references on request. No scripts, hooks, filters or network."""
     git = ['/usr/bin/git', '--no-replace-objects', '--no-optional-locks', '-c', 'core.hooksPath=/dev/null',
            '-c', 'core.fsmonitor=false', '-C', str(root)]
@@ -3474,7 +3518,7 @@ def _library_asset_checks(root, cases):
             check['status'] in ('CHANGED', 'LOCAL_CHANGE') or
             check['status'] == 'SAME_FILE' and check['revisionChange'] != 'TREE_CHANGED')
         for check in checks)
-    checkout = _library_checkout_state(root, head, run) if needs_checkout else 'NOT_CHECKED'
+    checkout = _library_checkout_state(root, head, run) if needs_checkout or force_checkout else 'NOT_CHECKED'
     require(run('rev-parse', 'HEAD').decode().strip() == head)
     return checks, head, checkout
 
@@ -3659,11 +3703,14 @@ def project_library(args):
     require(actor and re.fullmatch(r'[a-zA-Z0-9_-]{6,128}', actor)
             and (root/'.git').exists() and not (root/'.git').is_symlink())
     require(re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,39}', args.collection))
-    mission = args.share or args.preview or args.revoke or args.retire
+    mission = args.share or args.preview or args.revoke or args.retire or args.portable_preview or args.portable_share
     require(not mission or re.fullmatch('mission-[0-9a-f]{24}', mission))
     require(len(args.search) <= 240 and (not args.test_type or args.test_type.upper() in PROFESSIONAL_TYPES))
     require(not (mission or args.restore_preview) or not (args.search or args.priority or args.test_type or args.updated))
     require(not args.check_assets or not (mission or args.restore_preview or args.export))
+    require(not (args.portable_preview or args.portable_share) or args.case)
+    require(not args.select or not (mission or args.restore_preview or args.export or args.search
+                                    or args.priority or args.test_type or args.updated))
     try:
         project = revision_at(root, root, project_key=True)
     except subprocess.SubprocessError as error:
@@ -3700,6 +3747,44 @@ def project_library(args):
             owner = digest(str(root))
             # The collection spans hosts. Authority to share or revoke never does.
             source = digest([binding, owner, actor, mission] + ([] if host=='Codex' else [host]))
+            if args.portable_preview or args.portable_share:
+                require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_.:-]{0,63}', args.case))
+                if source not in shares:
+                    raise ValueError('PORTABLE_SOURCE_NOT_APPROVED')
+                folder = home/'requests'/owner/digest(actor)/mission
+                for parent in (folder.parents[2], folder.parents[1], folder.parent, folder):
+                    _library_private(parent)
+                with os.fdopen(os.open(folder/'lock', os.O_RDONLY | os.O_NOFOLLOW), 'rb') as original:
+                    fcntl.flock(original, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    if mission_record(folder/'request.json',1048576).get('host','Codex') != host:
+                        raise ValueError('MISSION_HOST_MISMATCH')
+                    projection = _library_source(folder, mission, actor, owner, args.case)
+                _library_lineage(root, project, projection['candidate'])
+                detailed, = [row for row in projection['cases'] if 'portable' in row]
+                key = f"{detailed['id'].casefold()}:{detailed['version']}:{detailed['definitionDigest']}"
+                ordinary = dict(projection, cases=[{k: v for k, v in row.items() if k != 'portable'}
+                                                   for row in projection['cases']])
+                approved = {k: shares[source][k] for k in ordinary}
+                if wire(ordinary) != wire(approved):
+                    raise ValueError('PORTABLE_APPROVED_DEFINITION_CHANGED')
+                # Only this explicit approval can add the detailed local contract.
+                approval = digest([catalog, source, key, detailed['portable'],
+                                   detailed['executableRef'], 'LOCAL_PORTABLE_CASE_ONLY'])
+                preview = dict(result, status='REVIEW_BEFORE_PORTABLE_SHARING', case=detailed['id'],
+                               version=detailed['version'], definitionDigest=detailed['definitionDigest'],
+                               executableRef=detailed['executableRef'], portable=detailed['portable'],
+                               approvalSha256=approval, scope='LOCAL_PORTABLE_CASE_ONLY',
+                               execution='NOT_AUTHORIZED', evidence='NOT_VERIFIED')
+                if args.portable_preview:
+                    return preview
+                if approval != args.approve:
+                    raise ValueError('PORTABLE_PREVIEW_CHANGED')
+                shares[source].setdefault('portableCases', {})[key] = dict(
+                    definitionDigest=detailed['definitionDigest'], scopePin=projection['scopePin'],
+                    candidate=projection['candidate'], executableRef=detailed['executableRef'],
+                    contract=detailed['portable'])
+                persist()
+                return dict(preview, status='PORTABLE_SHARED', portable=None)
             if args.retire:
                 decision = _library_retirement(catalog, source, args.case, args.basis)
                 approval = digest([catalog, decision, _LIBRARY_RETIREMENT])
@@ -3805,10 +3890,50 @@ def project_library(args):
                 selected.append(case)
         result.update(status='AVAILABLE' if shares else 'EMPTY', cases=selected, matched=len(selected),
                       visibleTotal=len(cases), approvedSources=len(shares), caseCounts=case_counts)
-        if args.check_assets:
-            checks, head, checkout = _library_asset_checks(root, selected)
+        if args.check_assets or args.select:
+            checks, head, checkout = _library_asset_checks(root, selected, force_checkout=bool(args.select))
             result['assetChecks'] = checks
             result['regressionPlan'] = _library_regression_plan(selected, checks, head, checkout)
+        if args.select:
+            matches = [case for case in cases if case['id'].casefold() == args.select.casefold()]
+            if len(matches) != 1:
+                raise ValueError('PORTABLE_CASE_UNAVAILABLE')
+            case = matches[0]
+            selection = dict(case=case['id'], status='BLOCKED', reasons=[], executed=False,
+                             evidence='NOT_VERIFIED', executionAuthority='NOT_GRANTED')
+            if case['selectedVersion'] is None:
+                selection['reasons'].append('NO_SELECTED_DEFINITION')
+            else:
+                version, = [row for row in case['versions'] if row['version'] == case['selectedVersion']]
+                key = f"{case['id'].casefold()}:{version['version']}:{version['definitionDigest']}"
+                approved = [shares[src['source']].get('portableCases', {}).get(key)
+                            for src in version['sources']]
+                approved = [entry for entry in approved if entry is not None]
+                if not approved:
+                    selection['reasons'].append('PORTABLE_CONTRACT_NOT_APPROVED')
+                elif len({digest([entry['contract'], entry['executableRef']]) for entry in approved}) != 1:
+                    selection['reasons'].append('PORTABLE_CONTRACTS_DISAGREE')
+                else:
+                    contract = approved[0]
+                    related = [row for row in checks if row['case'] == case['id']
+                               and row['version'] == version['version']
+                               and row['scopePin'] == contract['scopePin']
+                               and row['original'] == contract['candidate']
+                               and row['ref'] == contract['executableRef']]
+                    if not related or any(row['status'] != 'SAME_FILE' for row in related) or checkout != 'MATCHES_COMMITTED_TREE':
+                        selection['reasons'].append('TRACKED_ASSET_OR_DEPENDENCIES_CHANGED_OR_UNAVAILABLE')
+                    else:
+                        if any(row['revisionChange'] == 'TREE_CHANGED' for row in related):
+                            selection['reasons'].append('REVIEW_RULES_AND_DEPENDENCIES_ON_CHANGED_TREE')
+                        if contract['contract']['dependencies'] or any(
+                                src.get('reviewConstraints', {}).get('openPrerequisites') for src in version['sources']):
+                            selection['reasons'].append('CHECK_CURRENT_PREREQUISITES')
+                        selection.update(status='IMPACT_REVIEW_REQUIRED' if selection['reasons'] else 'READY_FOR_CURRENT_REVIEW',
+                                         definitionDigest=version['definitionDigest'],
+                                         scopePin=contract['scopePin'], candidate=head,
+                                         executableRef=contract['executableRef'],
+                                         contract=contract['contract'])
+            result['portableSelection'] = selection
         if args.export:
             require(selected)
             result['export'] = _library_export(args.export, binding, selected)

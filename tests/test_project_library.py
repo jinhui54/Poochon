@@ -37,7 +37,8 @@ class ProjectLibraryTest(unittest.TestCase):
 
     def register(self, actor=host.OWNER, *, version=1, expected='Only sealed parcels can be collected.',
                  title='Check pickup <script>alert(0)</script>', frozen=True, case_id='C01',
-                 method='SINGLE_EXECUTION', environment='ISOLATED', prerequisites=()):
+                 method='SINGLE_EXECUTION', environment='ISOLATED', prerequisites=(),
+                 data='Do not copy original fixture data.'):
         if actor != host.OWNER:
             opened = self.cli(actor, '--begin', input_text=f'Only inspect this fixture for {actor}.')
             self.mission = opened['mission']
@@ -53,7 +54,7 @@ class ProjectLibraryTest(unittest.TestCase):
                     dict(control=dict(released=False), variant=dict(released=True))),
             evidenceRequirements=['Use a fresh readback.'],
             definition=dict(businessTitle=title, expected=expected, version=version, purpose='Protect handoff.',
-                            data='Do not copy original fixture data.', priority='P00', primaryTestType='UNIT',
+                            data=data, priority='P00', primaryTestType='UNIT',
                             method=dict(name=method, reason='Require a second read.',
                                         sourceRefs=['internal:method']),
                             requirementIds=['release_rule'], coreRiskIds=['unsafe_release'],
@@ -73,6 +74,82 @@ class ProjectLibraryTest(unittest.TestCase):
         result = self.library('--share', self.mission, '--approve', preview['approvalSha256'], actor=actor)
         self.assertEqual('SHARED', result['status'])
         return preview
+
+    def test_portable_case_requires_separate_exact_approval_and_clean_local_assets(self):
+        test = self.repo/'tests/pickup.py'
+        test.parent.mkdir()
+        test.write_text('raise RuntimeError("A reference is never executed by library")\n')
+        (self.repo/'rules.ini').write_text('sealed=true\n')
+        self.git('add', 'tests/pickup.py', 'rules.ini')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Track local case and dependency')
+        self.target = dict(commit=self.git('rev-parse', 'HEAD'), tree=self.git('rev-parse', 'HEAD^{tree}'))
+        self.register()
+        self.library('--portable-preview', self.mission, '--case', 'C01', blocked=True)
+        ordinary = self.library('--preview', self.mission)
+        self.library('--share', self.mission, '--approve', ordinary['approvalSha256'])
+        plain = self.library(actor=host.OTHER)
+        self.assertNotIn('portable', json.dumps(plain['cases']))
+        self.assertEqual('BLOCKED', self.library('--select', 'C01', actor=host.OTHER)
+                         ['portableSelection']['status'])
+        preview = self.library('--portable-preview', self.mission, '--case', 'C01')
+        self.assertEqual('REVIEW_BEFORE_PORTABLE_SHARING', preview['status'])
+        self.assertEqual('Do not copy original fixture data.', preview['portable']['data'])
+        self.assertEqual({'values': {'released': True}}, preview['portable']['oracle'])
+        self.library('--portable-share', self.mission, '--case', 'C01', '--approve', '0'*64, blocked=True)
+        self.assertEqual(plain['cases'], self.library(actor=host.OTHER)['cases'])
+        self.library('--portable-share', self.mission, '--case', 'C01', '--approve',
+                     preview['approvalSha256'])
+        self.assertEqual(plain['cases'], self.library(actor=host.OTHER)['cases'])
+        selected = self.library('--select', 'C01', actor=host.OTHER)
+        portable = selected['portableSelection']
+        self.assertEqual(('READY_FOR_CURRENT_REVIEW', 'NOT_VERIFIED', 'NOT_GRANTED', False),
+                         (portable['status'], portable['evidence'], portable['executionAuthority'],
+                          portable['executed']))
+        self.assertEqual('tests/pickup.py', portable['executableRef'])
+        self.assertEqual('Do not copy original fixture data.', portable['contract']['data'])
+        self.assertEqual('MATCHES_COMMITTED_TREE', selected['regressionPlan']['checkout'])
+        self.assertEqual('NOT_VERIFIED', selected['verdict'])
+        self.assertEqual(['policy:release'], portable['contract']['rules'][0]['sourceRefs'])
+        self.assertNotIn('portableCases', json.dumps(self.library(actor=host.OTHER)))
+        self.assertNotIn('Do not copy original fixture data.', Path(selected['html']['path']).read_text())
+        (self.repo/'rules.ini').write_text('sealed=false\n')
+        blocked = self.library('--select', 'C01', actor=host.OTHER)['portableSelection']
+        self.assertEqual('BLOCKED', blocked['status'])
+        self.assertNotIn('contract', blocked)
+        self.git('checkout', '--', 'rules.ini')
+        test.unlink()
+        self.assertEqual('BLOCKED', self.library('--select', 'C01', actor=host.OTHER)
+                         ['portableSelection']['status'])
+        self.git('checkout', '--', 'tests/pickup.py')
+        self.assertEqual('READY_FOR_CURRENT_REVIEW', self.library('--select', 'C01', actor=host.OTHER)
+                         ['portableSelection']['status'])
+        (self.repo/'rules.ini').write_text('sealed=changed\n')
+        self.git('add', 'rules.ini')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Change a tracked rule')
+        changed = self.library('--select', 'C01', actor=host.OTHER)['portableSelection']
+        self.assertEqual(('IMPACT_REVIEW_REQUIRED', False), (changed['status'], changed['executed']))
+        self.assertEqual('REVOKED', self.library('--revoke', self.mission)['status'])
+        self.library('--select', 'C01', actor=host.OTHER, blocked=True)
+
+    def test_portable_approval_rejects_changed_definition_and_private_text(self):
+        test = self.repo/'tests/pickup.py'
+        test.parent.mkdir()
+        test.write_text('pass\n')
+        self.git('add', 'tests/pickup.py')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Track reference')
+        self.target = dict(commit=self.git('rev-parse', 'HEAD'), tree=self.git('rev-parse', 'HEAD^{tree}'))
+        self.publish()
+        mission = self.mission
+        preview = self.library('--portable-preview', mission, '--case', 'C01')
+        self.publish(host.OTHER, case_id='C02')
+        self.library('--portable-share', mission, '--case', 'C01',
+                     '--approve', preview['approvalSha256'], blocked=True)
+        self.publish(host.REPLACEMENT, case_id='C03', data='Read /private/customer/raw.json')
+        self.library('--portable-preview', self.mission, '--case', 'C03',
+                     actor=host.REPLACEMENT, blocked=True)
 
     def test_discover_approved_names_only_across_tasks_and_worktrees(self):
         self.register()

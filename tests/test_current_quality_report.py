@@ -344,8 +344,11 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertNotIn("notice_sent_expected", results)
         self.assertNotIn(view["candidate"]["commit"], results)
         self.assertIn(view["candidate"]["commit"], process)
-        self.assertIn("对照 · notice_sent_expected", process)
-        self.assertIn("变体 · duplicate_created", process)
+        self.assertIn("Control · notice_sent_expected", process)
+        self.assertIn("Variant · duplicate_created", process)
+        self.assertNotIn("对照 ·", process)
+        self.assertNotIn("变体 ·", process)
+        self.assertIn("对照 · notice_sent_expected", [check["name"] for check in view["checks"]])
         self.assertIn("Use a separate readback.", process)
         self.assertIn("Executed command</dt><dd>test-project --local", process)
         self.assertIn("Completed cases reported by the host runner</dt><dd>1", process)
@@ -443,6 +446,10 @@ class CurrentQualityRendererTest(unittest.TestCase):
         required_failure = dict(row, id="second_workflow", reason="ADMITTED_FAILURE",
                                 case=dict(row["case"], id="second_workflow"))
         view["businessObligations"]["obligations"].append(required_failure)
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertNotIn("the confirmed required failures are fixed and retested", results)
+        view["businessObligations"]["findings"] = [dict(id="cause", state="OPEN", caseId="second_workflow",
+            receipt=current_failure["pin"], title="Confirmed cause", cause="Independent cause review.")]
         results = render_current_quality(view).split('<div id="work">', 1)[0]
         self.assertIn("resolves the conflicting evidence and the confirmed required failures are fixed and retested",
                       results)

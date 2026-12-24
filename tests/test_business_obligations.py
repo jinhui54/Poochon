@@ -1,6 +1,7 @@
 """Protocol guard regressions using isolated synthetic artifacts."""
 
 import copy
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
@@ -129,6 +130,69 @@ class ObligationTest(unittest.TestCase):
         else:
             proof['readback'] = readback
         return dict(v=1, challenge=challenge, proof=proof)
+
+    def completed_failure(self, submitted, *, readback_code=0, primary_code=1):
+        proof = submitted['proof']
+        codes = dict(primary=primary_code, readback=readback_code)
+        for role, raw_key in (('primary', 'raw'), ('readback',
+                             'observations' if 'observations' in proof else 'readback')):
+            if role == 'readback' and raw_key == 'observations':
+                raw_key = 'replay'
+                path = Path(proof['execution']['replay'])
+            else:
+                path = Path(proof[raw_key])
+            record = dict(v=1, challenge=submitted['challenge'], completed=True,
+                          businessStatus='FAIL', exitCode=codes[role])
+            path.write_bytes(path.read_bytes().rstrip(b'\n') + b'\nPOOCHON_COMPLETION '
+                             + session.wire(record) + b'\n')
+            receipt = Path(proof['runs'][role])
+            run = json.loads(receipt.read_bytes())
+            run['exitCode'] = codes[role]
+            run['outputSha256'] = session.snapshot(str(path))['sha256']
+            receipt.write_bytes(session.wire(run))
+        proof['execution']['exitCode'] = primary_code
+        return submitted
+
+    def test_completed_business_failure_is_distinct_from_broken_execution(self):
+        for method in ('SINGLE_EXECUTION', 'CONTROLLED_COMPARISON'):
+            with self.subTest(method=method):
+                plan = self.plan('failed_' + method.lower(), method=method)
+                action = self.run_project(freeze=plan)[0]['action']
+                valid = self.completed_failure(self.evidence(plan, action, good=False))
+                view, changed = self.run_project(verify=valid)
+                self.assertTrue(changed)
+                self.assertEqual('FAIL', view['obligations'][-1]['status'])
+                self.assertEqual('FAIL', self.run_project()[0]['obligations'][-1]['status'])
+                pinned = self.state['businessObligations'][-1]['proofs'][-1]['proof']
+                self.assertEqual(1, pinned['execution']['exitCode'])
+                self.assertEqual(1, json.loads(Path(pinned['runs']['primary']['path']).read_bytes())['exitCode'])
+
+                for scenario in ('missing_completion', 'unknown_code', 'readback_mismatch', 'success_as_failure'):
+                    with self.subTest(scenario=scenario):
+                        candidate = self.completed_failure(self.evidence(plan, action,
+                                                                          good=scenario == 'success_as_failure'))
+                        if scenario == 'missing_completion':
+                            path = Path(candidate['proof']['raw'])
+                            path.write_bytes(path.read_bytes().split(b'POOCHON_COMPLETION ')[0])
+                            receipt = Path(candidate['proof']['runs']['primary'])
+                            run = json.loads(receipt.read_bytes())
+                            run['outputSha256'] = session.snapshot(str(path))['sha256']
+                            receipt.write_bytes(session.wire(run))
+                        elif scenario == 'unknown_code':
+                            candidate['proof']['execution']['exitCode'] = 7
+                            receipt = Path(candidate['proof']['runs']['primary'])
+                            run = json.loads(receipt.read_bytes())
+                            run['exitCode'] = 7
+                            receipt.write_bytes(session.wire(run))
+                        elif scenario == 'readback_mismatch':
+                            receipt = Path(candidate['proof']['runs']['readback'])
+                            run = json.loads(receipt.read_bytes())
+                            run['exitCode'] = 1
+                            receipt.write_bytes(session.wire(run))
+                        before = copy.deepcopy(self.state)
+                        with self.assertRaises(ValueError):
+                            self.run_project(verify=candidate)
+                        self.assertEqual(before, self.state)
 
     def test_fast_receipts_keep_real_timing_and_reject_an_unordered_pair(self):
         import json

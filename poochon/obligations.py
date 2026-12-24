@@ -25,6 +25,10 @@ CASE_TYPES = {'FUNCTION', 'INTEGRATION', 'API', 'E2E', 'SEMANTIC', 'VISUAL', 'PE
 PROFESSIONAL_TYPES = CASE_TYPES | {'UNIT', 'DATA', 'PERFORMANCE'}
 PRIORITIES = {'P00', 'P0', 'P1', 'P2'}
 ENVIRONMENTS = ('ISOLATED', 'PRODUCTION')
+# Classification informs triage only. Only a witnessed finding confirms a defect.
+FAILURE_KINDS = ('SUSPECTED_PRODUCT_DEFECT', 'TEST_DESIGN_ERROR', 'TEST_IMPLEMENTATION_ERROR',
+                 'TEST_MEASUREMENT_ERROR', 'ENVIRONMENT_ERROR', 'EVIDENCE_INSUFFICIENCY',
+                 'EVIDENCE_CONFLICT', 'REQUIREMENT_OR_ORACLE_CHANGE', 'UNCLASSIFIED')
 
 
 def _load(value):
@@ -199,11 +203,10 @@ def _professional_input(scope):
         inventories[kind] = seen
     for item in scope['obligations']:
         definition = item.get('definition')
-        require(type(definition) is dict and set(definition) in (
-            {'businessTitle', 'expected', 'purpose', 'data', 'priority', 'version',
-             'primaryTestType', 'method', 'requirementIds', 'coreRiskIds'},
-            {'businessTitle', 'expected', 'purpose', 'data', 'priority', 'version',
-             'primaryTestType', 'method', 'requirementIds', 'coreRiskIds', 'executableRef'}))
+        required = {'businessTitle', 'expected', 'purpose', 'data', 'priority', 'version',
+                    'primaryTestType', 'method', 'requirementIds', 'coreRiskIds'}
+        require(type(definition) is dict and required <= definition.keys() <= required | {
+            'executableRef', 'requirementChecks', 'riskChecks'})
         require(all(_text(definition[key], 4, 1500) for key in
                     ('businessTitle', 'expected', 'purpose', 'data'))
                 and type(definition['version']) is int and definition['version'] > 0
@@ -219,6 +222,20 @@ def _professional_input(scope):
             links = definition[field]
             require(type(links) is list and len(links) <= 64 and len(set(links)) == len(links)
                     and all(_id(identity) and identity in inventories[kind] for identity in links))
+            key = 'requirementChecks' if kind == 'requirements' else 'riskChecks'
+            if key in definition:
+                mapping = definition[key]
+                require(isinstance(scope.get('frozenPlans'), dict) and item['id'] in scope['frozenPlans']
+                        and links and type(mapping) is dict and set(mapping) == set(links))
+                oracle = item.get('oracle')
+                require(type(oracle) is dict and all(type(fields) is dict for fields in oracle.values()))
+                names = {f'{branch}.{name}' for branch, fields in oracle.items() for name in fields}
+                for refs in mapping.values():
+                    require(type(refs) is list and 0 < len(refs) <= 24
+                            and all(isinstance(ref, str) and ref in names for ref in refs)
+                            and len(set(refs)) == len(refs))
+                if kind == 'requirements':
+                    require(set().union(*mapping.values()) == names)
         if item['scopeStatus'] == 'REQUIRED':
             require(definition['requirementIds'])
 
@@ -503,7 +520,8 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
         row, = [row for row in rows if row['plan']['obligation']['id'] == finding['obligation']
                 and any(p['decision'] == 'FAIL' and p['pin'] == finding['receipt'] for p in row['proofs'])]
         originals = _row_view(row, None, current, now, scoped=True, evidence_folder=evidence_folder)['receipts']
-        require(any(p['pin'] == finding['receipt'] and p.get('checks') for p in originals))
+        require(any(p['pin'] == finding['receipt'] and p.get('checks')
+                    and p['failureKind'] in ('UNCLASSIFIED', 'SUSPECTED_PRODUCT_DEFECT') for p in originals))
     record = dict(scope=scope, reviewer=reviewer, registeredAt=now.isoformat())
     if review_witness is not None:
         require(_digest(review_witness))
@@ -686,7 +704,7 @@ def _roles(anchor, proof, readback_kind, read_ref):
             and _text(primary['objectRef'], 3, 180) and primary['objectRef'] == expert['objectRef'])
     for receipt in receipts.values():
         require(all(_instant(receipt[key]) for key in ('startedAt', 'finishedAt')))
-    timeline = {role:{key:receipt[key] for key in ('startedAt','finishedAt')}
+    timeline = {role:{key:receipt[key] for key in ('startedAt','finishedAt','exitCode')}
                 for role,receipt in receipts.items()}
     return primary['objectRef'], _instant(expert['finishedAt']), timeline
 
@@ -696,7 +714,7 @@ def _record(raw, marker, anchor, obj):
     records = [decode(line[len(marker):], 8192) for line in lines if line.startswith(marker)]
     other = READBACK if marker == OBSERVATION else OBSERVATION
     require(len(records) == 1 and not any(line.startswith(other) for line in lines)
-            and len(b'\n'.join(line for line in lines if not line.startswith(marker)).strip()) >= 8)
+            and len(b'\n'.join(line for line in lines if not line.startswith((marker,b'POOCHON_COMPLETION '))).strip()) >= 8)
     record = records[0]
     require(set(record) == {'v', 'challenge', 'objectRef', 'values'}
             and record['challenge'] == session.digest(anchor) and record['objectRef'] == obj)
@@ -757,6 +775,8 @@ def _observed(row, proof, target, current, *, historical=False, read_ref=session
         for item in checks:
             item['review'] = claims[item['name']]['reason']
     decision = 'PASS' if all(item['status'] == 'PASS' for item in checks) else 'FAIL'
+    if any(record['exitCode'] == 1 for record in timeline.values()):
+        require(decision == 'FAIL')
     return checks, decision, observed_at, timeline
 
 
@@ -765,7 +785,7 @@ def _admit(row, value, target, current, now):
     receipt = value['proof']
     policy = row['plan']['obligation']['evidencePolicy']
     paired = policy['evidence'] == 'INDEPENDENT_RERUN'
-    require(set(receipt) == {'raw', 'execution', 'runs', 'review', 'gaps'}
+    require(set(receipt) - {'failureKind'} == {'raw', 'execution', 'runs', 'review', 'gaps'}
             | ({'observations'} if paired else {'readback'}))
     require(all(_text(receipt[key], 10) for key in ('review', 'gaps')))
     proof = dict(raw=session.snapshot(receipt['raw']), execution=receipt['execution'],
@@ -778,9 +798,44 @@ def _admit(row, value, target, current, now):
         require(set(proof['execution']) == {'command', 'startedAt', 'finishedAt', 'exitCode'})
         proof['readback'] = session.snapshot(receipt['readback'])
     _, decision, observed_at, _ = _observed(row, proof, target, current)
+    if 'failureKind' in receipt:
+        require(decision == 'FAIL' and receipt['failureKind'] in FAILURE_KINDS)
+        proof['failureKind'] = receipt['failureKind']
     pin = session.digest([row['anchor'], proof, decision])
     return dict(proof=proof, pin=pin, decision=decision, observedAt=observed_at.isoformat(),
                 receipt=session.digest(value))
+
+
+def _parameter_counts(primary, independent):
+    """Optional matched data rows. These describe the run, never decide it."""
+    def parse(data):
+        result = {}
+        for line in data.splitlines():
+            if not line.startswith((b'control ', b'variant ')):
+                continue
+            fields = line.split()
+            if (len(fields) < 5 or fields[-1] not in (b'ok', b'MISMATCH')
+                    or not all(re.fullmatch(rb'[A-Za-z_][A-Za-z_0-9]*=[^=\s]+', f) for f in fields[1:-1])):
+                return None
+            pairs = dict(f.split(b'=', 1) for f in fields[1:-1])
+            if len(pairs) != len(fields) - 2 or not {b'actual', b'expected'} <= pairs.keys():
+                return None
+            expected, actual = pairs.pop(b'expected'), pairs.pop(b'actual')
+            key = (fields[0], tuple(sorted(pairs.items())))
+            if not pairs or key in result or (expected == actual) != (fields[-1] == b'ok'):
+                return None
+            result[key] = expected, actual
+        return result
+    rows = parse(primary)
+    if not rows or rows != parse(independent):
+        return None
+    counts = {}
+    for branch in ('control', 'variant'):
+        values = [pair for (label, _), pair in rows.items() if label == branch.encode()]
+        if not values:
+            return None
+        counts[branch] = dict(total=len(values), mismatches=sum(a != b for a, b in values))
+    return counts
 
 
 def _row_view(row, target, current, now, *, scoped=False, evidence_folder=None):
@@ -796,6 +851,9 @@ def _row_view(row, target, current, now, *, scoped=False, evidence_folder=None):
                     checkedAt=proof['checkedAt'], observedAt=receipt['observedAt'],
                     decision=decision, evidenceState='HISTORICAL', reviewer=anchor['reviewer'],
                     evidence=_proof_refs(proof), restrictions=proof['gaps'], review=proof['review'])
+        if decision == 'FAIL':
+            item['failureKind'] = proof.get('failureKind', 'UNCLASSIFIED')
+            require(item['failureKind'] in FAILURE_KINDS)
         if scoped:
             item.update(candidate=anchor['target'], challenge=challenge, revision=plan['obligation']['revision'])
             if 'scopePin' in anchor:
@@ -806,6 +864,10 @@ def _row_view(row, target, current, now, *, scoped=False, evidence_folder=None):
                 checks, measured, observed_at, timeline = _observed(
                     row, proof, target, current, historical=historical, read_ref=read_ref)
                 require(measured == decision and observed_at.isoformat() == receipt['observedAt'])
+                if scoped and 'replay' in proof:
+                    counts = _parameter_counts(read_ref(proof['raw']), read_ref(proof['replay']))
+                    if counts:
+                        item['parameterRows'] = counts
             except (KeyError, TypeError, ValueError, OSError, RuntimeError):
                 if not historical:
                     item['evidenceState'] = 'INVALIDATED'
@@ -953,6 +1015,35 @@ def _professional_decision(row):
     return 'NOT_VERIFIED'
 
 
+def _linked_decision(row, kind, identity):
+    """Assess only the checks assigned by the reviewer before execution."""
+    whole = _professional_decision(row)
+    if whole == 'NOT_VERIFIED' or row.get('reason') == 'CONFLICT':
+        return 'NOT_VERIFIED'
+    definition = row['definition']
+    ids, field = (('requirementIds', 'requirementChecks') if kind == 'requirements'
+                  else ('coreRiskIds', 'riskChecks'))
+    if field not in definition:
+        # All expectations were met, or this is the sole linked objective.
+        # A mixed legacy failure supplies no attribution to individual links.
+        return whole if whole == 'PASS' or len(definition[ids]) == 1 else 'NOT_VERIFIED'
+    if not row.get('planFreeze'):
+        return 'NOT_VERIFIED'
+    prefixes = {'control': '对照 · ', 'variant': '变体 · ', 'values': '', 'claims': ''}
+    names = {prefixes[branch] + name for branch, name in
+             (ref.split('.', 1) for ref in definition[field][identity])}
+    decisions = set()
+    for proof in row['receipts']:
+        if (proof['evidenceState'] != 'ADMITTED' or proof['pin'] not in row['admittedPins']
+                or proof.get('disposition') == 'MEASUREMENT_ERROR'):
+            continue
+        checks = {item['name']: item['status'] for item in proof['checks']}
+        if not names <= checks.keys():
+            return 'NOT_VERIFIED'
+        decisions.add('FAIL' if any(checks[name] == 'FAIL' for name in names) else 'PASS')
+    return decisions.pop() if len(decisions) == 1 else 'NOT_VERIFIED'
+
+
 def _professional_view(scope, states, bound):
     professional = scope['professional']
     rows = list(states.values())
@@ -980,12 +1071,19 @@ def _professional_view(scope, states, bound):
                 'requirementIds' if kind == 'requirements' else 'coreRiskIds']]
             status = 'NOT_VERIFIED'
             if bound and linked:
-                if any(_professional_decision(row) == 'FAIL' for row in linked):
+                decisions = [_linked_decision(row, kind, entry['id']) for row in linked]
+                if 'FAIL' in decisions:
                     status = 'FAIL'
-                elif all(_professional_decision(row) == 'PASS' for row in linked):
+                elif all(value == 'PASS' for value in decisions):
                     status = 'PASS'
-            entries.append(dict(entry, caseIds=sorted(row['case']['id'] for row in linked), status=status,
-                                designCovered=any(reviewed_design(row) for row in linked)))
+            field = 'requirementChecks' if kind == 'requirements' else 'riskChecks'
+            refs = {row['case']['id']: row['definition'][field][entry['id']]
+                    for row in linked if field in row['definition']}
+            result_entry = dict(entry, caseIds=sorted(row['case']['id'] for row in linked), status=status,
+                                designCovered=any(reviewed_design(row) for row in linked))
+            if refs:
+                result_entry['checkRefs'] = refs
+            entries.append(result_entry)
         complete = inventory['confirmedComplete']
         eligible = complete and bound
         count = len(entries)
@@ -1237,6 +1335,13 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                 repairEvidenceValidity=validity,
                 currentApplicability="APPLICABLE" if applies else "UNKNOWN",
                 currentApplicabilityReason=reason))
+    # A confirmed root cause is registered once, even for many failing data rows.
+    for finding in out.get('findings', []):
+        for pin in [finding['receipt'], *(link['failure'] for link in finding.get('recurrences', []))]:
+            receipt = receipts[pin]
+            require(receipt['failureKind'] in ('UNCLASSIFIED', 'SUSPECTED_PRODUCT_DEFECT'))
+            if receipt.get('checks'):
+                receipt['findingId'] = finding['id']
     if 'professional' in scope:
         out['professional'] = _professional_view(scope, states, bound)
         inventories = (out['professional']['requirements'], out['professional']['coreRisks'])
@@ -1395,7 +1500,7 @@ def require_shareable_library_text(value):
     require(not re.search(unsafe, session.wire(value).decode()))
 
 
-def library_projection(state, request, design, reviewers):
+def library_projection(state, request, design, reviewers, portable_case=None):
     """Produce a reviewable summary without dereferencing any evidence or runner."""
     # Stored records must be inline. The interactive registration parser also
     # accepts file paths, which are never valid references inside a saved ledger.
@@ -1425,8 +1530,12 @@ def library_projection(state, request, design, reviewers):
                     risks=[inventories['coreRisks'][k]['title'] for k in definition['coreRiskIds']],
                     prerequisites=[p['name'] for p in item['prerequisites']],
                     evidenceRequirements=item['evidenceRequirements'], **conditions)
-        semantic = session.digest([case, definition['data'], item['oracle'], item['dependencies'],
-                                   definition['requirementIds'], definition['coreRiskIds']])
+        mapping = {key: definition[key] for key in ('requirementChecks', 'riskChecks') if key in definition}
+        semantics = [case, definition['data'], item['oracle'], item['dependencies'],
+                     definition['requirementIds'], definition['coreRiskIds']]
+        if mapping:
+            semantics.append(mapping)
+        semantic = session.digest(semantics)
         asset = definition.get('executableRef')
         if asset and (not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', asset)
                       or any(p.startswith('.') for p in asset.split('/'))):
@@ -1438,8 +1547,14 @@ def library_projection(state, request, design, reviewers):
                     reviewConstraints=dict(dependencyCount=len(item['dependencies']),
                                            openPrerequisites=[p['name'] for p in item['prerequisites']
                                                               if p['status'] != 'MET']))
+        if portable_case is not None and item['case']['id'].casefold() == portable_case.casefold():
+            require(item['environment'] == 'ISOLATED' and case['executableRef'])
+            case['portable'] = dict(data=definition['data'], oracle=item['oracle'],
+                                    rules=[inventories['requirements'][k] for k in definition['requirementIds']],
+                                    dependencies=item['dependencies'], **mapping)
         cases.append(case)
-    require(cases)
+    require(cases and (portable_case is None or sum(
+        'portable' in case for case in cases) == 1))
     require_shareable_library_text(cases)
     return dict(candidate=scope['target']['commit'], scopePin=record['pin'], revision=scope['revision'],
                 registeredAt=record['registeredAt'], cases=cases, omitted=len(scope['obligations'])-len(cases))
