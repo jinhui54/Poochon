@@ -22,11 +22,11 @@
 <meta name="twitter:description" content="Professional QA for your AI coding projects. Extend test coverage, independently verify user workflows and fixes, and review findings with evidence.">
 <meta name="twitter:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta name="twitter:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Poochon", "url": "https://poochon.lynxworks.ai/", "operatingSystem": "macOS", "applicationCategory": "DeveloperApplication", "softwareVersion": "r2.3-preview.3.3-p04.14", "downloadUrl": "https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/poochon-kit.zip", "softwareRequirements": "Codex with Skills, Git and Python 3.10+", "description": "Independent software acceptance for Codex projects. Check missing test cases, verify fixes and review evidence in a local QA report.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Poochon", "url": "https://poochon.lynxworks.ai/", "operatingSystem": "macOS; Linux for Claude Code installation", "applicationCategory": "DeveloperApplication", "softwareVersion": "r2.3-preview.3.3-p04.14", "downloadUrl": "https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/poochon-kit.zip", "softwareRequirements": "A supported Codex or Claude Code environment, Git and Python 3.10+", "description": "Independent professional QA for projects built with Codex or Claude Code. Verify changes and fixes with a separate reviewer and a QA report.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="site-head"><div class="wrap head-inner"><a class="brand" href="#top" aria-label="Poochon home"><span class="brand-mark" aria-hidden="true">✳</span>Poochon<span class="period">.</span></a><nav aria-label="Main navigation"><a href="#cases">Examples</a><a href="#how">How it works</a><a href="./access.html#feedback">Contact</a></nav><a class="head-access" href="./install/">Install for Codex <span aria-hidden="true">↗</span></a></div></header>
+<header class="site-head"><div class="wrap head-inner"><a class="brand" href="#top" aria-label="Poochon home"><span class="brand-mark" aria-hidden="true">✳</span>Poochon<span class="period">.</span></a><nav aria-label="Main navigation"><a href="#cases">Examples</a><a href="#how">How it works</a><a href="./access.html#feedback">Contact</a></nav><a class="head-access" href="./install/">Install Poochon <span aria-hidden="true">↗</span></a></div></header>
 <main id="main">
 <section class="hero wrap" id="top">
   <div class="hero-copy">
@@ -39,15 +39,10 @@
     </ul>
     <div class="hero-actions">
       <a class="button button-primary" href="./install/">Install for Codex <span aria-hidden="true">↗</span></a>
-      <a class="button button-light" href="./claude-code.html#install">Install for Claude Code <span aria-hidden="true">↗</span></a>
-      <a class="hero-report-link" href="#install-prompt" data-copy-target="install-prompt" data-copy-status="hero-copy-status">Copy Codex install prompt</a>
+      <a class="button button-primary" href="./claude-code.html#install">Install for Claude Code <span aria-hidden="true">↗</span></a>
     </div>
-    <p class="copy-status" id="hero-copy-status" role="status"></p>
-    <ul class="host-status" id="platforms" aria-label="Supported hosts">
-      <li><strong>Codex</strong> <span>Available now</span></li>
-      <li><strong>Claude Code</strong> <span><a href="./claude-code.html">Free Alpha · Local QA</a></span></li>
-    </ul>
-    <p class="hero-requirements">Codex on macOS. Claude Code installation verified on macOS and Linux.</p>
+    <p class="hero-foot" id="platforms">Free Open Alpha · No Poochon account required</p>
+    <a class="hero-report-link" href="./qa-report.html">See a real QA report <span aria-hidden="true">↗</span></a>
   </div>
 
   <section class="hero-preview" aria-label="Poochon QA capabilities">
@@ -59,15 +54,52 @@
     </div>
     <div class="preview-panel" id="preview-start" role="tabpanel" aria-labelledby="preview-tab-start" tabindex="0">
       <header class="preview-panel-head">
-        <h2>Add QA to your Codex workflow.</h2>
-        <a href="./preview-3.3-p04.14/#install">P04.14 guide</a>
+        <h2>Start with your coding agent.</h2>
       </header>
-      <ol class="start-walkthrough">
-        <li><div class="stage-content"><h3>Install in Codex</h3><p>Open your Git project and <a href="#install-prompt" data-copy-target="install-prompt" data-copy-status="walkthrough-copy-status">copy the install prompt</a>. Codex verifies the official kit before installing it with your permission.</p><a href="./preview-3.3-p04.14/poochon-kit.zip" download data-install-click>Download the verified kit</a><p class="copy-status" id="walkthrough-copy-status" role="status"></p></div></li>
-        <li><div class="stage-content"><h3>Check one real change</h3><code class="workflow-command">$poochon Verify my work.</code></div></li>
-        <li><div class="stage-content"><h3>Review the result</h3><p>See what passed, what needs a fix and what still needs evidence.</p><a href="./qa-report.html">Open an actual QA report <span aria-hidden="true">→</span></a></div></li>
-      </ol>
-      <p class="evidence-note">macOS, Git, Python 3.10+ and signed-in Codex. No Poochon signup or API key.</p>
+      <div class="host-tabs" data-tabs role="tablist" aria-label="Coding agent" hidden>
+        <button type="button" id="host-tab-codex" role="tab" aria-selected="true" aria-controls="host-codex">Codex</button>
+        <button type="button" id="host-tab-claude" role="tab" aria-selected="false" aria-controls="host-claude" tabindex="-1">Claude Code</button>
+      </div>
+      <div class="host-panel" id="host-codex" role="tabpanel" aria-labelledby="host-tab-codex">
+        <h3 class="host-name">Codex</h3>
+        <ol class="start-walkthrough">
+          <li><div class="stage-content"><h3>Install in your Codex project</h3>
+            <p><a href="./preview-3.3-p04.14/poochon-kit.zip" download data-install-click>Download the verified kit</a> or let Codex fetch it using the official prompt.</p>
+            <button type="button" class="host-copy" data-copy-target="install-prompt" data-copy-status="codex-install-status" hidden>Copy Codex install prompt</button>
+            <p class="copy-status" id="codex-install-status" role="status"></p>
+            <details class="home-prompt" id="download-next">
+              <summary id="download-next-title">View the P04.14 install prompt</summary>
+              <label class="home-prompt-label" for="install-prompt">Codex install prompt</label>
+              <textarea id="install-prompt" rows="4" readonly spellcheck="false">Install Poochon P04.14 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.</textarea>
+            </details>
+          </div></li>
+          <li><div class="stage-content"><h3><label for="first-prompt">Verify one committed change</label></h3>
+            <p>Use the conversation with your original requirement.</p>
+            <textarea class="workflow-command" id="first-prompt" rows="1" readonly spellcheck="false">$poochon Verify my work.</textarea>
+            <button type="button" class="host-copy" data-copy-target="first-prompt" data-copy-status="codex-check-status" hidden>Copy Codex verification prompt</button>
+            <p class="copy-status" id="codex-check-status" role="status"></p>
+          </div></li>
+        </ol>
+        <a href="./preview-3.3-p04.14/#install">P04.14 setup guide</a> · <a href="./install/#verify" id="retest-prompt">Repair retest instructions</a>
+      </div>
+      <div class="host-panel" id="host-claude" role="tabpanel" aria-labelledby="host-tab-claude">
+        <h3 class="host-name">Claude Code</h3>
+        <ol class="start-walkthrough">
+          <li><div class="stage-content"><h3><label for="claude-install-prompt">Install from Poochon’s Marketplace</label></h3>
+            <textarea class="workflow-command" id="claude-install-prompt" rows="2" readonly spellcheck="false">claude plugin install poochon --marketplace jinhui54/Poochon</textarea>
+            <button type="button" class="host-copy" data-copy-target="claude-install-prompt" data-copy-status="claude-install-status" hidden>Copy Claude Code install command</button>
+            <p class="copy-status" id="claude-install-status" role="status"></p>
+          </div></li>
+          <li><div class="stage-content"><h3><label for="claude-first-prompt">Verify one committed change</label></h3>
+            <p>Restart Claude Code and use the conversation with your original requirement.</p>
+            <textarea class="workflow-command" id="claude-first-prompt" rows="3" readonly spellcheck="false">Use Poochon to check that the change I just committed does what I asked for.</textarea>
+            <button type="button" class="host-copy" data-copy-target="claude-first-prompt" data-copy-status="claude-check-status" hidden>Copy Claude Code verification prompt</button>
+            <p class="copy-status" id="claude-check-status" role="status"></p>
+          </div></li>
+        </ol>
+        <a href="./claude-code.html#install">Claude Code setup guide</a>
+      </div>
+      <a class="preview-link" href="./qa-report.html">Open a real QA report from an earlier review <span aria-hidden="true">→</span></a>
     </div>
     <div class="preview-panel" id="preview-coverage" role="tabpanel" aria-labelledby="preview-tab-coverage" tabindex="0" hidden>
       <p class="evidence-label">Preview 3.2 · Same app revision</p>
@@ -134,8 +166,8 @@
       <a href="https://github.com/jinhui54/Poochon/pull/1">See the internal release review</a>
     </article>
     <article class="home-card">
-      <h3>Continuous project QA</h3>
-      <p>Rerun the original check after a fix. In Codex, you can also reuse approved local test definitions in the same trusted checkout.</p>
+      <h3>Verify fixes and prevent regressions</h3>
+      <p>Rerun the original check after a fix and keep the before-and-after evidence for later regression checks.</p>
       <p class="home-card-evidence">A scoped repair retest confirmed that owners could edit saved work again.</p>
       <a href="./qa-report.html">See the repair report</a>
     </article>
@@ -147,19 +179,13 @@
   <div class="wrap">
     <h2 id="workflow-title">Install once. Keep QA in your workflow.</h2>
     <ol class="home-step-grid">
-      <li><h3>Build</h3><p>State the user outcome. You can ask Codex to use <code>$poochon</code> to verify it before marking the change complete.</p></li>
-      <li id="first-check"><h3>Verify</h3><p>After committing a change, ask <code>$poochon Verify my work.</code> in the conversation with your original requirement.</p></li>
-      <li><h3>Continue</h3><p>After repairing an issue, use <code>$poochon Verify the fix.</code> in the same conversation and review the result.</p></li>
+      <li><h3>Build</h3><p>State the user outcome and commit the change.</p></li>
+      <li id="first-check"><h3>Verify</h3><p>Ask Poochon to check the committed change against your original requirement with a separate reviewer.</p></li>
+      <li><h3>Continue</h3><p>After a repair, rerun the original check and review the new result alongside the earlier evidence.</p></li>
     </ol>
     <div class="home-install" id="install">
       <h3>Add professional QA to your project.</h3>
-      <div><a class="button button-primary" href="./install/" data-check-start>Install for Codex <span aria-hidden="true">↗</span></a> <a class="button button-light" href="./claude-code.html#install">Install for Claude Code <span aria-hidden="true">↗</span></a> <a href="./access.html#feedback">Contact / Feedback</a></div>
-      <details class="home-prompt" id="download-next">
-        <summary id="download-next-title">View the install prompt</summary>
-        <label class="home-prompt-label" for="install-prompt">P04.14 install prompt</label>
-        <textarea id="install-prompt" rows="4" readonly spellcheck="false">Install Poochon P04.14 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.</textarea>
-        <p><a href="./access.html#first-check" id="first-prompt">First-check instructions</a> · <a href="./access.html#first-check" id="retest-prompt">Repair retest instructions</a></p>
-      </details>
+      <div><a class="button button-primary" href="./install/" data-check-start>Install Poochon <span aria-hidden="true">↗</span></a> <a href="./access.html#feedback">Contact / Feedback</a></div>
     </div>
   </div>
 </section>
@@ -172,7 +198,7 @@
       <a href="https://github.com/jinhui54/Poochon/blob/main/INSTALL.md">Documentation</a>
       <a id="privacy" href="./access.html#usage">Privacy</a>
       <a href="./access.html#feedback">Contact / Feedback</a>
-      <a href="#platforms">Supported platforms</a>
+      <a href="./install/#platforms">Supported Platforms</a>
     </nav>
   </div>
 </footer>

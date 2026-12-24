@@ -20,7 +20,7 @@
 <main class="wrap">
   <p class="kicker">Claude Code · Free Alpha 0.11.1</p>
   <h1>Install Poochon for Claude Code</h1>
-  <p class="lead">Run independent Local QA on a committed change and get a report with evidence. Public installation has been checked on macOS and Linux.</p>
+  <p class="lead">Run independent Local QA on a committed change and get a report with evidence. Full Claude QA was verified on macOS. Linux verification covered public installation only.</p>
   <div class="meta"><span class="tag">Local QA</span><span class="tag">Remote QI disabled</span><span class="tag">No Poochon account</span></div>
   <section class="panel accent" id="install" aria-labelledby="install-title">
     <h2 id="install-title">Install from Poochon's Marketplace</h2>
@@ -31,6 +31,7 @@
   <section class="panel" aria-labelledby="first-check">
     <h2 id="first-check">Run your first independent check</h2>
     <p>Commit the change. In the Claude Code conversation with the original requirement, say <q>Use Poochon to check that the change I just committed does what I asked for.</q> You can also select <code>/poochon:poochon</code>.</p>
+    <p>After committing a repair, return to the same conversation and say <q>Use Poochon to verify the fix for the failure it found.</q></p>
     <p><strong>A Poochon verdict is valid only when backed by a current, version-bound Quality Report and admitted independent evidence.</strong> If the plugin is disabled or does not produce that report, treat any claimed Poochon result as unverified.</p>
     <p><a href="./qa-report.html">See a historical QA report</a> from a separate run. Its results apply to the behavior, revision and environment tested.</p>
   </section>
@@ -40,7 +41,7 @@
     <ul>
       <li>Remote QI and project-default QA are unavailable in this plugin.</li>
       <li>A new session can list approved test cases. Full execution of a saved case in a new check is unverified. Return to the original conversation to continue a check.</li>
-      <li>Public installation was verified on macOS and Linux in the tested configurations. Other version combinations, Claude web chat and Cowork are outside this verification.</li>
+      <li>Other version combinations, Claude web chat and Cowork are outside the verified scope. <a href="./install/#platforms">See Supported Platforms</a>.</li>
     </ul>
     <p><a href="https://github.com/jinhui54/Poochon/blob/75034a506dfc573291b5c019a178f51e55130586/PRIVACY.md">Plugin privacy policy</a> · <a href="https://github.com/jinhui54/Poochon#start-in-claude-code">Detailed limitations</a></p>
   </section>
