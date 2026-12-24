@@ -15,6 +15,7 @@
 <meta name="twitter:description" content="See why 1,949 and 1,950 returns can display the same rate but earn different rebates, and review the evidence from a local replay.">
 <meta name="twitter:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta name="twitter:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
+<script src="./demo.js" defer></script>
 </head><body><header><div class="wrap"><nav aria-label="Site"><a class="brand" href="./index.html">Poochon / local proof</a><a href="./index.html">Overview</a><a href="./index.html#install">Install</a><a href="./access.html">Install and feedback</a></nav></div></header><main class="wrap">
 <p class="eyebrow">Case 03 / Exact threshold arithmetic</p>
 <h1>Rounded values caused an incorrect rebate</h1>
@@ -24,7 +25,29 @@
 <section class="panel accent" aria-labelledby="result"><p class="kicker">Test result</p><h2 id="result">Eligibility follows the exact count</h2><p>For <strong>2,000</strong> units, the <strong>97.5%</strong> threshold starts at <strong>1,950</strong> returned units. At seven cents per returned unit, 1,949 units are ineligible despite the rounded display. The replay separates display rounding from the actual eligibility decision.</p></section>
 <aside class="panel" aria-labelledby="rule"><p class="kicker">Rule under test</p><h2 id="rule">One unit crosses the line</h2><p class="metric">1,950 <small>of 2,000 units</small></p><p>1,950 / 2,000 is exactly 97.5%. The neighboring count of 1,949 / 2,000 is 97.45%.</p></aside>
 </div>
+<section id="demo" class="panel rebate-demo" aria-labelledby="demo-title">
+  <h2 id="demo-title">Try the rebate threshold</h2>
+  <p>2,000 units shipped. A rebate starts when the <strong>exact return rate</strong> reaches 97.5%. It pays 7¢ per returned unit.</p>
+  <div class="rebate-demo-layout">
+    <div>
+      <label for="returned">Returned units</label>
+      <div class="rebate-demo-input">
+        <button id="decrease" type="button" aria-label="Decrease returned units by one">−</button>
+        <input id="returned" type="number" inputmode="numeric" min="0" max="2000" step="1" value="1949" aria-describedby="demo-verdict">
+        <button id="increase" type="button" aria-label="Increase returned units by one">+</button>
+      </div>
+      <button class="rebate-demo-boundary" id="boundary" type="button">Try 1,950 returns <span aria-hidden="true">→</span></button>
+    </div>
+    <dl class="rebate-demo-readout" aria-live="polite">
+      <div><dt>Shown on screen</dt><dd id="shown">97.5%</dd></div>
+      <div><dt>Actual return rate</dt><dd id="exact">97.45%</dd></div>
+      <div><dt>Correct rebate</dt><dd id="rebate">$0.00</dd></div>
+    </dl>
+  </div>
+  <p class="rebate-demo-verdict" id="demo-verdict">One return short. Using the rounded display would pay $136.43 too much.</p>
+  <p class="rebate-demo-scope">Controlled example. No payment.</p>
+</section>
 <section class="panel" aria-labelledby="replay"><p class="kicker">Expected outcomes</p><h2 id="replay">Check all three boundary values</h2><div class="table-wrap"><table><thead><tr><th scope="col">Returned units</th><th scope="col" class="num">Exact rate</th><th scope="col" class="num">Displayed rate</th><th scope="col">Eligible</th><th scope="col" class="num">Rebate due</th></tr></thead><tbody><tr><td>1,949</td><td class="num">97.45%</td><td class="num">97.5%</td><td><strong class="bad">No</strong></td><td class="num"><strong>$0.00</strong></td></tr><tr><td>1,950</td><td class="num">97.50%</td><td class="num">97.5%</td><td><strong class="good">Yes</strong></td><td class="num">$136.50</td></tr><tr><td>1,951</td><td class="num">97.55%</td><td class="num">97.6%</td><td><strong class="good">Yes</strong></td><td class="num">$136.57</td></tr></tbody></table></div><p style="margin-top:14px">The incorrect calculation for 1,949 units was <strong>$136.43</strong>. The correct due amount is <strong>$0.00</strong>.</p></section>
 <section class="panel" aria-labelledby="history"><p class="kicker">Execution history</p><h2 id="history">How the regression was checked</h2><ol><li>The controlled case fixed the denominator at 2,000 units, the threshold at 97.5%, and the rebate rate at $0.07 per returned unit.</li><li>The archived runs covered 1,949 and 1,950 returns out of 2,000. The 1,951 row above illustrates the rule only.</li><li>The 1,949 count exposed the error when a rounded 97.5% display was treated as meeting the threshold. The corrected expectation is zero rebate at that count.</li></ol><p><a href="./rebate-evidence.html">Open the sanitized regression report</a></p></section>
 <section class="panel warn" aria-labelledby="limits"><p class="kicker">Scope limit</p><h2 id="limits">Controlled evidence only</h2><p>These figures are synthetic regression inputs. The replay does not establish a production payout, customer invoice, or external financial result.</p></section>
-<p><a href="./checkout.html">Back to the checkout case</a></p></main><footer><div class="wrap"><span>Offline, deidentified engineering evidence</span><a href="./index.html">Back to all cases</a><a href="./index.html#install">Inspect the local package</a><span>Poochon by LynxWorks.AI · Independently operated by Hui Jin</span></div></footer></body></html>
+<p><a href="./checkout.html">Back to the checkout case</a></p></main><footer><div class="wrap"><span>Offline, deidentified engineering evidence</span><a href="./index.html">Back to all cases</a><a href="./index.html#install">Inspect the local package</a><span>Poochon by LynxWorks.AI · Independently operated by Hui Jin</span><a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a></div></footer></body></html>
