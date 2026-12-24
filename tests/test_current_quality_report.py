@@ -364,6 +364,13 @@ class CurrentQualityRendererTest(unittest.TestCase):
         self.assertIn("同一版本的独立证据有冲突", zh)
         self.assertIn("暂缓交付，先由独立评审核清冲突证据", zh)
 
+        required_failure = dict(row, id="second_workflow", reason="ADMITTED_FAILURE",
+                                case=dict(row["case"], id="second_workflow"))
+        view["businessObligations"]["obligations"].append(required_failure)
+        results = render_current_quality(view).split('<div id="work">', 1)[0]
+        self.assertIn("resolves the conflicting evidence and the confirmed required failures are fixed and retested",
+                      results)
+
     def test_sidecar_defect_and_coverage_claims_need_available_sources(self):
         view = self.model()
         view["context"] = dict(defects=["Mobile confirmation was clipped."], engineering=["Executed isolated UI tests."],

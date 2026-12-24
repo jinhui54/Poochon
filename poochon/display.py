@@ -1629,8 +1629,8 @@ def _reader_summary(view, projection, context, topic, execution_status, zh):
             "暂缓交付，先排除已确认的失败。" if verdict == "FAIL" else "目前缺少足够的交付依据，暂不建议放行。")
     elif mode == "FOCUSED" and verdict == "PASS":
         recommend = "This focused check passed. Wider release readiness was not assessed."
-    if zh and verdict == "FAIL" and _release_has_evidence_conflict(view):
-        recommend = "暂缓交付，先由独立评审核清冲突证据。"
+    if zh and verdict == "FAIL":
+        recommend = _conflict_release_recommendation(view, zh=True) or recommend
     optional = [r for r in projection.get("obligations", [])
                 if r.get("scopeStatus") == "OPTIONAL" and r["status"] == "FAIL"]
     if optional:
@@ -2706,19 +2706,28 @@ def render_obligation_artifact(view, kind):
     return head + f'<h1>{title}</h1>{"".join(sections)}</main></body></html>'
 
 
-def _release_has_evidence_conflict(view):
-    return any(row.get("required") and row.get("reason") == "CONFLICT"
-               for row in (view.get("businessObligations") or {}).get("obligations", [])) or any(
-                   row.get("status") == "CONFLICT" for row in (view.get("coverage") or {}).get("obligations", [])
-               )
+def _conflict_release_recommendation(view, zh=False):
+    required = [row for row in (view.get("businessObligations") or {}).get("obligations", [])
+                if row.get("required")]
+    coverage = (view.get("coverage") or {}).get("obligations", [])
+    if not (any(row.get("reason") == "CONFLICT" for row in required) or
+            any(row.get("status") == "CONFLICT" for row in coverage)):
+        return None
+    confirmed_failure = any(row.get("status") == "FAIL" and row.get("reason") == "ADMITTED_FAILURE"
+                            for row in required) or any(row.get("status") == "FAIL" for row in coverage)
+    if confirmed_failure:
+        return ("暂缓交付，独立评审核清冲突证据，开发修复已确认的必验失败后再复验。" if zh else
+                "Hold release until the independent reviewer resolves the conflicting evidence "
+                "and the confirmed required failures are fixed and retested.")
+    return ("暂缓交付，先由独立评审核清冲突证据。" if zh else
+            "Hold release until the independent reviewer resolves the conflicting evidence.")
 
 
 def _current_release_recommendation(view, scope):
     verdict = view.get("verdict")
     if verdict == "FAIL":
-        if _release_has_evidence_conflict(view):
-            return "Hold release until the independent reviewer resolves the conflicting evidence."
-        return "Hold release. Fix the verified discrepancy and retest it against the original criteria."
+        return (_conflict_release_recommendation(view) or
+                "Hold release. Fix the verified discrepancy and retest it against the original criteria.")
     if verdict in ("PARTIAL", "BLOCKED"):
         if not scope:
             return "Confirm the full business acceptance scope and obtain the remaining evidence before release."
