@@ -71,6 +71,39 @@ class MissionScopeTest(unittest.TestCase):
         return dict(old, revision=2, previous=current['scope']['pin'],
                     measurementCorrections=[correction]), corrected
 
+    def test_frozen_readback_distinguishes_json_boolean_and_integer(self):
+        for index, (expected, altered) in enumerate(((True, 1), (False, 0), (1, True), (0, False))):
+            with self.subTest(expected=expected, altered=altered):
+                self.state = {'v': 1, 'runs': []}
+                plan = self.plan('pickup', method='INDEPENDENT_READBACK')
+                plan.update(steps=['Read the stored value.'], oracle=dict(values={'released': expected}))
+                item = self.entry('pickup', 'C01', method='INDEPENDENT_READBACK',
+                                  oracle=plan['oracle'], steps=plan['steps'], environment='ISOLATED',
+                                  prerequisites=[], dependencies=[], evidenceRequirements=['Independent stored value.'])
+                scope = self.scope([item], frozenPlans={'pickup': dict(failWhen=['Value or type differs.'],
+                                                                      blockWhen=['No readable value.'])})
+                view, _ = self.project(register_scope=scope, review_witness='a'*64)
+                challenge = self.project(freeze=plan)[0]['action']
+                failure = self.project(verify=self.evidence(plan, challenge, good=altered))[0]
+                self.assertEqual('FAIL', failure['verdict'])
+                saved = fixture.session.wire(self.state)
+                changed = copy.deepcopy(plan)
+                changed['oracle']['values']['released'] = altered
+                changed['obligation']['revision'] = 2
+                changed['script'] = self.write(f'new-reader-{index}.py', b'print("new measurement")')
+                with self.assertRaises(ValueError):
+                    self.project(freeze=changed)
+                new_scope = dict(scope, revision=2, previous=view['scope']['pin'],
+                                 obligations=[dict(item, oracle=changed['oracle'])])
+                with self.assertRaises(ValueError):
+                    self.project(register_scope=new_scope, review_witness='b'*64)
+                self.assertFalse(fixture.obligations._same_measurement_requirement(
+                    dict(plan=self.state['businessObligations'][0]['plan'], anchor={'source': plan['source']}),
+                    dict(plan=dict(self.state['businessObligations'][0]['plan'], oracle=changed['oracle']),
+                         anchor={'source': plan['source']})))
+                self.assertEqual(saved, fixture.session.wire(self.state))
+                self.assertEqual('FAIL', self.project()[0]['verdict'])
+
     def test_witnessed_measurement_correction_preserves_first_failure_and_recomputes(self):
         payload, replacement = self._measurement_fixture()
         old = copy.deepcopy(self.state)

@@ -73,6 +73,11 @@ def _instant(value):
     return point
 
 
+def _same_contract(left, right):
+    # Frozen JSON is type-sensitive, including nested values (true != 1, false != 0).
+    return session.wire(left) == session.wire(right)
+
+
 def _primitive(value):
     return type(value) is bool or type(value) is int and abs(value) < 2**53 or _text(value, maximum=500)
 
@@ -380,8 +385,8 @@ def _scope_successor(scope, ledger):
     if len(corrections) > len(old_corrections):
         require(previous is not None and len(corrections) == len(old_corrections) + 1)
         changes = {'revision', 'previous', 'reason', 'measurementCorrections'}
-        require({k: v for k, v in scope.items() if k not in changes} ==
-                {k: v for k, v in previous['scope'].items() if k not in changes})
+        require(_same_contract({k: v for k, v in scope.items() if k not in changes},
+                               {k: v for k, v in previous['scope'].items() if k not in changes}))
     present = {item['id']: item for item in scope['obligations']}
     owners = {item['case']['id'].casefold(): item['id'] for item in present.values()}
     for record in ledger:
@@ -409,12 +414,12 @@ def _scope_successor(scope, ledger):
             for old_item in old_scope['obligations']:
                 if 'definition' in old_item:
                     require(old_item['id'] in present
-                            and present[old_item['id']].get('definition') == old_item['definition'])
+                            and _same_contract(present[old_item['id']].get('definition'), old_item['definition']))
         old_cases = {item['id']: item for item in old_scope['obligations']}
         for identity, conditions in old_scope.get('frozenPlans', {}).items():
             require(scope.get('frozenPlans', {}).get(identity) == conditions and identity in present)
             old, new = old_cases[identity], present[identity]
-            require(all(old[key] == new.get(key) for key in ('method','environment','steps','oracle','dependencies','evidenceRequirements'))
+            require(all(_same_contract(old[key], new.get(key)) for key in ('method','environment','steps','oracle','dependencies','evidenceRequirements'))
                     and {row['name'] for row in old['prerequisites']} == {row['name'] for row in new['prerequisites']})
         findings = {row['id']: row for row in scope.get('findings', [])}
         for prior in old_scope.get('findings', []):
@@ -433,7 +438,7 @@ def _scope_ledger(state, request):
         fields = {'scope', 'reviewer', 'registeredAt', 'pin'}
         require(type(record) is dict and fields <= record.keys() <= fields | {'reviewWitness'})
         scope = _scope_input(record['scope'])
-        require(scope == record['scope'] and scope['request'] == request
+        require(_same_contract(scope, record['scope']) and scope['request'] == request
                 and _text(record['reviewer'], maximum=128) and _instant(record['registeredAt'])
                 and record['pin'] == session.digest({key: value for key, value in record.items() if key != 'pin'}))
         if 'reviewWitness' in record:
@@ -449,7 +454,7 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
               *, evidence_folder=None):
     scope = _scope_input(value)
     require(scope['target'] == target and scope['request'] == request and scope['design'] == design)
-    if ledger and scope == ledger[-1]['scope']:
+    if ledger and _same_contract(scope, ledger[-1]['scope']):
         require(reviewer == ledger[-1]['reviewer'])
         return ledger[-1], False
     _scope_successor(scope, ledger)
@@ -510,9 +515,9 @@ def _register(value, ledger, rows, target, request, design, reviewer, now, revie
 def _same_measurement_requirement(first, second):
     left, right = first['plan'], second['plan']
     a, b = left['obligation'], right['obligation']
-    return (all(left[key] == right[key] for key in ('oracle','steps','requiredObligations'))
-            and {key: value for key, value in a.items() if key != 'revision'} ==
-                {key: value for key, value in b.items() if key != 'revision'}
+    return (all(_same_contract(left[key], right[key]) for key in ('oracle','steps','requiredObligations'))
+            and _same_contract({key: value for key, value in a.items() if key != 'revision'},
+                               {key: value for key, value in b.items() if key != 'revision'})
             and first['anchor']['source'] == second['anchor']['source']
             and first['anchor'].get('sourceArtifact') == second['anchor'].get('sourceArtifact')
             and a['evidencePolicy']['environment'] == 'ISOLATED')
@@ -633,7 +638,7 @@ def _match_scope(row, scope, *, reuse=False):
         require(declared <= required if reuse else declared == required)
     actual = dict(prerequisites=frozen['prerequisites'], dependencies=frozen['dependencies'], steps=plan['steps'],
                   oracle=plan['oracle'], environment=frozen['evidencePolicy']['environment'], method=frozen['method'])
-    require(all(actual[key] == item[key] for key in actual.keys() & item.keys())
+    require(all(_same_contract(actual[key], item[key]) for key in actual.keys() & item.keys())
             and all(dep['id'] in {entry['id'] for entry in scope['obligations']} for dep in frozen['dependencies']))
 
 
@@ -917,7 +922,7 @@ def _live_scope_row(row, ledger, bound):
         if case is None or pin is None and not _reuse_identifies(case, row):
             return False
         case_versions.append({key: value for key, value in case.items() if key not in ('reason', 'reuse')})
-    return all(version == case_versions[0] for version in case_versions)
+    return all(_same_contract(version, case_versions[0]) for version in case_versions[1:])
 
 
 def _scope_row_metadata(view, record):
@@ -1024,7 +1029,7 @@ def _scope_case_changes(ledger, bound):
         definition = item.get('definition')
         if identity.casefold() not in seen:
             changes[identity] = 'FIRST_IN_MISSION'
-        elif definition and definition == adjacent.get(identity):
+        elif definition and _same_contract(definition, adjacent.get(identity)):
             changes[identity] = 'RETAINED'
         else:
             changes[identity] = 'UNKNOWN'
@@ -1181,7 +1186,7 @@ def _scoped_project(rows, ledger, target, design, current, now, action=None, *, 
                         first["plan"]["obligation"]["evidencePolicy"]["environment"]
                     and row["plan"]["obligation"]["objective"] == first["plan"]["obligation"]["objective"]
                     and row["plan"]["obligation"]["risk"] == first["plan"]["obligation"]["risk"]
-                    and row["plan"]["oracle"] == first["plan"]["oracle"]
+                    and _same_contract(row["plan"]["oracle"], first["plan"]["oracle"])
                     and row["plan"]["steps"] == first["plan"]["steps"])
                 candidates = [receipt for receipt in receipts.values()
                               if receipt["decision"] == "PASS"
@@ -1300,7 +1305,7 @@ def project(state, target, request, design, reviewer, current, *, operator,
         prior = matches[-1] if matches else None
         previous_revision = prior['plan']['obligation']['revision'] if prior else 0
         if revision == previous_revision and prior is not None:
-            require(prior['plan'] == pending['plan'])
+            require(_same_contract(prior['plan'], pending['plan']))
             previous, following = prior['anchor'], pending['anchor']
             if previous['target'] == target:
                 require(previous['design'] == design and previous['source'] == following['source']
@@ -1323,6 +1328,10 @@ def project(state, target, request, design, reviewer, current, *, operator,
         if changed:
             rows = [*rows, pending]
             require(len(rows) <= 64)
+            if evidence_folder is not None:
+                # Preserve the exact reviewed script before either actor starts.
+                anchor = pending['anchor']
+                session.retain_evidence(evidence_folder, anchor, [anchor['script']])
         action = dict(status='FROZEN' if changed else 'UNCHANGED', id=identity, revision=revision,
                       challenge=session.digest(pending['anchor']))
     else:

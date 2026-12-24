@@ -241,6 +241,10 @@ class ObligationTest(unittest.TestCase):
         mission.mkdir(mode=0o700)
         plan = self.plan('pickup', method='CONTROLLED_COMPARISON', scope=['pickup'])
         action = self.run_project(freeze=plan, evidence_folder=mission)[0]['action']
+        script = self.state['businessObligations'][0]['anchor']['script']
+        frozen_copy = mission / ('originals-' + action['challenge']) / ('evidence-' + script['sha256'] + '.py')
+        self.assertEqual(Path(script['path']).read_bytes(), frozen_copy.read_bytes())
+        self.assertEqual([], self.state['businessObligations'][0]['proofs'])
         for correct in (False, True):
             submitted = self.evidence(plan, action, good=correct)
             self.run_project(verify=submitted, evidence_folder=mission)
