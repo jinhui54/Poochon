@@ -38,7 +38,7 @@ After a failure keep the existing installation. If you need to revert a complete
 
 Free during open alpha. Install for Codex without signup, invitation or a Poochon API key. Use `$poochon` with a local independent reviewer. Your Coding Agent usage costs still apply. Local checks and authorized remote professional design are part of the free open alpha, subject to service safety and global budget controls. Remote design uses only a minimal sanitized brief you authorize. Code, paths, raw inputs and evidence stay local and tests run independently in your local environment. A random installation ID persists across projects, while a separate revocable credential authenticates service requests. Only necessary request safety and ledger data go to the service.
 
-For support, [copy a local feedback note](https://poochon.lynxworks.ai/access.html#feedback) and email it yourself to [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai). The site does not send the note automatically. Leave out source code, sensitive information from logs, credentials, and customer data. You can leave the optional timestamps unchecked.
+For installation or upgrade issues, choose the Installation / Upgrade form in [GitHub Issues](https://github.com/jinhui54/Poochon/issues/new/choose) or email [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai). The [website feedback note](https://poochon.lynxworks.ai/access.html#feedback) is a local draft that you choose whether to send. Include the host, version, the step that failed and the expected result. Leave out source code, credentials, sensitive logs and customer data. Use the [private security reporting channel](https://github.com/jinhui54/Poochon/security/advisories/new) for vulnerabilities.
 
 ### Optional activity sharing
 
