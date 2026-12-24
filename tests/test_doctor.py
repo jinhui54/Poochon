@@ -37,6 +37,21 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("before registration", error.getvalue())
         self.assertNotIn("/private/path", error.getvalue())
 
+    def test_begin_request_store_denial_keeps_possible_registration_explicit(self):
+        error, output = io.StringIO(), io.StringIO()
+        denied = Path.home() / ".poochon" / "requests" / "fixture"
+        argv = [str(CLIENT / "room.py"), "project", "--begin"]
+        with patch.object(sys, "argv", argv), \
+             patch.dict(os.environ, {"CLAUDECODE": "", "POOCHON_OFFLINE": "1"}), \
+             patch.object(session, "project_entry", side_effect=PermissionError(1, "denied", denied)), \
+             redirect_stderr(error), redirect_stdout(output):
+            self.assertEqual(room.main(), 2)
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("NOT_VERIFIED. LOCAL_QA_STORAGE_DENIED.", error.getvalue())
+        self.assertIn("check for an existing Mission", error.getvalue())
+        self.assertNotIn("before registration", error.getvalue())
+        self.assertNotIn(str(denied), error.getvalue())
+
     def test_cli_reads_installed_bytes_without_touching_identity(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

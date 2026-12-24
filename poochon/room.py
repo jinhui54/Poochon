@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.14-rc.4"
+BUILD = "r2.3-preview.3.3-p04.14-rc.5"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 CLAUDE_PLUGIN_FILES = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",
@@ -824,6 +824,13 @@ def main():
         except Exception as exc:
             if not (args.discover or args.guide):
                 share_activity(args, dict(mission=args.mission, status="INPUT_CHANGED"))
+            if args.begin and isinstance(exc, PermissionError) and exc.filename is not None:
+                path = Path(os.fsdecode(exc.filename))
+                if path.is_relative_to(Path.home() / ".poochon" / "requests"):
+                    print("NOT_VERIFIED. LOCAL_QA_STORAGE_DENIED. The host denied access to local QA records. "
+                          "Use the host's normal permission flow for local QA records. In this conversation, "
+                          "check for an existing Mission before trying to register again.", file=sys.stderr)
+                    return 2
             if isinstance(exc, session.ReviewInputError):
                 print("NOT_VERIFIED. REVIEW_INPUT_INVALID. " + str(exc)
                       + " The reviewer should correct the input format, keep the original expectations and check the receipt before resubmitting. No new run or user approval is needed.", file=sys.stderr)
