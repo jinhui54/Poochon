@@ -816,7 +816,8 @@ def project_guide(stage, result, candidate_worktree=None):
                     evidenceForms={name:_evidence_form(name,target) for name in ('run','admit')},
                     constraints=['Match the independently registered case exactly. Copy its approved criteria, not the observed results.',
                                  'For the selected obligation, keep its recorded revision when the entire frozen plan stays unchanged. Use the next revision for a changed plan. A new obligation starts at 1. Case definition versions are separate.',
-                                 'Use a tracked relative source file, its digest and rationale. Script is an absolute private path.',
+                                 'Use a tracked relative source file, its digest and rationale.',
+                                 'Before freezing, put the script and any required untracked inputs at approved durable private paths outside disposable fixtures. Submit the absolute script path.',
                                  'Use ISOLATED for local tests. Production evidence requires a trusted adapter.',
                                  'For readback, freeze one script with separate primary and read-only modes. Both receipts must name that exact script path and digest, with the active challenge in both commands.',
                                  'For readback, verify that the test preserves authorized raw evidence for each observation before cleanup, including any required before and after states. An exit code cannot supply these values. If the reviewer cannot inspect them later, stop before execution.',
@@ -831,7 +832,8 @@ def project_guide(stage, result, candidate_worktree=None):
         info['constraints']=['Use the actual active challenge. Never repeat a write for evidence. Check the existing next action first.',
            'Record separate native primary and reviewer runs in chronological order. Sign no result for another actor.',
            'For readback use the frozen script and challenge for both commands. The independent reviewer must inspect originals in read-only mode.',
-           'Two invocations of the same script are a rerun, not independent measurements. Keep raw private files distinct.']
+           'Two invocations of the same script are a rerun, not independent measurements. Keep raw private files distinct.',
+           'Write the raw evidence and receipts to their final private paths. Verify that admission names those exact paths. Copies do not replace the admitted paths.']
     if stage in ('run','admit'):
         info.update(_evidence_form(stage,target))
     return info
@@ -851,7 +853,7 @@ def _evidence_form(stage,target):
                     runs=dict(primary=None,readback=None),readback=None,
                     execution=dict(command=None,startedAt=None,finishedAt=None,exitCode=None))),
                     paired='For a rerun replace proof.readback with observations (file with v=1, challenge and observations by branch). Add count=2, replay (reviewer output path) and extracts (control and variant, each a pair of distinct matching raw excerpts) to execution.',
-                    paths='Use absolute paths for raw outputs, observations and both receipt files. Use the real primary receipt for execution.')
+                    paths='Use the final durable private absolute paths for raw outputs, observations and both receipt files. Use the real primary receipt for execution.')
     raise ValueError('UNKNOWN_EVIDENCE_FORM')
 
 
