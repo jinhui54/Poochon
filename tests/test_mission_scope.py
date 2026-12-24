@@ -29,7 +29,7 @@ class MissionScopeTest(unittest.TestCase):
         result, _ = self.project(verify=self.evidence(plan, challenge, good=True))
         return challenge, result
 
-    def _measurement_fixture(self, *, another_failure=False):
+    def _measurement_fixture(self, *, another_failure=False, same_case_failure=False):
         from datetime import timedelta
 
         old = self.scope([self.entry('pickup', 'C01')])
@@ -51,7 +51,12 @@ class MissionScopeTest(unittest.TestCase):
         first_view, _ = admit(first, False)
         failed_pin = first_view['action']['pin']
         self.clock += timedelta(seconds=1)
-        revision = self.plan('pickup', method='CONTROLLED_COMPARISON', rev=2)
+        if same_case_failure:
+            other = self.plan('pickup', method='CONTROLLED_COMPARISON', rev=2)
+            other['script'] = self.write('unrelated-failure.py', b'actual result still does not match')
+            admit(other, False)
+            self.clock += timedelta(seconds=1)
+        revision = self.plan('pickup', method='CONTROLLED_COMPARISON', rev=3 if same_case_failure else 2)
         revision['script'] = self.write('measure-after.py', b'not any(row.executed for row in entries)')
         current, corrected = admit(revision, True)
         if another_failure:
@@ -107,6 +112,19 @@ class MissionScopeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.project(register_scope=removed, review_witness='b' * 64)
         self.assertEqual(old, self.state)
+
+    def test_correction_preserves_another_failure_on_the_same_obligation(self):
+        from datetime import timedelta
+
+        payload, _ = self._measurement_fixture(same_case_failure=True)
+        fixed, _ = self.project(register_scope=payload, review_witness='a' * 64)
+        row, = fixed['obligations']
+        self.assertEqual(('FAIL', 'CONFLICT'), (fixed['verdict'], row['reason']))
+        self.assertEqual(['FAIL', 'FAIL', 'PASS'], [item['decision'] for item in row['receipts']])
+        self.assertEqual('MEASUREMENT_ERROR', row['receipts'][0]['disposition'])
+        self.assertNotIn('disposition', row['receipts'][1])
+        self.clock += timedelta(seconds=61)
+        self.assertEqual('FAIL', self.project()[0]['verdict'])
 
     def test_measurement_correction_requires_unchanged_oracle_exact_excerpts_and_reviewer(self):
         payload, _ = self._measurement_fixture()

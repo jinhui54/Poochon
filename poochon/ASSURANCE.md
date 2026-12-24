@@ -107,6 +107,17 @@ For a requested private local copy, add `--export-report PRIVATE_DIRECTORY` with
 
 After formal scope registration, free-text report material appears under historical supplemental records. The current tests, findings, blockers and next action come from the Mission itself. The evidence timeline credits execution to the host, independent decisions to the reviewer, and admission and aggregation to the Public Client. A saved design receipt can describe historical Private QI work without a new request.
 
+## Correct an admitted measurement error
+
+A later pass leaves a previous failure in force until the assigned independent reviewer confirms the first measurement was wrong. Use this correction only for a proven error in an isolated measurement. Keep the candidate, business requirement, scope and oracle exactly as frozen.
+
+1. Compare the original failed evidence and its frozen script. Confirm the measurement error from both the primary and independent originals. Identify every failed assertion affected by the error. Preserve any separate product failure. If evidence is missing or the discrepancy remains unexplained, keep the conflict or the check unverified.
+2. Independently freeze the corrected measurement in the next obligation revision against the same business expectation. Check the resulting proof independently. If that exact matching proof is already admitted and current, reuse the proof and do not run the test again.
+3. Use the existing native `--register-scope` handoff as the assigned reviewer. Copy the current scope exactly. Change only `revision`, `previous`, `reason` and append one entry to `measurementCorrections`. Include `kind` as `TEST_MEASUREMENT_ERROR`, `obligation`, the exact admitted `failure` and `replacement` pins, the exact failed `assertions`, `reason`, and `evidence`. In `evidence`, give verifiable single-line excerpts from the two frozen scripts as `originalScript` and `replacementScript`, and observations from the original raw records as `primary` and `independent`. Quote observations separately from the protocol markers. The replacement proof must have been frozen and independently reviewed by the reviewer submitting the correction.
+4. Cold-read the original Mission through its owner session. Show the original fail, the confirmed test measurement issue, current effective evidence and any remaining failure. Expired or unavailable proof cannot establish a current pass. Keep prior reports and receipts.
+
+Use the existing finding process for a confirmed product defect. Test implementation errors and environment errors that prevent a valid measurement belong to execution failure evidence. Evidence insufficiency leaves a check unverified. Conflicting admitted evidence requires independent resolution. A requirement or oracle change belongs to a newly reviewed scope and cannot correct a failure under the original requirement.
+
 ## Add another check to a completed comparison
 
 When the user asks to check an additional risk or cover a missing obligation in the same task, cold-read the original Mission. Keep its request, candidate, reviewer and prior reports. Use the existing reviewer and host-native tools. If the business requirement changes, obtain a new independent review. If the business code changes, retest that candidate against the original design first. Additional coverage uses local review with no new Remote QI dispatch.
