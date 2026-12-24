@@ -21,8 +21,8 @@
         "qa-report"
       ],
       "source": {
-        "source": "github",
-        "repo": "jinhui54/Poochon",
+        "source": "url",
+        "url": "https://github.com/jinhui54/Poochon.git",
         "ref": "claude-plugin",
         "sha": "75034a506dfc573291b5c019a178f51e55130586"
       }

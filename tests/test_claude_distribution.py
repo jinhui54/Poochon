@@ -70,6 +70,11 @@ class LocalOnly(unittest.TestCase):
         self.assertEqual(plugin["network"], {"hosts": []})
         self.assertIn("./hosts/claude/hooks/local-only.json", plugin["hooks"])
         self.assertEqual([p["name"] for p in market["plugins"]], [plugin["name"]])
+        # A "github" source makes `claude plugin update` use SSH and fail for people without a GitHub key.
+        live = json.loads((ROOT.parents[1] / ".claude-plugin/marketplace.json").read_text())["plugins"][0]["source"]
+        self.assertEqual(live["url"], "https://github.com/jinhui54/Poochon.git")
+        self.assertRegex(live["sha"], "^[0-9a-f]{40}$")
+        self.assertEqual({k: v for k, v in live.items() if k != "sha"}, market["plugins"][0]["source"])
 
 
 if __name__ == "__main__":
