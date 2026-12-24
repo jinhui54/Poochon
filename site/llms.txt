@@ -34,7 +34,10 @@ One Poochon, multiple coding agents. Free Open Alpha. No Poochon account require
 - [P04.14 install guide and checksums](https://poochon.lynxworks.ai/preview-3.3-p04.14/#install)
 - [Official Codex Kit](https://poochon.lynxworks.ai/preview-3.3-p04.14/poochon-kit.zip)
 - [GitHub P04.14 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.14)
-- [Download help and feedback](https://poochon.lynxworks.ai/access.html)
+- [Download help and local feedback draft](https://poochon.lynxworks.ai/access.html#feedback)
+- [Public feedback and installation issues](https://github.com/jinhui54/Poochon/issues/new/choose)
+- Support email: [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai)
+- [Private security reports](https://github.com/jinhui54/Poochon/security/advisories/new)
 
 Use signed-in Codex on macOS with Python 3.10+ and a trusted local Git project for checks. Use the installation prompt on the official site. Codex can retrieve the release kit or use a verified download. Install for the current user or one project, never both. Confirm the loaded Skill separately. If necessary, reopen the project.
 - [Stable release](https://github.com/jinhui54/Poochon/releases/latest)

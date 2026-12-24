@@ -1,0 +1,45 @@
+name: Feature Request
+description: Suggest an improvement to a Poochon workflow.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Keep private source code, credentials, sensitive logs and customer data out of the title and request. Describe the workflow with invented examples if needed.
+
+        For a potential vulnerability or privacy exposure, [report privately](https://github.com/jinhui54/Poochon/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Poochon version
+      description: Enter the release tag or plugin version if you have tried Poochon. Enter Not tried yet if this is a new workflow.
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host and operating system
+      description: Which coding agent and operating system do you use or plan to use?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What are you trying to do today?
+      description: Describe your workflow, where it gets difficult and any workaround you use.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What would you like to happen?
+      description: Describe the result that would help and why.
+    validations:
+      required: true
+  - type: checkboxes
+    id: public-content
+    attributes:
+      label: Public report
+      options:
+        - label: I checked that my issue contains no private source code, credentials, sensitive logs or customer data.
+          required: true

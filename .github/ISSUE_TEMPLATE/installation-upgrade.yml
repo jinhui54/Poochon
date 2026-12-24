@@ -1,0 +1,52 @@
+name: Installation / Upgrade Issue
+description: Report a problem installing, updating or loading Poochon.
+title: "[Install] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Keep private source code, credentials, sensitive logs and customer data out of the title and report. Describe prompts and errors in your own words if they reveal private details.
+
+        For a potential vulnerability or privacy exposure, [report privately](https://github.com/jinhui54/Poochon/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Poochon version
+      description: Enter the release or plugin version you tried to install, plus the previous version for an upgrade. Enter Unknown if the version was unavailable.
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host and operating system
+      description: Include your coding agent, its version if known, and your operating system.
+      placeholder: Claude Code, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you try?
+      description: Say whether you were installing or upgrading, where you got Poochon and what steps you took.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Where did you get stuck?
+      description: Describe what you saw and the step where it happened.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: checkboxes
+    id: public-content
+    attributes:
+      label: Public report
+      options:
+        - label: I checked that my issue contains no private source code, credentials, sensitive logs or customer data.
+          required: true

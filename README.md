@@ -79,7 +79,13 @@ Ask for a local check using the project’s existing tools. Review any informati
 
 Activity sharing is off by default. [See what it sends and how to turn it off](INSTALL.md#optional-activity-sharing). Poochon is free to use with Codex. Client usage sharing can be turned on or off without affecting normal quality work. A random installation ID is reused across projects. Service authentication uses a separate revocable credential. Code, paths, raw inputs and evidence remain local. Only necessary request safety and ledger data are sent by the service. Optional website statistics use a separate browser ID and, after consent, may send a coarse channel from an allowlisted `?src` value without the page address.
 
-To exit, follow [removal instructions](INSTALL.md). Review saved evidence separately. For support, email [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai). You can [copy a local feedback note](https://poochon.lynxworks.ai/access.html#feedback) and send it yourself. Leave out source code, sensitive information from logs, credentials, and customer data.
+To exit, follow [removal instructions](INSTALL.md). Review saved evidence separately.
+
+## Feedback and contributions
+
+[Open a GitHub issue](https://github.com/jinhui54/Poochon/issues/new/choose) for a public report or email [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai) for support. The [website feedback note](https://poochon.lynxworks.ai/access.html#feedback) stays in your browser until you share it. Include the Poochon version, host and expected and actual behavior. Leave out source code, credentials, sensitive logs and customer data. Use the [private security reporting channel](https://github.com/jinhui54/Poochon/security/advisories/new) for vulnerabilities.
+
+See [contribution guidelines](CONTRIBUTING.md) for feedback, documentation changes and pull requests.
 
 ## Reuse a local test plan in Codex
 

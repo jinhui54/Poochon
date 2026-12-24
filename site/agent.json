@@ -86,5 +86,11 @@
     {"url": "https://poochon.lynxworks.ai/qa-report.html", "scope": "Historical failure and repair retest; broader release status remained partial."},
     {"url": "https://poochon.lynxworks.ai/checkout.html", "scope": "Historical independent checkout review using an isolated database and a payment stub."}
   ],
+  "support": {
+    "feedback": "https://poochon.lynxworks.ai/access.html#feedback",
+    "publicIssues": "https://github.com/jinhui54/Poochon/issues/new/choose",
+    "email": "Jarvis@lynxworks.ai",
+    "privateSecurityReports": "https://github.com/jinhui54/Poochon/security/advisories/new"
+  },
   "privacy": "https://poochon.lynxworks.ai/access.html#usage"
 }
