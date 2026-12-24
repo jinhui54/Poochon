@@ -14,7 +14,7 @@ import subprocess
 from urllib.parse import quote, urlsplit
 
 
-BUILD = "r2.3-preview.3.3-p04.14"
+BUILD = "r2.3-preview.3.3-p04.15"
 SKILL_FILES = ("SKILL.md", "ASSURANCE.md", "room.py", "session.py", "display.py", "check.py", "obligations.py")
 CLAUDE_PLUGIN_FILES = (
     ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".claude-plugin/icon.png",
@@ -709,6 +709,8 @@ def main():
     op = project.add_mutually_exclusive_group(required=True)
     op.add_argument('--guide',choices=('start','scope','freeze','run','admit','report','recovery'),
                     help='Show local input shapes with no answers. Add --mission for the current owner binding.')
+    project.add_argument('--prepare-scope', metavar='BINDING',
+                         help='With --guide scope, prepare reviewer-authored JSON from stdin for a separate witnessed submission.')
     op.add_argument('--discover',action='store_true',help='Read bounded history metadata for this exact local project')
     op.add_argument('--begin', action='store_true', help='Read the actual request on stdin')
     op.add_argument('--continue', dest='reopen', action='store_true')
@@ -837,6 +839,11 @@ def main():
                           "Use the host's normal permission flow for local QA records. In this conversation, "
                           "check for an existing Mission before trying to register again.", file=sys.stderr)
                     return 2
+            if isinstance(exc, session.EvidenceRecordError):
+                print("NOT_VERIFIED. EVIDENCE_INCOMPLETE. " + str(exc)
+                      + " The reviewer must verify the original records. Do not edit them or repeat the operation automatically.",
+                      file=sys.stderr)
+                return 2
             if isinstance(exc, session.ReviewInputError):
                 print("NOT_VERIFIED. REVIEW_INPUT_INVALID. " + str(exc)
                       + " The reviewer should correct the input format, keep the original expectations and check the receipt before resubmitting. No new run or user approval is needed.", file=sys.stderr)

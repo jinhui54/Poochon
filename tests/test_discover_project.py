@@ -64,6 +64,8 @@ class ProjectDiscoveryTest(unittest.TestCase):
         view=self.cli(NEW,'--discover')
         self.assertEqual((view['status'],view['verdict'],view['remote']),
                          ('PROJECT_DISCOVERY','NOT_VERIFIED','NOT_CALLED'))
+        self.assertIn('Discovery did not verify the outcome',view['verdictBoundary'])
+        self.assertIn('original report',view['verdictBoundary'])
         self.assertEqual({row['mission'] for row in view['missions']},
                          {first['mission'],second['mission']})
         self.assertEqual({row['access'] for row in view['missions']},{'DISCOVERY_ONLY'})
@@ -190,6 +192,33 @@ class ProjectDiscoveryTest(unittest.TestCase):
         self.assertIsNotNone(rows[0]['createdAt'])
         self.assertIsNone(rows[1]['createdAt'])
         self.assertEqual([row['mostRecent'] for row in rows],['UNKNOWN','UNKNOWN'])
+
+    def test_discovery_counts_are_records_not_a_correction_decision(self):
+        opened=self.open()
+        state=Path(opened['request']).parent/'runs.json'
+        scope={'target':opened['candidate'],'design':'b'*64,'obligations':[{'id':'case-a'},{'id':'case-b'}]}
+        # Discovery can see record metadata but cannot authenticate correction evidence.
+        correction=dict(obligation='case-a',failure='1'*64,replacement='2'*64,
+                        reason='Private measurement details',evidence={'primary':'private quote'})
+        rows=[]
+        for case,rev,decision,pin in [('case-a',1,'FAIL','1'),('case-a',2,'PASS','2'),('case-b',1,'FAIL','3')]:
+            rows.append(dict(anchor=dict(target=opened['candidate'],design='b'*64,scopePin='a'*64),
+                             plan=dict(obligation=dict(id=case,revision=rev)),
+                             proofs=[dict(decision=decision,pin=pin*64)]))
+        state.write_text(json.dumps(dict(v=1,runs=[],businessObligations=rows,scopeLedger=[
+            dict(pin='a'*64,scope=scope),dict(pin='c'*64,scope=dict(scope,measurementCorrections=[correction]))])))
+        before=state.read_bytes(),state.stat().st_mtime_ns
+        for actor in (NEW,OWNER):
+            view=self.cli(actor,'--discover')
+            row=view['missions'][0]
+            self.assertEqual(row['currentVerdict'],'NOT_VERIFIED')
+            self.assertEqual(row['recordedFailure'],'RECORDED')
+            self.assertEqual(row['currentFormalRecords'],dict(passCount=0,failCount=1,conflictCount=1,openCount=0))
+            self.assertIn('corrections',view['verdictBoundary'])
+            self.assertIn('conflicting records',view['verdictBoundary'])
+            for value in ('Private measurement details','private quote','case-a','1'*64):
+                self.assertNotIn(value,json.dumps(view))
+        self.assertEqual(before,(state.read_bytes(),state.stat().st_mtime_ns))
 
     def test_current_formal_records_do_not_inherit_old_failure_as_current(self):
         opened=self.open()

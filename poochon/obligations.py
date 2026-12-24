@@ -91,19 +91,32 @@ def _fields(values, predicate):
             and all(_id(key) and predicate(value) for key, value in values.items()))
 
 
+def _review_keys(value, label, required, optional=()):
+    """Name only fields defined here. Unknown input keys and values stay private."""
+    if type(value) is not dict:
+        raise session.ReviewInputError(label + ' must be a JSON object.')
+    missing = set(required) - value.keys()
+    if missing:
+        raise session.ReviewInputError(label + ' requires ' + ', '.join(sorted(missing)) + '.')
+    if value.keys() - set(required) - set(optional):
+        raise session.ReviewInputError(label + ' has unexpected fields. Check the current guide and remove extras.')
+
+
 def _freeze(value, target, request, design, reviewer, operator, current, now):
     freeze = _load(value)
     keys = {'v', 'target', 'request', 'design', 'obligation', 'source', 'script', 'oracle'}
-    require(keys <= freeze.keys() <= keys | {'requiredObligations', 'sourceArtifact', 'steps'})
+    _review_keys(freeze, 'Freeze input', keys, ('requiredObligations', 'sourceArtifact', 'steps'))
     require(freeze['target'] == target and freeze['request'] == request and freeze['design'] == design)
 
     obligation = freeze['obligation']
-    require(set(obligation) == {'id', 'revision', 'sourceRefs', 'objective', 'risk', 'scope',
-                                'applicability', 'prerequisites', 'dependencies', 'required',
-                                'method', 'evidencePolicy'})
+    _review_keys(obligation, 'obligation', ('id', 'revision', 'sourceRefs', 'objective', 'risk', 'scope',
+                                           'applicability', 'prerequisites', 'dependencies', 'required',
+                                           'method', 'evidencePolicy'))
+    if not _text(obligation['scope'], 4):
+        raise session.ReviewInputError('obligation.scope requires a business boundary of 4–1500 characters.')
     require(_id(obligation['id']) and type(obligation['revision']) is int and obligation['revision'] > 0
             and type(obligation['required']) is bool
-            and all(_text(obligation[key], 4) for key in ('objective', 'risk', 'scope')))
+            and all(_text(obligation[key], 4) for key in ('objective', 'risk')))
     _input_fields(obligation, 'obligation', complete=True)
     applies = obligation['applicability']
     require(set(applies) == {'status', 'reason'} and _text(applies['reason'], 4)
@@ -112,12 +125,17 @@ def _freeze(value, target, request, design, reviewer, operator, current, now):
     policy = obligation['evidencePolicy']
     if type(policy) is not dict or policy.get('environment') not in ENVIRONMENTS:
         raise session.ReviewInputError('obligation.evidencePolicy.environment ' + INPUT_FORMAT['environment'])
-    require(set(policy) == {'environment', 'evidence', 'maxAgeSeconds'}
-            and policy['evidence'] == METHODS[obligation['method']]
-            and type(policy['maxAgeSeconds']) is int and 1 <= policy['maxAgeSeconds'] <= 86400)
+    _review_keys(policy, 'obligation.evidencePolicy', ('environment', 'evidence', 'maxAgeSeconds'))
+    if policy['evidence'] != METHODS[obligation['method']]:
+        raise session.ReviewInputError('obligation.evidencePolicy.evidence must match the registered method. '
+                                       'Use ' + METHODS[obligation['method']] + '.')
+    if type(policy['maxAgeSeconds']) is not int or not 1 <= policy['maxAgeSeconds'] <= 86400:
+        raise session.ReviewInputError('obligation.evidencePolicy.maxAgeSeconds must be an integer from 1 to 86400.')
     source = freeze['source']
-    require(set(source) == {'file', 'sha256', 'answer'} and _text(source['answer'], 12, 2000)
-            and not Path(source['file']).is_absolute()
+    _review_keys(source, 'source', ('file', 'sha256', 'answer'))
+    if not _text(source['answer'], 12, 2000):
+        raise session.ReviewInputError('source.answer requires a rationale of 12–2000 characters.')
+    require(not Path(source['file']).is_absolute()
             and re.fullmatch('[0-9a-f]{64}', source['sha256']) is not None
             and current(source=source, clean=True) == target)
 
@@ -240,6 +258,11 @@ def _professional_input(scope):
             require(definition['requirementIds'])
 
 
+SCOPE_REQUIRED = ('v', 'target', 'request', 'design', 'revision', 'previous', 'reason', 'obligations')
+SCOPE_OBLIGATIONS = 'Supply obligations as a list of 1–64 items. Give each its own reason and business scope.'
+SCOPE_REASON = ('The top-level reason must explain why this scope is needed or has changed. '
+                'Use 4–1500 characters and exclude surrounding spaces when counting the minimum.')
+
 INPUT_FORMAT = {
     'environment': 'Use ISOLATED for isolated tests or PRODUCTION for production. Keep the actual environment. A label cannot authorize execution.',
     'method': 'Choose an exact method name from the current guide. Keep its evidence requirements.',
@@ -279,13 +302,15 @@ def _input_fields(item, index, *, complete=False):
 
 def _scope_input(value):
     scope = _load(value)
-    keys = {'v', 'target', 'request', 'design', 'revision', 'previous', 'reason', 'obligations'}
-    require(keys <= scope.keys() <= keys | {'legacyDisposition','frozenPlans','findings','professional','measurementCorrections'})
+    if not _text(scope.get('reason'), 4):
+        raise session.ReviewInputError(SCOPE_REASON)
+    _review_keys(scope, 'Scope', SCOPE_REQUIRED,
+                 ('legacyDisposition','frozenPlans','findings','professional','measurementCorrections'))
     require(type(scope['target']) is dict and set(scope['target']) == {'commit', 'tree'}
             and all(_text(value, 40, 64) and re.fullmatch('[0-9a-f]{40}|[0-9a-f]{64}', value)
                     for value in scope['target'].values())
             and all(_digest(scope[key]) for key in ('request', 'design'))
-            and type(scope['revision']) is int and scope['revision'] > 0 and _text(scope['reason'], 4))
+            and type(scope['revision']) is int and scope['revision'] > 0)
     previous = scope['previous']
     require(previous is None or _digest(previous))
     legacy = scope.setdefault('legacyDisposition', None)
@@ -298,10 +323,12 @@ def _scope_input(value):
     fields = {'id', 'objective', 'risk', 'sourceRefs', 'scopeStatus', 'reason', 'case'}
     optional = {'environment', 'method', 'prerequisites', 'dependencies', 'steps', 'oracle', 'evidenceRequirements',
                 'reuse', 'definition'}
-    require(type(obligations) is list and 1 <= len(obligations) <= 64)
+    if type(obligations) is not list or not 1 <= len(obligations) <= 64:
+        raise session.ReviewInputError(SCOPE_OBLIGATIONS)
     for index,item in enumerate(obligations):
-        if not (type(item) is dict and fields <= item.keys() <= fields | optional):
-            raise session.ReviewInputError(f'obligations[{index}] Check required keys and remove extra fields. Use project --guide scope.')
+        _review_keys(item, f'obligations[{index}]', fields, optional)
+        if not _text(item['reason'], 4):
+            raise session.ReviewInputError(f'obligations[{index}].reason needs 4–1500 characters explaining its scope status.')
         _input_fields(item,f'obligations[{index}]')
         # Give actionable guidance on an incomplete submitted plan without
         # requiring optional design fields for a draft or an older record.
@@ -316,7 +343,7 @@ def _scope_input(value):
             raise session.ReviewInputError(f'obligations[{index}] Missing ' + ', '.join(sorted(missing))
                                            + '. Use project --guide scope for field rules.')
         case = item['case']
-        require(_id(item['id']) and all(_text(item[key], 4) for key in ('objective', 'risk', 'reason'))
+        require(_id(item['id']) and all(_text(item[key], 4) for key in ('objective', 'risk'))
                 and item['scopeStatus'] in SCOPE_STATUSES
                 and type(case) is dict and set(case) == {'id', 'type'}
                 and isinstance(case['id'], str) and re.fullmatch('[A-Za-z][A-Za-z0-9_.:-]{0,63}', case['id'])
@@ -340,11 +367,15 @@ def _scope_input(value):
     require(type(plans) is dict and plans.keys() <= by_id.keys())
     for identity, conditions in plans.items():
         item = by_id[identity]
-        require(type(conditions) is dict and set(conditions) == {'failWhen','blockWhen'}
-                and all(conditions[key] and _steps(conditions[key]) for key in conditions)
-                and item['scopeStatus'] in ('REQUIRED','OPTIONAL')
+        _review_keys(conditions, 'Frozen plan', ('failWhen', 'blockWhen'))
+        for field in ('failWhen', 'blockWhen'):
+            if not conditions[field] or not _steps(conditions[field]):
+                raise session.ReviewInputError('Frozen plan ' + field + ' needs 1–16 strings of 4–500 characters.')
+        if not item.get('steps') or not item.get('evidenceRequirements'):
+            raise session.ReviewInputError('Each frozen case needs nonempty steps and evidenceRequirements.')
+        require(item['scopeStatus'] in ('REQUIRED','OPTIONAL')
                 and item.get('environment') in ENVIRONMENTS and item.get('method') in METHODS
-                and item.get('steps') and item.get('evidenceRequirements') and 'prerequisites' in item and 'dependencies' in item)
+                and 'prerequisites' in item and 'dependencies' in item)
         method = METHODS[item['method']]
         oracle = item.get('oracle', {})
         boolean = lambda value: type(value) is bool
@@ -785,9 +816,16 @@ def _admit(row, value, target, current, now):
     receipt = value['proof']
     policy = row['plan']['obligation']['evidencePolicy']
     paired = policy['evidence'] == 'INDEPENDENT_RERUN'
-    require(set(receipt) - {'failureKind'} == {'raw', 'execution', 'runs', 'review', 'gaps'}
-            | ({'observations'} if paired else {'readback'}))
-    require(all(_text(receipt[key], 10) for key in ('review', 'gaps')))
+    _review_keys(receipt, 'proof', ('raw', 'execution', 'runs', 'review', 'gaps',
+                                    'observations' if paired else 'readback'), ('failureKind',))
+    _review_keys(receipt['runs'], 'proof.runs', ('primary', 'readback'))
+    execution_fields = ('command', 'startedAt', 'finishedAt', 'exitCode')
+    if paired:
+        execution_fields += ('count', 'replay', 'extracts')
+    _review_keys(receipt['execution'], 'proof.execution', execution_fields)
+    for field in ('review', 'gaps'):
+        if not _text(receipt[field], 10):
+            raise session.ReviewInputError('proof.' + field + ' requires 10–1500 characters. Use the existing evidence.')
     proof = dict(raw=session.snapshot(receipt['raw']), execution=receipt['execution'],
                  runs={key: session.snapshot(path) for key, path in receipt['runs'].items()},
                  review=receipt['review'], gaps=receipt['gaps'], checkedAt=now.isoformat())
@@ -795,7 +833,6 @@ def _admit(row, value, target, current, now):
         proof.update(observations=session.snapshot(receipt['observations']),
                      replay=session.snapshot(receipt['execution']['replay']))
     else:
-        require(set(proof['execution']) == {'command', 'startedAt', 'finishedAt', 'exitCode'})
         proof['readback'] = session.snapshot(receipt['readback'])
     _, decision, observed_at, _ = _observed(row, proof, target, current)
     if 'failureKind' in receipt:

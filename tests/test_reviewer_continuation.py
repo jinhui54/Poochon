@@ -253,6 +253,91 @@ class ReviewerContinuationTest(unittest.TestCase):
         self.assertNotIn('inputGuide', self.cli(OWNER, '--continue', '--mission', self.mission))
         self.assertNotIn(b'inputGuide', self.state.read_bytes())
 
+    def test_bound_scope_preparation_keeps_decisions_and_registration_separate(self):
+        guide = self.assignment["inputGuide"]
+        cmd = shlex.split(guide["prepareCommand"])
+        opts = cmd[cmd.index("project")+1:]
+        original = self.state.read_bytes()
+        row = dict(id="retained", case=dict(id="saved", type="PERSISTENCE"),
+                   objective="Verify saved changes after reopening.", risk="Stored values could be lost.",
+                   sourceRefs=["request:changes"], scopeStatus="REQUIRED", reason="Must persist on refresh.")
+        business = dict(reason="Independent review of persistence.", obligations=[row])
+        for actor, value in [(OTHER, business), (ORIGINAL, dict(business, revision=7)),
+                             (ORIGINAL, dict(business, reason=None)), (ORIGINAL, {}),
+                             (ORIGINAL, dict(business, obligations=[]))]:
+            self.cli(actor, *opts, input_text=json.dumps(value), expected=2, diagnostic="REVIEW_INPUT_INVALID")
+        self.assertEqual(original, self.state.read_bytes())
+        draft = self.cli(ORIGINAL, *opts, input_text=json.dumps(business))
+        self.assertEqual(draft["status"], "DRAFT_ONLY")
+        self.assertEqual(draft["verdict"], "NOT_VERIFIED")
+        self.assertEqual(original, self.state.read_bytes())
+        path = Path(draft["draft"]["path"])
+        self.addCleanup(path.unlink, missing_ok=True)
+        self.assertEqual(path.resolve(strict=True), path)
+        self.assertFalse(path.stat().st_mode & 0o077)
+        fixed = {k:guide['template'][k] for k in guide['preparedFields']}
+        self.assertEqual(json.loads(path.read_bytes()), dict(fixed, **business))
+        self.assertEqual(draft['draft']['sha256'], base.sha256(path))
+        command = shlex.split(draft['command'])
+        args = command[command.index('project')+1:]
+        denied = self.cli(ORIGINAL, *args, host_actor=OTHER)
+        self.assertEqual(denied['verdict'], 'NOT_VERIFIED')
+        self.assertEqual(original, self.state.read_bytes())
+        result = self.cli(ORIGINAL, *args, host_actor=ORIGINAL)
+        self.assertEqual(result['businessObligations']['action']['status'], 'REGISTERED')
+        cold = self.cli(OWNER, '--continue', '--mission', self.mission)
+        self.assertEqual(cold['businessObligations']['scope']['revision'], 1)
+        self.assertEqual(cold['businessObligations']['admittedCount'], 0)
+
+    def test_scope_requires_top_level_reason_and_real_input_path_without_leaking_details(self):
+        current = self.cli(OWNER, '--current-report', '--mission', self.mission)
+        scope = dict(v=1, target=self.target, request=current['requestSha256'], design=current['obligationDesign'],
+                     revision=1, previous=None, reason='Review the requested private behavior.',
+                     obligations=[dict(id='retained', case=dict(id='saved', type='PERSISTENCE'),
+                         objective='Verify saved changes after reopening.', risk='Stored values could be lost.',
+                         sourceRefs=['request:private_marker'], scopeStatus='REQUIRED',
+                         reason='The saved value should persist.')])
+        good = self.payload('private_marker.json', scope)
+        parent_link = self.root/'private_alias'
+        parent_link.symlink_to(good.parent, target_is_directory=True)
+        link = self.root/'private_link.json'
+        link.symlink_to(good)
+        before = self.state.read_bytes()
+
+        def reject(path, field):
+            result = subprocess.run([sys.executable, '-EsB', str(self.host), 'project', '--register-scope',
+                                     str(path), '--request', str(self.request), '--mission', self.mission,
+                                     '--host-witness', base.sha256(good if field == 'real absolute path' else path)],
+                                    cwd=self.repo, env=dict(self.env, CODEX_THREAD_ID=ORIGINAL,
+                                    FIXTURE_NATIVE_ACTOR=ORIGINAL), capture_output=True, text=True, timeout=20)
+            self.assertEqual(before, self.state.read_bytes())
+            self.assertEqual(result.returncode, 2, result.stdout)
+            self.assertFalse(result.stdout)
+            self.assertIn('REVIEW_INPUT_INVALID', result.stderr)
+            self.assertIn(field, result.stderr)
+            for secret in (str(self.root), 'private_', 'saved changes', 'private behavior', self.mission):
+                self.assertNotIn(secret, result.stderr)
+
+        for i, value in enumerate((None, '', '   ', 'abc', 5, 'a'*1501)):
+            with self.subTest(reason=i):
+                reject(self.payload(f'invalid-{i}.json', dict(scope,reason=value)), 'top-level reason')
+        with self.subTest(reason='missing'):
+            reject(self.payload('missing.json',{k:v for k,v in scope.items() if k!='reason'}), 'top-level reason')
+        for i, value in enumerate((link, parent_link/good.name, Path('private_marker.json'))):
+            with self.subTest(path=i):
+                reject(value, 'real absolute path')
+        guide = self.cli(OWNER, '--guide', 'scope', '--mission', self.mission)
+        self.assertIn('reason', guide['requiredFields'])
+        self.assertIn('4', guide['fieldRules']['reason'])
+        self.assertIn('real absolute path', guide['instruction'])
+        for alias, canonical in (('/tmp/', '/private/tmp/'), ('/var/', '/private/var/')):
+            self.assertIn(alias, guide['instruction'])
+            self.assertIn(canonical, guide['instruction'])
+        self.assertIsNone(guide['template']['reason'])
+        self.assertEqual(before, self.state.read_bytes())
+        registered = self.review(ORIGINAL,'--register-scope',good,witnessed=True,host_actor=ORIGINAL)
+        self.assertEqual(registered['businessObligations']['scope']['revision'],1)
+
     def test_compact_scope_action_is_optional_and_does_not_mutate_the_record(self):
         current = self.cli(OWNER, '--current-report', '--mission', self.mission)
         named = dict(id='retained', case=dict(id='retained_case', type='PERSISTENCE'),

@@ -513,6 +513,9 @@ def project_discover(root, host, actor):
     store = home/project
     result = dict(status='PROJECT_DISCOVERY',remote='NOT_CALLED',dispatch='NOT_SENT',
                   verdict='NOT_VERIFIED',scope='HISTORICAL_METADATA_ONLY',missions=[],
+                  verdictBoundary='Discovery did not verify the outcome. NOT_VERIFIED applies only to this lookup. '
+                                  'The original report holds the review verdict. Counts describe recorded cases, '
+                                  'including conflicting records. Discovery does not assess corrections or evidence validity.',
                   historyBoundary='History covers this checkout only. If a prior task is missing, reopen its '
                                   'original authorized session and checkout. Shared test definitions do not grant task access.',
                   projectLibrary=_library_names(root,project_key))
@@ -666,6 +669,16 @@ class ReviewInputError(ValueError):
     """Fixed, non-sensitive form guidance. Never include input contents."""
 
 
+class EvidenceRecordError(ValueError):
+    """A missing or invalid observation cannot be repaired by editing a form."""
+
+
+REVIEW_FILE_RULE = ('Use the existing review input file’s real absolute path. '
+                    'On macOS, verify the system alias first. For /tmp/ use /private/tmp/ '
+                    'and for /var/ use /private/var/ when they point to the same approved file. '
+                    'Check every path component, avoid other links and confirm the file digest before submitting.')
+
+
 CODEX_REVIEWER_SELECTION = (
     'Use the independent Codex reviewer’s native thread ID. If the host shows only a task path, '
     'ask that reviewer to return its own host-provided CODEX_THREAD_ID privately with its first reply '
@@ -735,6 +748,58 @@ def _obligation_revision_choices(projection):
     return choices
 
 
+def _prepare_scope(context, root, host, actor):
+    """Assemble a private draft. Only the existing witnessed operation can register it."""
+    from obligations import _scope_input
+    try:
+        data = decode(context.encode(), 16384)
+        require(set(data) == {'v','host','reviewer','mission','requestFile','worktree','fixed'})
+        require(data['host'] == host and re.fullmatch('mission-[a-f0-9]{24}', data['mission']))
+        require(host == 'claude-code' or actor == data['reviewer'])
+        request = Path(data['requestFile'])
+        store = Path.home()/'.poochon'/'requests'/digest(str(root))
+        require(request.is_absolute() and request.resolve(strict=True) == request
+                and request.parent.parent.parent == store and request.parent.name == data['mission']
+                and request.name == 'request.json' and re.fullmatch('[a-f0-9]{64}', request.parent.parent.name))
+        fixed = data['fixed']
+        require(set(fixed) == {'v','target','request','design','revision','previous'})
+        require(sha256(read(request, 1048576)).hexdigest() == fixed['request'])
+        work = Path(data['worktree']) if data['worktree'] else root
+        require(revision_at(root, work, clean=True) == fixed['target'])
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+        raise ReviewInputError('The scope binding does not match this checkout or assignment. Get the current scope guide from the original owner.')
+    try:
+        raw = sys.stdin.buffer.read(65537)
+        require(0 < len(raw) <= 65536)
+        answers = json.loads(raw.decode(), object_pairs_hook=unique)
+        require(type(answers) is dict)
+    except (ValueError, TypeError):
+        raise ReviewInputError('Supply one reviewer JSON object on stdin with unique fields, up to 65536 bytes.')
+    if fixed.keys() & answers.keys():
+        raise ReviewInputError('Supply business fields only. Leave the version, target, request, design, revision and previous pin to the guide.')
+    scope = dict(fixed, **answers)
+    content = wire(scope)
+    if len(content) > 65536:
+        raise ReviewInputError('The bound scope exceeds 65536 bytes. Remove redundant detail without dropping obligations.')
+    _scope_input(scope)
+    # This is a disposable input for the witness, never an execution receipt.
+    directory = Path(tempfile.gettempdir()).resolve(strict=True)
+    require(not directory.is_relative_to(root))
+    with tempfile.NamedTemporaryFile(dir=directory, prefix='poochon-scope-', suffix='.json', delete=False) as draft:
+        draft.write(content)
+    pin = snapshot(draft.name)
+    require(pin['sha256'] == sha256(content).hexdigest())
+    suffix = ['--candidate-worktree', str(work)] if data['worktree'] else []
+    command = project_command('--request', str(request), '--mission', data['mission'], *suffix,
+                              '--register-scope', draft.name, '--host-witness', pin['sha256'], '--review-receipt')
+    if host == 'claude-code':
+        command = 'env POOCHON_OFFLINE=1 ' + command
+    return dict(status='DRAFT_ONLY', verdict='NOT_VERIFIED', dispatch='NOT_SENT', remote='NOT_CALLED',
+                mission=data['mission'], candidate=fixed['target'], draft=pin, command=command,
+                next='Inspect the draft before submitting the exact command as the assigned reviewer. '
+                     'Check the receipt before retrying. Remove only this temporary draft after confirmed registration.')
+
+
 def project_guide(stage, result, candidate_worktree=None):
     """Describe existing inputs. A template is not a plan, authority or an execution receipt."""
     from obligations import CASE_TYPES, METHODS, PRIORITIES, PROFESSIONAL_TYPES, SCOPE_STATUSES
@@ -768,7 +833,7 @@ def project_guide(stage, result, candidate_worktree=None):
         if request and binding['design'] and result.get('reviewer') and not result.get('attachmentGaps'):
             info['commandPattern']=project_command('--request',request,*suffix,operation,'ABSOLUTE_INPUT_FILE',
                                                    '--host-witness','INPUT_SHA256','--review-receipt')
-        info['instruction']='Only the assigned native reviewer may submit. Replace placeholders using original evidence. Use a fresh literal command with the exact input file hash. No authority is granted here.'
+        info['instruction']='Only the assigned native reviewer may submit. Replace placeholders using original evidence. Use a fresh literal command with the exact input file hash. No authority is granted here. ' + REVIEW_FILE_RULE
     if stage in ('scope','freeze'):
         from obligations import ENVIRONMENTS, INPUT_FORMAT
         info['environments']=list(ENVIRONMENTS)
@@ -798,7 +863,22 @@ def project_guide(stage, result, candidate_worktree=None):
                                  'Use P00 or P0 for core risks. For an empty confirmed risk list supply emptyReason.',
                                  'Reuse applicable definitions and test references only. Omit the legacy reuse field.',
                                  'Preserve prior definitions, requirements, risks, failures and scope on a successor.'])
-        info['fieldRules'] = dict(INPUT_FORMAT, requirementChecks=(
+        from obligations import SCOPE_REQUIRED, SCOPE_REASON, SCOPE_OBLIGATIONS
+        info['requiredFields'] = list(SCOPE_REQUIRED)
+        if mission and 'commandPattern' in info:
+            fixed = {k:info['template'][k] for k in ('v','target','request','design','revision','previous')}
+            context = dict(v=1, host=result['host'], reviewer=result['reviewer'], mission=mission,
+                           requestFile=str(request), worktree=str(candidate_worktree) if candidate_worktree else None,
+                           fixed=fixed)
+            info['prepareCommand'] = project_command('--guide','scope','--prepare-scope',wire(context).decode())
+            info['preparedFields'] = list(fixed)
+            info['prepareInstruction'] = ('Pass your own reason, obligations and applicable plan and professional fields '
+                                          'as one JSON object on stdin. Omit preparedFields. This creates a private draft '
+                                          'with an exact command. Inspect it before a separate witnessed submission.')
+        info['fieldRules'] = dict(INPUT_FORMAT, reason=SCOPE_REASON, obligations=SCOPE_OBLIGATIONS,
+            frozenPlans='For each frozen case supply nonempty steps, evidenceRequirements, failWhen and blockWhen. Each list needs 1–16 strings of 4–500 characters.',
+            executableRef='When a tracked test exists, set definition.executableRef to its project-relative file path. In definition.data describe the minimum synthetic inputs. Sharing requires separate owner approval.',
+            requirementChecks=(
             'In definition, map each requirement ID to its own nonempty list of frozen checks, especially when a case covers multiple requirements. '
             'Cover the complete oracle using control.field, variant.field, values.field or claims.field. Use riskChecks for separate risk links.'))
         info['findingTemplate']=dict(id=None,obligation=None,receipt=None,title=None,cause=None)
@@ -821,7 +901,7 @@ def project_guide(stage, result, candidate_worktree=None):
                     evidenceForms={name:_evidence_form(name,target) for name in ('run','admit')},
                     constraints=['Match the independently registered case exactly. Copy its approved criteria, not the observed results.',
                                  'For the selected obligation, keep its recorded revision when the entire frozen plan stays unchanged. Use the next revision for a changed plan. A new obligation starts at 1. Case definition versions are separate.',
-                                 'Use a tracked relative source file, its digest and rationale.',
+                                 'Use a tracked relative source.file, its sha256 and a source.answer rationale of 12–2000 characters.',
                                  'Before freezing, put the script and any required untracked inputs at approved durable private paths outside disposable fixtures. Submit the absolute script path.',
                                  'Use ISOLATED for local tests. Production evidence requires a trusted adapter.',
                                  'For readback, freeze one script with separate primary and read-only modes. Both receipts must name that exact script path and digest, with the active challenge in both commands.',
@@ -863,6 +943,7 @@ def _evidence_form(stage,target):
                     runs=dict(primary=None,readback=None),readback=None,
                     execution=dict(command=None,startedAt=None,finishedAt=None,exitCode=None))),
                     paired='For a rerun replace proof.readback with observations (file with v=1, challenge and observations by branch). Add count=2, replay (reviewer output path) and extracts (control and variant, each a pair of distinct matching raw excerpts) to execution.',
+                    text='proof.review and proof.gaps each need 10–1500 characters. State what was verified and any limits.',
                     paths='Use the final durable private absolute paths for raw outputs, observations and both receipt files. Use the real primary receipt for execution.')
     raise ValueError('UNKNOWN_EVIDENCE_FORM')
 
@@ -874,10 +955,15 @@ def project_entry(args):
     os.umask(0o077)
     root=Path.cwd().resolve()
     host,session=project_host()
+    if getattr(args, 'prepare_scope', None) is not None and args.guide != 'scope':
+        raise ReviewInputError('Use the exact scope preparation command from the assignment.')
     if args.guide:
         require(not any((args.share_usage,args.report_material,args.export_report,args.report_project,
             args.report_task,args.allow_remote,args.design_strategy,args.extension,args.local_review,
             args.brief,args.request,args.review_sha256,args.attachment,args.host_witness)))
+        if getattr(args, 'prepare_scope', None) is not None:
+            require(not args.mission and not args.candidate_worktree and not args.review_receipt)
+            return _prepare_scope(args.prepare_scope, root, host, session)
         if not args.mission:
             require(not args.candidate_worktree)
             return project_guide(args.guide,dict(host=host,candidate=revision_at(root,root)))
@@ -940,6 +1026,15 @@ def project_entry(args):
         session=origin['thread']
         if host!=origin.get('host','Codex'):
             raise ValueError('MISSION_HOST_MISMATCH')
+        if obligation_input:
+            # Explain file selection before either host attributes it to a missing witness.
+            # The witness and snapshot must still check the actual file at submission.
+            try:
+                canonical = obligation_input.is_absolute() and obligation_input.resolve(strict=True) == obligation_input
+            except (OSError, RuntimeError):
+                canonical = False
+            if not canonical or not obligation_input.is_file():
+                raise ReviewInputError(REVIEW_FILE_RULE)
         if host=='claude-code':
             # The parent and reviewer share the same session environment.
             # Resolve the child only from a live, command-bound tool record.
@@ -2463,7 +2558,8 @@ def business_failure_completion(raw, anchor, exit_code):
     marker=b'POOCHON_COMPLETION '
     lines=raw.splitlines()
     records=[line for line in lines if line.startswith(marker)]
-    require(len(records)==1 and lines[-1]==records[0])
+    if len(records)!=1 or lines[-1]!=records[0]:
+        raise EvidenceRecordError('Completed business failures require one final POOCHON_COMPLETION line in both originals. Preserve the outputs. Never append a missing record after execution.')
     record=decode(records[0][len(marker):],8192)
     require(set(record)=={'v','challenge','completed','businessStatus','exitCode'} and
             type(record['v']) is int and record['v']==1 and record['challenge']==digest(anchor) and
@@ -2634,9 +2730,12 @@ def coverage_runs(paths, anchor, raw, replay, execution, now, *, pinned=None, re
         require(ref['path']==paths[kind])
         content=read_ref(ref,65536)
         run=decode(content,65536)
-        require({'v','challenge','candidate','tree','scriptSha256','command','startedAt',
-                 'finishedAt','exitCode','outputSha256'}<=set(run) and run['v']==1 and
-                type(run['exitCode']) is int and run['exitCode'] in (0,1))
+        required={'v','challenge','candidate','tree','scriptSha256','command','startedAt',
+                  'finishedAt','exitCode','outputSha256'}
+        if missing := required - run.keys():
+            raise EvidenceRecordError(kind + ' receipt requires ' + ', '.join(sorted(missing)) + '.')
+        if type(run['exitCode']) is not int or run['exitCode'] not in (0,1):
+            raise EvidenceRecordError(kind + ' receipt has an unsupported exitCode. Keep the real code and check for an interrupted run. Do not claim a business result.')
         require(run['challenge']==digest(anchor) and run['candidate']==anchor['target']['commit'] and
                 run['tree']==anchor['target']['tree'] and run['scriptSha256']==anchor['script']['sha256'] and
                 run['outputSha256']==output['sha256'])

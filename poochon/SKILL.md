@@ -18,7 +18,7 @@ Use the installed room.py and [ASSURANCE.md](ASSURANCE.md) next to this Skill. R
 - **Is this ready to ship?** Check the declared release scope. Distinguish test outcome, remaining risks and delivery advice. Never deploy on that basis.
 - Only an explicit single measurement may use a paired check alone. Give expectation, actual result, evidence and limits. A paired PASS cannot establish release readiness. Use **Optional single calculation** only for a self-contained integer request.
 
-For prior work, run read-only project --discover. History covers this checkout only. Match the task or ask one short question. If missing, reopen the original checkout and authorized session. Never infer loss or start a replacement. Discovery gives no private evidence, identity or execution rights. If unavailable, use an authorized export or approved definitions and explain the gap. Never search other sessions, private history or global memory. Ask only for missing or ambiguous requirements. Never ask users for internal IDs, reviewers or tests.
+For prior work, run read-only project --discover in this checkout. Match the task or ask one short question. If missing, reopen the original checkout and authorized session. Never infer loss or start a replacement. Report recorded counts only. NOT_VERIFIED describes the lookup. Use the authorized report for the outcome. Mixed records alone cannot establish an open defect. Discovery grants no private evidence, identity or execution rights. If unavailable, explain the gap and use an authorized export or approved definitions. Never search other sessions, private history or global memory. Ask only for missing requirements, never for internal IDs, reviewers or tests.
 
 ## Start or continue
 
