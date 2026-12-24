@@ -274,6 +274,7 @@ class ReviewerContinuationTest(unittest.TestCase):
         sessions = self.home / '.codex/sessions/2026/01/02'
         sessions.mkdir(parents=True)
         trace = sessions / ('rollout-isolated-' + ORIGINAL + '.jsonl')
+        trace.touch(mode=0o600)
         header = dict(type='session_meta', payload=dict(id=ORIGINAL))
         invalid = dict(type='response_item', payload=dict(type='custom_tool_call', name='exec',
             call_id='isolated', input='const r=await tools.exec_command({cmd:"private ' +
@@ -780,11 +781,17 @@ class NativeReviewFrameTest(unittest.TestCase):
             current = sessions / ('rollout-one-' + OWNER + '.jsonl')
             extra = sessions / ('rollout-one-' + OWNER + '_unrelated.jsonl')
             extra.write_text('unrelated context, never read')
+            current.touch(mode=0o600)
             current.write_text(json.dumps(dict(type='session_meta', payload=dict(id=OWNER))) + '\n')
             with patch.object(Path, 'home', return_value=home):
                 native = product.session.native_session
                 self.assertEqual(current, native(OWNER)[0])
+                current.chmod(0o620)
+                with self.assertRaises(ValueError):
+                    native(OWNER)
+                current.chmod(0o600)
                 duplicate = sessions / ('rollout-two-' + OWNER + '.jsonl')
+                duplicate.touch(mode=0o600)
                 duplicate.write_bytes(current.read_bytes())
                 with self.assertRaises(ValueError):
                     native(OWNER)
@@ -804,6 +811,8 @@ class NativeReviewFrameTest(unittest.TestCase):
             sessions.mkdir(parents=True)
             first = sessions / ('rollout-one-' + OWNER + '.jsonl')
             resumed = sessions / ('rollout-two-' + OWNER + '_' + OTHER + '.jsonl')
+            first.touch(mode=0o600)
+            resumed.touch(mode=0o600)
             header = json.dumps(dict(type='session_meta', payload=dict(id=OWNER))) + '\n'
             proof = root / 'request.dat'
             proof.write_text('isolated test')
@@ -855,7 +864,12 @@ class NativeReviewFrameTest(unittest.TestCase):
         check = product.session._check_review_interpreter
         for prefix in (python, bound + python, bound + profile + python):
             check(prefix)
-        for prefix in (profile + python, bound + profile[:-1] + ['(version 1)(allow default)'] + python,
+        # Without the env binding, strict interpreter lookup sees the wrapper
+        # itself. Hosts without sandbox-exec reject it during path resolution.
+        missing = sys.platform != 'darwin' and not Path(profile[0]).exists()
+        with self.assertRaises(FileNotFoundError if missing else ValueError):
+            check(profile + python)
+        for prefix in (bound + profile[:-1] + ['(version 1)(allow default)'] + python,
                        bound + profile + ['sh', '-c'] + python, bound + ['HOME=other'] + python,
                        bound + profile + python + ['-c'], ['env', 'POOCHON_OFFLINE=0'] + python):
             with self.subTest(prefix=prefix), self.assertRaises(ValueError):

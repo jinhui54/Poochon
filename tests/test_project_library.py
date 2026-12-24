@@ -345,10 +345,15 @@ class ProjectLibraryTest(unittest.TestCase):
         saved = approved.read_bytes()
         state = self.state.read_bytes()
         (self.repo/'.git/info/attributes').write_text('rules.ini filter=local-fixture\n')
-        self.git('config', 'filter.local-fixture.clean', f'touch "{filtered}"; cat')
 
         def plan():
-            output = self.library('--check-assets')
+            # Git may run clean filters while the fixture updates a racy
+            # index. Monitor only the read-only library command, on every call.
+            self.git('config', 'filter.local-fixture.clean', f'touch "{filtered}"; cat')
+            try:
+                output = self.library('--check-assets')
+            finally:
+                self.git('config', '--unset', 'filter.local-fixture.clean')
             result = output['regressionPlan']
             self.assertEqual(self.git('rev-parse', 'HEAD'), result['candidate'])
             self.assertEqual('TRACKED_REVISION_ONLY', result['basis'])
@@ -371,7 +376,6 @@ class ProjectLibraryTest(unittest.TestCase):
         self.git('update-index', '--no-assume-unchanged', 'rules.ini')
         checkout, case = plan()
         self.assertEqual(('LOCAL_CHANGES', 'NEEDS_REVIEW'), (checkout, case['impact']))
-        self.git('config', '--unset', 'filter.local-fixture.clean')
         commit('Change a tracked dependency without touching the test')
         _, case = plan()
         self.assertEqual('NEEDS_REVIEW', case['impact'])
