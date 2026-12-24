@@ -70,7 +70,7 @@
       <h2 id="independent-ai-code">How do you independently test AI-generated code?</h2>
       <p>Give a separate reviewer the original requirement and a fixed Git revision. Before showing them the implementation or the builder’s tests, ask them to write down what a user should observe. Run a high-risk workflow with test data and record the expected result, actual result and anything that could not be checked.</p>
       <h3 id="passing-tests">Why can tests pass while a feature still fails?</h3>
-      <p>A green run answers the assertions it executed. Daylist’s developer verified API restart and browser reload separately. A supplemental browser check combined them on the same revision and confirmed that the saved title and state survived a full restart. It found no new defect. In a separate edit-access review, the owner could open the editor from one supported view while another supported view lacked the action, despite green CI.</p>
+      <p>A green run answers the assertions it executed. Daylist’s developer verified API restart and browser reload separately. A supplemental browser check combined them on the same revision and confirmed that the saved title and state survived a full restart. It found no new defect. In a separate edit-access review, the edit action was available in the standard view and missing in an alternate view, despite green CI.</p>
       <p>To check persistence locally, save a change, restart the process with the same test database, and read the value through the user-facing view. Repeat for deletion and consider a separate account. Use the report below for the exact historical scope. <a href="./qa-report.html">Read the edit-access report</a> · <a href="./install/">Install Poochon</a></p>
     </section>
 
