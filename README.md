@@ -8,9 +8,7 @@
 - Find bugs missed by existing tests.
 - Get professional QA reports with real test results.
 
-You define what you need. Codex builds it. Poochon verifies it.
-
-**Supported platforms:** Codex and Claude Code (Free Alpha, local checks only), on macOS.
+**Free Alpha:** [Install for Codex on macOS](https://poochon.lynxworks.ai/install/) · [Install for Claude Code 0.11.1](https://poochon.lynxworks.ai/claude-code.html#install). Claude Code installation has been checked on macOS and Linux. The Claude Code plugin runs Local QA with Remote QI disabled.
 
 [See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a historical Poochon comparison on the same app revision. Preview 3.2 did not verify reviewer identity for that comparison. The additional checks passed and found no new bugs.
 
@@ -22,18 +20,18 @@ In an anonymized isolated review, a green CI run coexisted with a missing owner 
 claude plugin install poochon --marketplace jinhui54/Poochon
 ```
 
-Restart Claude Code and say "Use Poochon to check that the change I just committed does what I asked for." This installs from the project's own marketplace, not Anthropic's directory. See [requirements, updates, removal and data](https://poochon.lynxworks.ai/claude-code.html).
+Restart Claude Code and say "Use Poochon to check that the change I just committed does what I asked for." The plugin is distributed through the [Poochon project's own Marketplace](https://github.com/jinhui54/Poochon/blob/main/.claude-plugin/marketplace.json). See [requirements, updates, removal and data](https://poochon.lynxworks.ai/claude-code.html).
 
 **A Poochon verdict is valid only when backed by a current, version-bound Quality Report and admitted independent evidence.** If Claude says Poochon passed and there is no Quality Report for that commit, treat the change as not verified.
 
 Known limits of version 0.11.1:
 
 - If the plugin is disabled or not running, Claude may run other tests and still credit Poochon. This happened once in our testing.
-- Remote test design and a default QA setting for a project are not available.
-- A new session can find earlier checks and approved test cases. Saved cases do not include the business rule, exact values or scripts, so you need to provide those again. To continue a check, return to its original conversation.
+- Remote QI and project-default QA are unavailable in the Claude Code plugin.
+- A new session can list earlier checks and approved test cases. Full execution of a saved case in a new check is unverified. Saved summaries omit the business rule, exact values and scripts. To continue a check, return to its original conversation.
 - A failed check is not counted as a confirmed defect automatically. A report can show 0 confirmed defects after a failure that was later fixed. If one result covers several requirements, all of them can show as failed.
 - Doctor compares installed files with a record inside the plugin. It does not prove where the plugin came from.
-- Tested on one Mac with macOS 15.6.1, Claude Code 2.1.355 and Python 3.14.7. One source test, `test_default_and_offline_do_not_fetch`, fails because its setup does not include the plugin files. The installed plugin passed the same offline check.
+- Public installation was checked on macOS and Linux. The tested Mac used macOS 15.6.1, Claude Code 2.1.355 and Python 3.14.7. Other version combinations are unverified. The source test `test_default_and_offline_do_not_fetch` still fails a Doctor assertion. Installed 0.11.1 was checked offline and made zero network attempts.
 
 ## Start in Codex
 
@@ -57,7 +55,7 @@ Compare the original user requirement with the actual outcome. The report shows 
 - **A pass** applies to the tested behavior, version and environment. It leaves other paths open.
 - **A missing tool, identity or observation** should leave the affected check unverified. Ask for the smallest missing piece before proceeding.
 
-## Scope of this preview
+## Codex preview scope
 
 Poochon uses the tools your Codex environment already has permission to run. A browser check needs an available browser and local app. A database check needs an isolated database. Existing tests can help reproduce behavior. The expectation should come from the requirement, independently of what the code or its tests say.
 
@@ -71,6 +69,8 @@ Check installation, Skill discovery and the first actual test separately. The de
 
 ## Privacy and control
 
+For Claude Code, the plugin sends no data to Poochon. Claude Code itself uses Anthropic’s cloud models and handles what the host reads under the user's Claude terms. See the [Claude Code plugin privacy policy](https://github.com/jinhui54/Poochon/blob/75034a506dfc573291b5c019a178f51e55130586/PRIVACY.md). The optional remote design and client usage sharing described below apply to Codex.
+
 Keep customer records, credentials, production endpoints and real payments out of this trial. Keep raw evidence local and inspect logs and screenshots before sharing any excerpt. Codex has its own data handling and usage terms.
 
 Ask for a local check using the project’s existing tools. Review any information before sharing it with a remote model. No Poochon service key is needed. Existing Codex usage terms apply.
@@ -79,7 +79,7 @@ Activity sharing is off by default. [See what it sends and how to turn it off](I
 
 To exit, follow [removal instructions](INSTALL.md). Review saved evidence separately. For support, email [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai). You can [copy a local feedback note](https://poochon.lynxworks.ai/access.html#feedback) and send it yourself. Leave out source code, sensitive information from logs, credentials, and customer data.
 
-## Reuse a local test plan
+## Reuse a local test plan in Codex
 
 Ask Codex to “Show my test library” in the same project. The original session can preview and approve the full set of frozen case summaries for a check. Review every item. If a single item is private, keep the whole set private.
 

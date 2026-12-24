@@ -10,7 +10,19 @@
     "releaseManifest": "https://github.com/jinhui54/Poochon/releases/latest/download/poochon-release.json",
     "integrity": "Use the manifest and SHA256SUMS from the same exact release tag. Verify the kit, installer and archive before execution.",
     "skillPath": "poochon/SKILL.md",
-    "skillVersion": "Use the Skill bundled in the kit for the verified release tag."
+    "skillVersion": "Use the Skill bundled in the kit for the verified release tag.",
+    "claudeCode": {
+      "stage": "public free alpha",
+      "version": "0.11.1",
+      "install": "https://poochon.lynxworks.ai/claude-code.html#install",
+      "installCommand": "claude plugin install poochon --marketplace jinhui54/Poochon",
+      "marketplace": "https://github.com/jinhui54/Poochon/blob/main/.claude-plugin/marketplace.json",
+      "marketplaceType": "publisher-operated",
+      "pinnedCommit": "75034a506dfc573291b5c019a178f51e55130586",
+      "mode": "Local QA",
+      "remoteQI": false,
+      "privacy": "https://github.com/jinhui54/Poochon/blob/75034a506dfc573291b5c019a178f51e55130586/PRIVACY.md"
+    }
   },
   "verifiedHosts": [
     {
@@ -18,6 +30,13 @@
       "operatingSystem": "macOS",
       "requirements": ["Signed-in Codex with Skills and a session identity", "Python 3.10 or newer", "Git and a trusted local checkout", "An independent reviewer and available local evidence for formal acceptance"],
       "invocations": ["$poochon Verify my work.", "$poochon Verify the fix."]
+    },
+    {
+      "product": "Claude Code",
+      "operatingSystem": "macOS and Linux",
+      "verificationScope": "Public Marketplace installation verified on macOS and Linux. Other host and version combinations are unverified.",
+      "requirements": ["Claude Code 2.1.355 or newer", "Python 3.10 or newer", "Git and a trusted local checkout", "A committed change and an independent reviewer"],
+      "invocations": ["Use Poochon to check that the change I just committed does what I asked for.", "/poochon:poochon"]
     }
   ],
   "capabilities": {
@@ -27,14 +46,15 @@
       "Targeted repair verification against the original expectation"
     ],
     "preview": [
-      "An authorized local test-plan library shared by approved collection within the same trusted Git project and computer account",
-      "Compare an approved test reference and committed project tree to inform the reviewer about retest scope"
+      "Codex: an authorized local test-plan library shared by approved collection within the same trusted Git project and computer account",
+      "Codex: compare an approved test reference and committed project tree to inform the reviewer about retest scope"
     ],
     "experimental": [
       "Optional local Python shortcut for a narrow class of self-contained integer rules"
     ],
     "unverified": [
-      "Other hosts or operating systems",
+      "Full execution of saved test cases in a new Claude Code check",
+      "Host and operating-system combinations outside the listed verification scope",
       "Natural-language discovery, native mentions and installation from a public OpenAI directory"
     ],
     "unsupported": [
@@ -46,8 +66,8 @@
   "authorization": {
     "installation": "Only with the user's permission, for one user or one project. Use normal permissions.",
     "localScope": "Only the authorized project, tools and data. Raw evidence stays local.",
-    "remoteDesign": "Optional, subject to service availability and requires authorization of a minimal sanitized brief. Tests run locally. Remote design does not grant release authority.",
-    "activitySharing": "Optional and off by default. Service safety and ledger data are handled separately. See privacy information."
+    "remoteDesign": "Codex only. Optional and subject to service availability and user authorization of a minimal sanitized brief. Remote QI is disabled in the Claude Code plugin.",
+    "activitySharing": "Optional and off by default where available. The Claude Code plugin sends no data to Poochon. Claude Code itself uses Anthropic's cloud models."
   },
   "evidence": [
     {"url": "https://poochon.lynxworks.ai/task-qa.html", "scope": "Same-version task-management comparison and supplemental browser checks. The checks found no new bug."},

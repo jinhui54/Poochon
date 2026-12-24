@@ -1,5 +1,7 @@
 # Install Poochon · Free Alpha P04.13
 
+This guide covers Codex. For Claude Code 0.11.1 Local QA on macOS or Linux, use the [Claude Code Marketplace installation guide](https://poochon.lynxworks.ai/claude-code.html#install).
+
 Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS and Codex with project Skills. Choose a working copy where you can run the usual tests against synthetic data. Skip any part of a test that would use real accounts, production services or payments.
 
 ## Let Codex install it or use your download
