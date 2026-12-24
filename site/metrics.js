@@ -67,16 +67,28 @@
   const control = el("web-metrics-toggle");
   const metricsStatus = el("web-metrics-status");
   if (control && metricsStatus) {
+    let shownOn = false;
+    let pressedOff = false;
     const refresh = () => {
+      shownOn = enabled();
       control.disabled = blocked();
-      control.textContent = enabled() ? "Turn off optional website statistics" : "Turn on optional website statistics";
-      metricsStatus.textContent = blocked() ? "Website statistics are disabled by your browser privacy preference." : enabled() ? "On for this browser. Turning off deletes its random website ID." : "Off. Website use remains available.";
+      control.textContent = shownOn ? "Turn off optional website statistics" : "Turn on optional website statistics";
+      metricsStatus.textContent = blocked() ? "Website statistics are disabled by your browser privacy preference." : shownOn ? "On for this browser. Turning off deletes its random website ID." : "Off. Website use remains available.";
     };
+    // Turning off in another tab must not turn a second opt-out into an opt-in.
+    window.addEventListener("storage", refresh);
+    window.addEventListener("pageshow", refresh);
+    control.addEventListener("pointerdown", () => { pressedOff = shownOn; });
+    control.addEventListener("keydown", e => {
+      if (e.key === " " || e.key === "Enter") pressedOff = shownOn;
+    });
     control.addEventListener("click", () => {
       if (blocked()) return;
+      const optOut = pressedOff || shownOn;
+      pressedOff = false;
       try {
-        if (enabled()) { localStorage.removeItem(consentKey); localStorage.removeItem(identityKey); }
-        else { localStorage.setItem(consentKey, "on"); localStorage.setItem(identityKey, hex()); send("Landing Viewed"); }
+        if (optOut) { localStorage.removeItem(consentKey); localStorage.removeItem(identityKey); }
+        else if (!enabled()) { localStorage.setItem(consentKey, "on"); localStorage.setItem(identityKey, hex()); send("Landing Viewed"); }
       } catch (_) {}
       refresh();
     });
