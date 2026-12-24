@@ -10,7 +10,7 @@
 
 You define what you need. Codex builds it. Poochon verifies it.
 
-**Supported platforms:** Codex and Claude Code, on macOS.
+**Supported platforms:** Codex and Claude Code (Free Alpha, local checks only), on macOS.
 
 [See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a historical Poochon comparison on the same app revision. Preview 3.2 did not verify reviewer identity for that comparison. The additional checks passed and found no new bugs.
 
@@ -23,6 +23,17 @@ claude plugin install poochon --marketplace jinhui54/Poochon
 ```
 
 Restart Claude Code and say "Use Poochon to check that the change I just committed does what I asked for." This installs from the project's own marketplace, not Anthropic's directory. See [requirements, updates, removal and data](https://poochon.lynxworks.ai/claude-code.html).
+
+**A Poochon verdict is valid only when backed by a current, version-bound Quality Report and admitted independent evidence.** If Claude says Poochon passed and there is no Quality Report for that commit, treat the change as not verified.
+
+Known limits of version 0.11.1:
+
+- If the plugin is disabled or not running, Claude may run other tests and still credit Poochon. This happened once in our testing.
+- Remote test design and a default QA setting for a project are not available.
+- A new session can find earlier checks and approved test cases. Saved cases do not include the business rule, exact values or scripts, so you need to provide those again. To continue a check, return to its original conversation.
+- A failed check is not counted as a confirmed defect automatically. A report can show 0 confirmed defects after a failure that was later fixed. If one result covers several requirements, all of them can show as failed.
+- Doctor compares installed files with a record inside the plugin. It does not prove where the plugin came from.
+- Tested on one Mac with macOS 15.6.1, Claude Code 2.1.355 and Python 3.14.7. One source test, `test_default_and_offline_do_not_fetch`, fails because its setup does not include the plugin files. The installed plugin passed the same offline check.
 
 ## Start in Codex
 

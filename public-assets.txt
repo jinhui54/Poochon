@@ -1,3 +1,4 @@
+.claude-plugin/marketplace.json
 CASES.md
 CHANGELOG.md
 INSTALL.md
@@ -11,9 +12,9 @@ distribution/claude/listing/.claude-plugin/icon.png
 distribution/claude/listing/.claude-plugin/plugin.json
 distribution/claude/listing/PRIVACY.md
 distribution/claude/listing/README.md
-distribution/claude/listing/hosts/claude/README.md
 distribution/claude/listing/hosts/claude/hooks/local-only.json
 distribution/claude/listing/hosts/claude/hooks/local_only.py
+distribution/claude/listing/poochon/README.md
 distribution/claude/marketplace.json
 distribution/claude/prerelease.md
 distribution/preview-3.3/START-HERE.html
