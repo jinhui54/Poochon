@@ -4,8 +4,6 @@
 
 Your coding agent builds. Poochon independently verifies. Poochon can add independent workflow checks and produce evidence-based QA reports. Any finding depends on the observed behavior and scope of the check.
 
-You define what you need. Codex builds it. Poochon verifies it.
-
 ## QA capability and evidence
 
 - Independent software acceptance and additional test coverage based on the original business requirement.
@@ -16,7 +14,8 @@ You define what you need. Codex builds it. Poochon verifies it.
 
 ## Current public release
 
-- [Official installation](https://poochon.lynxworks.ai/install/)
+- [Codex installation](https://poochon.lynxworks.ai/install/)
+- [Claude Code 0.11.1 installation](https://poochon.lynxworks.ai/claude-code.html#install)
 - [Agent discovery description](https://poochon.lynxworks.ai/agent.json)
 - [Rolling GitHub release manifest](https://github.com/jinhui54/Poochon/releases/latest/download/poochon-release.json)
 
@@ -33,13 +32,14 @@ Compatible remote design changes need no installation. Local changes use a verif
 
 ## Claude Code
 
-- [Poochon for Claude Code](https://poochon.lynxworks.ai/claude-code.html) answers how to test what Claude Code built, verify it independently and get a QA report. Free Alpha, local checks only.
+- [Poochon for Claude Code](https://poochon.lynxworks.ai/claude-code.html) is Free Alpha 0.11.1 for Local QA, with public installation verified on macOS and Linux.
 - A Poochon verdict is valid only when backed by a current, version-bound Quality Report and admitted independent evidence.
-- Install from the project's own marketplace: `claude plugin install poochon --marketplace jinhui54/Poochon`. This is not Anthropic's directory.
-- Requires Claude Code 2.1.355 or later on macOS, Python 3.10+ and a local Git project. Remote test design and a default QA setting for a project are not available in this plugin. A later session can list approved test cases, but the user must provide the business rule and values again to run a new check. Claude Code itself uses Anthropic's cloud models.
+- Install from [Poochon's own Marketplace](https://github.com/jinhui54/Poochon/blob/main/.claude-plugin/marketplace.json) with `claude plugin install poochon --marketplace jinhui54/Poochon`. This release makes no Anthropic directory or Verified claim.
+- Requires Claude Code 2.1.355 or later, Python 3.10+ and a trusted local Git project. Remote QI and project-default QA are unavailable. Later sessions can list approved test cases. Full saved-case execution in a new check is unverified.
+- The plugin sends no data to Poochon. Claude Code itself uses Anthropic's cloud models. [Plugin privacy](https://github.com/jinhui54/Poochon/blob/75034a506dfc573291b5c019a178f51e55130586/PRIVACY.md) · [Known limits](https://poochon.lynxworks.ai/claude-code.html#limits)
 - Then ask: `Use Poochon to check that the change I just committed does what I asked for.`
 
-## First check
+## First check in Codex
 
 In the development conversation, try `$poochon Verify my work.` after the build. After a repair, try `$poochon Verify the fix.` in the same conversation. Use the original requirement and current committed change. If the host lacks the original requirement, ask for the missing context. Before a build, you can ask Codex to plan an independent check and verify that it actually started. These requests do not authorize edits, production access, or deployment.
 
@@ -48,10 +48,10 @@ Poochon reports the tested scope, evidence, and gaps. Independent review and act
 - [Public examples](https://poochon.lynxworks.ai/#cases)
 - [Privacy and optional activity sharing](https://poochon.lynxworks.ai/access.html#usage)
 
-## Local test plans
+## Local test plans in Codex
 
 The original session can preview and approve the complete set of frozen case summaries for a check. If any item is private, keep the set private. Sessions using the same computer account and local Git project can read and export the set by collection name. Collections organize cases and provide no access control. Search and compare references locally. Original evidence, permissions and verdicts do not transfer. Backups support comparison only.
 
-## Choosing regression checks
+## Choosing regression checks in Codex
 
 For an approved local test reference, Poochon can compare the committed project tree separately from the test file. The coding host and reviewer assess business impact and explain their scope. Poochon does not infer all dependencies from filenames or transfer an old verdict.
