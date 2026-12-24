@@ -1,0 +1,46 @@
+name: QA Experience Feedback
+description: Tell us how a Poochon check or Quality Report worked for you.
+title: "[QA] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Summarize your experience in your own words. Keep private source code, credentials, sensitive logs, customer data and full Quality Reports out of the title and feedback.
+
+        For a potential vulnerability or privacy exposure, [report privately](https://github.com/jinhui54/Poochon/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Poochon version
+      description: Enter the release tag or plugin version.
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host and operating system
+      description: Include your coding agent, its version if known, and your operating system.
+      placeholder: Codex desktop, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you ask Poochon to verify?
+      description: Summarize the requirement and the result or evidence you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What did you get back?
+      description: Describe what Poochon checked, what the report helped you decide and anything important it missed or left unclear.
+    validations:
+      required: true
+  - type: checkboxes
+    id: public-content
+    attributes:
+      label: Public report
+      options:
+        - label: I checked that my issue contains no private source code, credentials, sensitive logs or customer data.
+          required: true
