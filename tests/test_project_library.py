@@ -151,6 +151,31 @@ class ProjectLibraryTest(unittest.TestCase):
         self.library('--portable-preview', self.mission, '--case', 'C03',
                      actor=host.REPLACEMENT, blocked=True)
 
+    def test_preview_needs_no_catalog_writes_and_never_approves(self):
+        self.register()
+        base = self.home/'.poochon/libraries'
+        self.assertFalse(base.exists())
+        self.library('--preview', self.mission, actor=host.OTHER, blocked=True)
+        self.library('--portable-preview', self.mission, '--case', 'C01', blocked=True)
+        preview = self.library('--preview', self.mission)
+        self.assertFalse(base.exists())
+        self.assertEqual('REVIEW_BEFORE_SHARING', preview['status'])
+        self.library('--share', self.mission, '--approve', preview['approvalSha256'])
+        catalog, = base.glob('*/approved.json')
+        lock = catalog.with_name('lock')
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in base.rglob('*') if p.is_file()}
+        before = snapshot()
+        current = self.library('--preview', self.mission)
+        self.assertNotEqual(preview['approvalSha256'], current['approvalSha256'])
+        self.assertEqual(before, snapshot())
+        self.library('--share', self.mission, '--approve', preview['approvalSha256'], blocked=True)
+        lock.unlink()
+        self.library('--preview', self.mission, blocked=True)
+        self.assertFalse(lock.exists())
+        lock.symlink_to(catalog)
+        self.library('--preview', self.mission, blocked=True)
+
     def test_discover_approved_names_only_across_tasks_and_worktrees(self):
         self.register()
         def discover(repo):

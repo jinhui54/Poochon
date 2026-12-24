@@ -3692,6 +3692,30 @@ def _library_names(root, project):
     return listing
 
 
+def _library_access(directory, read_only):
+    """Use the collection lock if present. A preview of a new collection has no catalog."""
+    from contextlib import nullcontext
+
+    for parent in (directory.parent.parent, directory.parent, directory):
+        if read_only:
+            try:
+                parent.lstat()
+            except FileNotFoundError:
+                # No snapshot or authority to carry forward. Sharing always locks
+                # and recomputes the digest, including any intervening approvals.
+                return nullcontext()
+        else:
+            parent.mkdir(mode=0o700, exist_ok=True)
+        _library_private(parent)
+        require(parent.is_dir())
+    lock = directory/'lock'
+    if read_only:
+        _library_private(lock)
+        require(lock.is_file())
+        return os.fdopen(os.open(lock, os.O_RDONLY | os.O_NOFOLLOW), 'rb')
+    return os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), 'r+b')
+
+
 def project_library(args):
     """Project only opt-in summaries. All reviewer operations stay in project_entry."""
     from obligations import library_cases, library_definition_key, PROFESSIONAL_TYPES
@@ -3719,25 +3743,27 @@ def project_library(args):
     home = Path.home()/'.poochon'
     directory = home/'libraries'/binding
     require(directory.resolve() == directory and not directory.is_relative_to(root))
-    for parent in (home, directory.parent, directory):
-        parent.mkdir(mode=0o700, exist_ok=True)
-        _library_private(parent)
     result = dict(remote='NOT_CALLED', verdict='NOT_VERIFIED', collection=args.collection,
                   scope='LOCAL_DEFINITION_REFERENCES_ONLY', project=project, matched=0, cases=[])
-    lock = os.open(directory/'lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(lock, 'r+b') as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    read_only = bool(args.preview or args.portable_preview or args.restore_preview or args.select
+                     or (args.retire and args.approve is None))
+    with _library_access(directory, read_only) as handle:
+        if handle is not None:
+            mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
+            fcntl.flock(handle, mode | fcntl.LOCK_NB)
         index = directory/'approved.json'
         html = directory/'library.html'
         require(not index.is_symlink() and not html.is_symlink())
         catalog = dict(v=1, binding=binding, shares={}, revocations={})
         if index.exists():
+            require(handle is not None)
             catalog = _library_catalog(index, binding)
         listing = directory.parent/('project-'+project)
         locator = listing/binding
         shares = catalog['shares']
 
         def persist():
+            require(not read_only and handle is not None)
             raw = wire(dict(catalog, sha256=digest(catalog)))
             require(len(raw) <= _LIBRARY_LIMIT)
             html.unlink(missing_ok=True)
@@ -3943,6 +3969,8 @@ def project_library(args):
             raw = render_library(dict(result, cases=cases, viewRevision=revision)).encode()
             require(len(raw) <= 4 * _LIBRARY_LIMIT)
             if not html.exists() or read(html, 4 * _LIBRARY_LIMIT) != raw:
+                if read_only:
+                    return result
                 save(html, raw)
             view = html.as_uri()
             if len(selected) != len(cases):

@@ -1416,7 +1416,7 @@ def _case_summary(projection, zh):
         unresolved = sum(r.get("status") == "NOT_VERIFIED" for r in requirements.get("items", []))
         if unresolved:
             note += (f" {unresolved} 项需求尚未核实。满足率只计已证实通过的需求，未核实不计为失败。" if zh else
-                     f" {unresolved} requirements remain unverified. Only confirmed passes count toward requirements met. Unverified requirements are not failures.")
+                     f" Requirements still unverified: {unresolved}. Only confirmed passes count toward requirements met. Unverified requirements are not failures.")
     if not professional:
         note += (" 原登记缺少完整需求和核心风险清单。" if zh else
                  " The original record has no confirmed requirements or risk inventory.")

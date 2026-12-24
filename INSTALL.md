@@ -4,7 +4,7 @@ Use an existing Git project you trust, a local Python 3.10+ interpreter on macOS
 
 ## Let Codex install it or use your download
 
-Use this guide only for [P04.14](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.14). Download the [official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/poochon-kit.zip) and use the [matching checksums](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/SHA256SUMS). The kit SHA-256 is `6b45842ff977cbaa389be07d08d595263a5c86975b71db27f23601c52ce6e4f7`. For offline instructions, open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.14` after installation. The installer checks the inner archive before using it.
+Use this guide only for [P04.14](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.14). Download the [official kit](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/poochon-kit.zip) and use the [matching checksums](https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.14/SHA256SUMS). The kit SHA-256 is `a32001550a27093d9e996974e9a589640f338d0d02ead5f3b83cf81bb9ac0ac5`. For offline instructions, open `START-HERE.html` in the unzipped folder. Doctor reports build `r2.3-preview.3.3-p04.14` after installation. The installer checks the inner archive before using it.
 
 For the latest public version, use the [stable installation page](https://poochon.lynxworks.ai/install/). This guide describes P04.14.
 
