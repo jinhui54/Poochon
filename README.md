@@ -8,7 +8,7 @@
 - Find bugs missed by existing tests.
 - Get professional QA reports with real test results.
 
-**Free Alpha:** [Install for Codex on macOS](https://poochon.lynxworks.ai/install/) · [Install for Claude Code 0.11.1](https://poochon.lynxworks.ai/claude-code.html#install). Claude Code installation has been checked on macOS and Linux. The Claude Code plugin runs Local QA with Remote QI disabled.
+One Poochon, multiple coding agents. **Free Open Alpha. No Poochon account required.** [Install for Codex on macOS](https://poochon.lynxworks.ai/install/) · [Install for Claude Code 0.11.1](https://poochon.lynxworks.ai/claude-code.html#install) · [Supported Platforms](https://poochon.lynxworks.ai/install/#platforms)
 
 [See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a historical Poochon comparison on the same app revision. Preview 3.2 did not verify reviewer identity for that comparison. The additional checks passed and found no new bugs.
 
@@ -20,7 +20,7 @@ In an anonymized isolated review, a green CI run coexisted with a missing owner 
 claude plugin install poochon --marketplace jinhui54/Poochon
 ```
 
-Restart Claude Code and say "Use Poochon to check that the change I just committed does what I asked for." The plugin is distributed through the [Poochon project's own Marketplace](https://github.com/jinhui54/Poochon/blob/main/.claude-plugin/marketplace.json). See [requirements, updates, removal and data](https://poochon.lynxworks.ai/claude-code.html).
+Restart Claude Code and say "Use Poochon to check that the change I just committed does what I asked for." After a repair in the same conversation, say "Use Poochon to verify the fix for the failure it found." The plugin is distributed through the [Poochon project's own Marketplace](https://github.com/jinhui54/Poochon/blob/main/.claude-plugin/marketplace.json). See [requirements, updates, removal and data](https://poochon.lynxworks.ai/claude-code.html).
 
 **A Poochon verdict is valid only when backed by a current, version-bound Quality Report and admitted independent evidence.** If Claude says Poochon passed and there is no Quality Report for that commit, treat the change as not verified.
 
@@ -31,7 +31,7 @@ Known limits of version 0.11.1:
 - A new session can list earlier checks and approved test cases. Full execution of a saved case in a new check is unverified. Saved summaries omit the business rule, exact values and scripts. To continue a check, return to its original conversation.
 - A failed check is not counted as a confirmed defect automatically. A report can show 0 confirmed defects after a failure that was later fixed. If one result covers several requirements, all of them can show as failed.
 - Doctor compares installed files with a record inside the plugin. It does not prove where the plugin came from.
-- Public installation was checked on macOS and Linux. The tested Mac used macOS 15.6.1, Claude Code 2.1.355 and Python 3.14.7. Other version combinations are unverified. The source test `test_default_and_offline_do_not_fetch` still fails a Doctor assertion. Installed 0.11.1 was checked offline and made zero network attempts.
+- Full Claude QA was verified on macOS. Linux verification covered public installation only. The tested Mac used macOS 15.6.1, Claude Code 2.1.355 and Python 3.14.7. Other version combinations are unverified. The source test `test_default_and_offline_do_not_fetch` still fails a Doctor assertion. Offline Doctor for the installed 0.11.1 plugin made zero network attempts in the observed check.
 
 ## Start in Codex
 

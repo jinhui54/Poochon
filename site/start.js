@@ -1,8 +1,7 @@
 (() => {
   "use strict";
 
-  const tablist = document.querySelector(".preview-tabs");
-  if (tablist) {
+  document.querySelectorAll(".preview-tabs, [data-tabs]").forEach(tablist => {
     const tabs = Array.from(tablist.querySelectorAll("[role=tab]"));
     const panels = tabs.map(tab => document.getElementById(tab.getAttribute("aria-controls")));
 
@@ -33,8 +32,9 @@
       selectTab(next);
       tabs[next].focus();
     });
+    selectTab(Math.max(0, tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true")));
     tablist.hidden = false;
-  }
+  });
 
   const nextSteps = document.getElementById("download-next");
   const nextStepsTitle = document.getElementById("download-next-title");
@@ -56,7 +56,7 @@
       event.preventDefault();
       try {
         await navigator.clipboard.writeText(input.value);
-        status.textContent = "Copied. Paste the prompt into your project in Codex.";
+        status.textContent = "Copied.";
       } catch {
         const disclosure = input.closest("details");
         if (disclosure) disclosure.open = true;

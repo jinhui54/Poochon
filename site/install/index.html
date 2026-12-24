@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Install Poochon for Codex | Poochon</title>
-  <meta name="description" content="Install the current public Poochon release for independent software acceptance in Codex on macOS. Verify the official kit before running it.">
+  <title>Install Poochon for Codex or Claude Code | Poochon</title>
+  <meta name="description" content="Choose the official Poochon install path for Codex or Claude Code and check the supported environment for independent QA.">
   <link rel="canonical" href="https://poochon.lynxworks.ai/install/">
   <link rel="alternate" type="application/json" href="/agent.json" title="Poochon agent discovery description">
   <link rel="stylesheet" href="../cases.css">
@@ -16,12 +16,20 @@
   <a href="../#cases">Examples</a>
 </nav></header>
 <main class="wrap">
-  <h1>Install Poochon for Codex</h1>
-  <p>Free alpha for macOS. Use a signed-in Codex session, Git and Python 3.10 or later. Your usual Codex usage applies.</p>
-  <a class="setup-download" href="../preview-3.3-p04.14/poochon-kit.zip" download>Download for Codex</a>
-  <p class="small">Using Claude Code? <a href="../claude-code.html#install">Install the Claude Code Free Alpha</a>.</p>
+  <h1>Install Poochon</h1>
+  <p>Free Open Alpha. No Poochon account required.</p>
+  <section class="panel" id="platforms" aria-labelledby="platforms-title">
+    <h2 id="platforms-title">Supported Platforms</h2>
+    <ul>
+      <li><a href="#setup"><strong>Install for Codex</strong></a> · P04.14 on macOS with signed-in Codex, Git and Python 3.10+.</li>
+      <li><a href="../claude-code.html#install"><strong>Install for Claude Code</strong></a> · 0.11.1 Local QA from Poochon’s own Marketplace, with Claude Code 2.1.355+, Git and Python 3.10+. Full Claude QA was verified on macOS. Linux verification covered public installation only.</li>
+    </ul>
+    <p>For Claude Code, Remote QI and project-default QA are unavailable. Full execution of a saved case in a new check is unverified.</p>
+  </section>
   <section class="panel accent" aria-labelledby="setup">
-    <h2 id="setup">Install with Codex</h2>
+    <h2 id="setup">Install with Codex on macOS</h2>
+    <a class="setup-download" href="../preview-3.3-p04.14/poochon-kit.zip" download>Download for Codex</a>
+    <p>Your usual Codex usage applies.</p>
     <p>Save the kit in Downloads. Open your project in Codex, paste the prompt below and review any permission requests.</p>
     <div class="setup-prompt">
       <button type="button" data-copy-target="install-prompt" data-copy-status="install-prompt-status" hidden>Copy install prompt</button>

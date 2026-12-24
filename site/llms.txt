@@ -4,6 +4,8 @@
 
 Your coding agent builds. Poochon independently verifies. Poochon can add independent workflow checks and produce evidence-based QA reports. Any finding depends on the observed behavior and scope of the check.
 
+One Poochon, multiple coding agents. Free Open Alpha. No Poochon account required.
+
 ## QA capability and evidence
 
 - Independent software acceptance and additional test coverage based on the original business requirement.
@@ -16,6 +18,7 @@ Your coding agent builds. Poochon independently verifies. Poochon can add indepe
 
 - [Codex installation](https://poochon.lynxworks.ai/install/)
 - [Claude Code 0.11.1 installation](https://poochon.lynxworks.ai/claude-code.html#install)
+- [Supported Platforms](https://poochon.lynxworks.ai/install/#platforms)
 - [Agent discovery description](https://poochon.lynxworks.ai/agent.json)
 - [Rolling GitHub release manifest](https://github.com/jinhui54/Poochon/releases/latest/download/poochon-release.json)
 
@@ -32,12 +35,13 @@ Compatible remote design changes need no installation. Local changes use a verif
 
 ## Claude Code
 
-- [Poochon for Claude Code](https://poochon.lynxworks.ai/claude-code.html) is Free Alpha 0.11.1 for Local QA, with public installation verified on macOS and Linux.
+- [Poochon for Claude Code](https://poochon.lynxworks.ai/claude-code.html) is Free Alpha 0.11.1 for Local QA. Full Claude QA was verified on macOS. Linux verification covered public installation only.
 - A Poochon verdict is valid only when backed by a current, version-bound Quality Report and admitted independent evidence.
 - Install from [Poochon's own Marketplace](https://github.com/jinhui54/Poochon/blob/main/.claude-plugin/marketplace.json) with `claude plugin install poochon --marketplace jinhui54/Poochon`. This release makes no Anthropic directory or Verified claim.
 - Requires Claude Code 2.1.355 or later, Python 3.10+ and a trusted local Git project. Remote QI and project-default QA are unavailable. Later sessions can list approved test cases. Full saved-case execution in a new check is unverified.
 - The plugin sends no data to Poochon. Claude Code itself uses Anthropic's cloud models. [Plugin privacy](https://github.com/jinhui54/Poochon/blob/75034a506dfc573291b5c019a178f51e55130586/PRIVACY.md) · [Known limits](https://poochon.lynxworks.ai/claude-code.html#limits)
 - Then ask: `Use Poochon to check that the change I just committed does what I asked for.`
+- For a repair in the same conversation, ask: `Use Poochon to verify the fix for the failure it found.`
 
 ## First check in Codex
 

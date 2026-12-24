@@ -6,6 +6,8 @@
   "distribution": {
     "stage": "public free alpha",
     "install": "https://poochon.lynxworks.ai/install/",
+    "supportedPlatforms": "https://poochon.lynxworks.ai/install/#platforms",
+    "poochonAccountRequired": false,
     "releasePage": "https://github.com/jinhui54/Poochon/releases/latest",
     "releaseManifest": "https://github.com/jinhui54/Poochon/releases/latest/download/poochon-release.json",
     "integrity": "Use the manifest and SHA256SUMS from the same exact release tag. Verify the kit, installer and archive before execution.",
@@ -34,9 +36,9 @@
     {
       "product": "Claude Code",
       "operatingSystem": "macOS and Linux",
-      "verificationScope": "Public Marketplace installation verified on macOS and Linux. Other host and version combinations are unverified.",
+      "verificationScope": "Full Claude QA was verified on macOS. Linux verification covered public Marketplace installation only. Other host and version combinations are unverified.",
       "requirements": ["Claude Code 2.1.355 or newer", "Python 3.10 or newer", "Git and a trusted local checkout", "A committed change and an independent reviewer"],
-      "invocations": ["Use Poochon to check that the change I just committed does what I asked for.", "/poochon:poochon"]
+      "invocations": ["Use Poochon to check that the change I just committed does what I asked for.", "Use Poochon to verify the fix for the failure it found.", "/poochon:poochon"]
     }
   ],
   "capabilities": {
@@ -58,6 +60,7 @@
       "Natural-language discovery, native mentions and installation from a public OpenAI directory"
     ],
     "unsupported": [
+      "Project-default QA in the Claude Code plugin",
       "Inheriting a prior verdict or permissions into another mission",
       "Automatically modifying application code, accessing production or approving a release",
       "Validating live payment settlement or business workflows without actual evidence"
