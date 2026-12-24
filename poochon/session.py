@@ -912,11 +912,6 @@ def project_entry(args):
     require(bool(args.allow_remote)==bool(args.design or args.recover))
     if args.design or args.recover:
         require(not os.getenv('POOCHON_OFFLINE'))
-    if args.begin:
-        try:
-            installation()
-        except PermissionError as error:
-            raise ValueError('LOCAL_QA_STORAGE_DENIED') from error
     actor=session
     require(not args.extension or (args.verify and re.fullmatch('[a-f0-9]{64}',args.extension)))
     require(not args.continue_reviewer or (args.mission and args.host_witness))
