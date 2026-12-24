@@ -1,7 +1,13 @@
 .claude-plugin/marketplace.json
+.github/ISSUE_TEMPLATE/bug-report.yml
+.github/ISSUE_TEMPLATE/config.yml
+.github/ISSUE_TEMPLATE/feature-request.yml
+.github/ISSUE_TEMPLATE/installation-upgrade.yml
+.github/ISSUE_TEMPLATE/qa-experience.yml
 .github/workflows/public-quality.yml
 CASES.md
 CHANGELOG.md
+CONTRIBUTING.md
 INSTALL.md
 LICENSE
 README.md

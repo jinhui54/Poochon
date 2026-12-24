@@ -78,7 +78,7 @@ Compatible remote design updates can roll out separately. The host must preserve
 
 ### Before merging
 
-Run `python3 -ISB distribution/verify_release.py --offline --base BASE_COMMIT` with the full commit ID of the base branch. This checks the committed public inventory, protects previous downloads, and compares the proposed kit to the checkout. Run `python3 -EsB -m unittest discover -s tests` on macOS. Keep the independent product decision and IP review separate. A passing build alone cannot authorize a release.
+Run `python3 -ISB distribution/verify_release.py --offline --base BASE_COMMIT` with the full commit ID of the base branch. This checks the committed public inventory, protects previous downloads, and compares the proposed kit to the checkout. The hosted Linux check runs the existing suite in a network namespace as the runner user. macOS-only tests are skipped there. Before releasing, run the full suite with `python3 -EsB -m unittest discover -s tests` on macOS, including the atomic upgrade tests. Keep the independent product decision and IP review separate. A passing build alone cannot authorize a release.
 
 ### Publishing a correction
 
