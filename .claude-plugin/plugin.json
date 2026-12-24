@@ -1,7 +1,7 @@
 {
   "name": "poochon",
   "displayName": "Poochon",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Professional QA for your AI coding projects. Independently test what Claude Code built against your original request, retest fixes on the same record, and get a QA report with real test evidence.",
   "author": {
     "name": "Poochon by LynxWorks.AI",

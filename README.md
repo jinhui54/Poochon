@@ -26,7 +26,7 @@ You can also call the Skill with `/poochon:poochon`. See real reports for [a tas
 
 ## Install, update and remove
 
-If you installed Poochon from Claude's plugin directory, manage it there. You can also install it from the Poochon project's own marketplace on GitHub, which Anthropic does not run. The commands below are for that marketplace:
+This plugin comes from the Poochon project's own marketplace on GitHub. Anthropic does not run or review that marketplace.
 
 ```
 claude plugin install poochon --marketplace jinhui54/Poochon
@@ -38,7 +38,7 @@ If Git asks for an SSH key, put `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` before the c
 - **Check the version:** `claude plugin list`
 - **Remove:** `claude plugin uninstall poochon@poochon`
 
-If a review stays unverified, see [what each message means](hosts/claude/README.md#if-a-review-stays-unverified). Do not run the check again just to clear the message. The install and update steps on that page are for a local copy of the plugin.
+If a review stays unverified, see [what each message means](hosts/claude/README.md#if-a-review-stays-unverified). If the review is unverified, preserve the original evidence. Check whether the command already ran and inspect its receipt before any retry. Stop if its outcome is unknown. Keep existing permission limits and ask the owner before any change. The install and update steps on that page are for a local copy of the plugin.
 
 Reports, test cases and evidence are stored in `~/.poochon`, outside the plugin. Updating or removing the plugin leaves them in place. Delete that folder yourself if you no longer want them. If you also use Poochon in Codex, both share it.
 
@@ -46,7 +46,7 @@ Reports, test cases and evidence are stored in `~/.poochon`, outside the plugin.
 
 - **Skill:** guides the check and runs the bundled client, which uses only the Python standard library. It does not download or install anything.
 - **Reviewer agent:** `poochon-reviewer` works separately from the session that wrote the code. It can read your project, run commands and write its own review files. It is told not to edit product files. Claude Code's permission prompts still apply.
-- **Review record hooks:** run when the Poochon reviewer starts, and before and after Bash commands that mention `room.py`. Each reviewer start saves the session ID, reviewer ID and type, and time. Each review command also saves its tool call ID, a fingerprint, and when it started and finished. The command text and its output are not saved. The records stay on your Mac in `~/.poochon/hosts/claude-code`.
+- **Review record hooks:** run when the Poochon reviewer starts, and before and after Bash commands that mention `room.py`. When the Poochon reviewer starts, the plugin saves the session ID, reviewer agent ID, agent type and time locally, even if the reviewer runs no command. Each review command or reviewer handoff adds a record with the IDs of the session, agent and tool call, a fingerprint, and the start and finish times. A finish record does not say whether the command succeeded. The command text and its output are not saved. The records stay on your Mac in `~/.poochon/hosts/claude-code`.
 - **Local-only hooks:** run when a session starts and before each Bash command. They turn off Poochon's network features and refuse Poochon commands that ask for one. They store nothing. They are not a sandbox.
 - **Your project's tests:** run on your machine with tools your project already has. They can use the network if your project does.
 
@@ -62,6 +62,7 @@ Claude Code itself uses Anthropic's cloud models. Your conversation, and the cod
 
 - A pass covers the tested behavior, commit and environment. It does not prove the project is free of bugs.
 - Reviewer records trust your computer account. They cannot detect someone who edits them by hand.
+- The local check, Doctor, compares the installed files with a record inside the plugin. It finds ordinary changes, but not some edits to that record, or files and record changed together. It does not prove where the plugin came from.
 - A missing reviewer or missing evidence is reported as unverified, not as a pass.
 - A new Claude Code session can list earlier checks in the same project. To continue one, return to the conversation where it started.
 

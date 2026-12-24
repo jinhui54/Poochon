@@ -5,19 +5,19 @@
     "files": {
       ".claude-plugin/icon.png": "abc617315178a7837ee84f0fec81eabc6add7b34504bde2baaa135e399ee7a8b",
       ".claude-plugin/marketplace.json": "fc17f59789b668a1247c53e65238efcee19a19d240483eb476747f30beb41782",
-      ".claude-plugin/plugin.json": "be3f3dadb487ccaf43ad0b9f1819a186d9c057412dfe519bded92ff5f4ec46c1",
+      ".claude-plugin/plugin.json": "af88b16795596c4bcaddfe16012b33b85481c447da348e0c0a1827eed15768c2",
       "LICENSE": "9f5a6a4a4b36e22271496d9affcc6ddd650dd9177d3ca4042c1e77d380ed5bde",
-      "PRIVACY.md": "555a4440f0370021eb0ae4289415baa21c3cfc6f4902a0d260b1521192bea58a",
-      "README.md": "a0b864d9c1f9a50014ea1a69fb33548b00a1531975315cffce4e6dbc7859f2c9",
+      "PRIVACY.md": "6664c1d23ecb428889c97a23aa68e427186de7ff78dc7af2dc9260948976c784",
+      "README.md": "6219d2f4c9415ee135339a483f0b0bef282b63b3b3af0bcbf9a2db6431c330f8",
       "hosts/claude/README.md": "e05225afac578222091a3164b737670158ce8ab79d1df7edb7b2561b94f8bb9d",
       "hosts/claude/agents/poochon-reviewer.md": "a9c212c43815d11026c6c78e56f8b63108854486ee519a16ab748152ffeef305",
       "hosts/claude/hooks/hooks.json": "3c69bed5fe2cac68af15180aed0f1cc98adffcdf2bcdc8ed55d03bb4dd2cb0b0",
       "hosts/claude/hooks/local-only.json": "4de6b69ffb9bbdee8651c5de8929d6ebdd57a2d2a17fdcded8152dc4d4fc1c1b",
       "hosts/claude/hooks/local_only.py": "968c2533ffc7d52fb3f482d88cbdfce1c3efebd0199384eac0a905ea7fb50f4a",
       "hosts/claude/hooks/witness.py": "f1458f45a055c437888a76ae98bd6419575019df7a6e15d3d7116bd4d2f11af3",
-      "poochon/README.md": "523bb6ef1a8d8d6e00bebddb94fc01623817451263944baba186c73a036b7b7c"
+      "poochon/README.md": "d8c1dbe359f195e123faa132a98f00de3a430a505048a17b8e0fadcfa4fe466b"
     },
-    "pluginVersion": "0.11.0"
+    "pluginVersion": "0.11.1"
   },
   "installerSha256": "99bbe232763aa052cc9e61d59567bbf56601bd02bcde2f3e4767f1fc72c2e0b8",
   "kit": "poochon-kit.zip",
