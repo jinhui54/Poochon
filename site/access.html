@@ -62,6 +62,162 @@
 </section>
 <section id="usage" class="panel"><h2>Optional activity sharing</h2><p>Website statistics are off by default. If you turn them on, this browser uses a random ID separate from the installed Skill and sends only page view, demo and install-click events plus a coarse channel from the optional <code>?src</code> value: reddit, x, cn, directory or unknown. It does not send the page address or other query parameters. No code, paths, prompts or evidence are sent. You can turn them off at any time and delete the browser ID. Previously sent events may remain. Browser privacy signals disable this option. A click does not prove installation or quality value.</p><button type="button" id="web-metrics-toggle">Turn on optional website statistics</button><p id="web-metrics-status" class="small" role="status">Off. Website use remains available.</p><p>Client usage sharing is also optional and off by default. Use <code>room.py usage on</code>, <code>usage status</code> or <code>usage off</code>. A random installation ID can persist across projects, while a separate revocable service credential protects remote requests. Only necessary request safety and ledger data are sent to support the service. Code, paths, raw inputs and evidence remain local. With your authorization, remote professional design uses a minimal sanitized brief. Test execution remains local and independent. <a href="https://github.com/jinhui54/Poochon/blob/main/INSTALL.md#optional-activity-sharing">See commands and privacy details</a>.</p><p>For privacy questions, email <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>.</p></section>
 <section id="feedback" class="panel"><h2>Feedback and support</h2>
+<style>
+#feedback [hidden]{display:none}
+#feedback #lang{float:right;margin:0 0 8px 12px;padding:6px 12px}
+#feedback .answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));column-gap:20px;clear:both}
+#feedback .answers label{min-width:0;display:flex;flex-direction:column;justify-content:space-between}
+#feedback .send{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 18px}
+#feedback .send a{padding:11px 16px;margin:0;text-align:center}
+#feedback #card{width:100%}
+#feedback #other-support{margin-top:24px}
+#feedback #feedback-intro{margin-bottom:16px}
+@media(max-width:540px){#feedback .send a{width:100%}}
+</style>
+<div id="first-use" hidden>
+  <button id="lang" type="button">中文</button>
+  <p id="feedback-intro"></p>
+  <div class="answers" id="setup">
+    <label><span id="host-label"></span><select id="host"></select></label>
+  </div>
+  <div class="answers" id="questions"></div>
+  <div id="destinations">
+    <p class="small" id="feedback-privacy"></p>
+    <div class="send">
+      <a id="open-issue" class="pill button-cta" target="_blank" rel="noopener noreferrer nofollow"></a>
+      <a id="open-mail" class="pill" rel="noreferrer nofollow"></a>
+    </div>
+  </div>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const el = id => document.getElementById(id);
+  const draft = el("feedback-draft"), form = el("first-use");
+  const stage = el("stage"), host = el("host"), card = el("card");
+  const issue = el("open-issue"), mail = el("open-mail");
+  // Keep the existing copy, save and local timestamp handlers and the non-JS support links.
+  // The original copy-and-paste instructions remain available without JavaScript.
+  const copyHelp = draft.previousElementSibling;
+  form.after(draft);
+  el("setup").append(stage.closest("label"));
+  draft.prepend(el("setup"), el("questions"), el("destinations"));
+  const steps = [Array.from(stage.options, o => o.text),
+    ["正在了解产品","已安装客户端","找不到 Skill","已开始本地验收","等待证据","收到限定范围的结论","需要解释结论"]];
+  const questions = [
+    [["Did installation work?","安装成功了吗？"],["Yes","No","Already installed","Did not try"],["成功","没成功","之前已安装","没试安装"]],
+    [["Did you get a QA result?","拿到验收结论了吗？"],["Yes, pass","Yes, fail","Partial only","Blocked / no result","Did not run"],["通过","未通过","只有部分结果","受阻或没有结论","还没运行"]],
+    [["Did it uncover a problem you didn’t know about?","发现了原来不知道的问题吗？"],["Yes","No","Not sure","Did not run"],["有","没有","不确定","还没运行"]],
+    [["Was it too slow or too costly?","觉得慢或耗费的额度太多吗？"],["Neither","Too slow","Too costly","Both","Not sure"],["都能接受","太慢","费用或额度太高","两者都有","不确定"]],
+    [["Would you use it on your next task?","下一个任务还会用吗？"],["Yes","Maybe","No","Undecided"],["会","可能会","不会","还没决定"]]
+  ];
+  const inputs = questions.map((_, i) => {
+    const label = document.createElement("label"), control = document.createElement("select");
+    control.id = "first-use-q" + i;
+    label.append(document.createElement("span"), control);
+    el("questions").append(label);
+    return control;
+  });
+  let zh = false;
+  const tr = (en, cn) => zh ? cn : en;
+  const setups = new Map();
+  // Resolve releases from this deployment only. Never guess the user's installed version.
+  const kit = document.querySelector("#install [data-download-kit]")?.getAttribute("href") || "";
+  const codex = kit.match(/-(p\d+\.\d+)\/poochon-kit\.zip$/i)?.[1].toUpperCase();
+  if (codex) setups.set("codex", [codex, "Codex", "macOS"]);
+  function versions() {
+    const selected = host.value;
+    const options = [new Option(tr("Choose if known", "按实际版本选择"), "")];
+    for (const [key, [version, name, os]] of setups) {
+      const qualifier = key === "claude-linux" ? tr(" (install only)", "（仅安装）") : "";
+      options.push(new Option([name, version, os].join(" · ") + qualifier, key));
+    }
+    options.push(new Option(tr("Other / not sure", "其他或不确定"), "other"));
+    host.replaceChildren(...options);
+    host.value = selected;
+  }
+  function render() {
+    const [version, name, os] = setups.get(host.value) || [];
+    const environment = name ? name + " / " + os : tr("Not specified", "未指定");
+    const release = version || tr("Not specified", "未指定");
+    const title = tr("[QA] First check feedback", "[QA] 首次验收反馈");
+    const expected = tr("Install Poochon and get a QA result for a small change.", "安装 Poochon，针对一项小改动获得验收结论。");
+    const step = tr("Step: ", "当前步骤：") + steps[Number(zh)][stage.selectedIndex];
+    const answers = questions.map(([question, en, cn], i) => {
+      const answer = tr(en, cn)[inputs[i].selectedIndex - 1] || tr("Skipped", "跳过");
+      return (i + 1) + ". " + tr(...question) + " " + answer;
+    });
+    const prompt = tr("Where did you get stuck, or what would you most like to improve? (Optional. Please do not paste source code or logs):",
+      "卡在哪一步，或最想改进什么（选填，请勿粘贴源码或日志）：");
+    const lines = [step, "", ...answers, "", prompt];
+    const actual = lines.join("\n");
+    const url = new URL("https://github.com/jinhui54/Poochon/issues/new");
+    url.search = new URLSearchParams({template: "qa-experience.yml", title, version: release, host: environment, expected, actual});
+    issue.href = url.href;
+    const info = [tr("Version: ", "版本：") + release, tr("Host: ", "使用环境：") + environment, expected, ""];
+    mail.href = "mailto:Jarvis@lynxworks.ai?subject=" + encodeURIComponent(title)
+      + "&body=" + encodeURIComponent([...info, ...lines].join("\r\n"));
+    // Timestamps are strictly local and excluded from both URLs.
+    const local = el("times").checked ? card.value.split("\n").filter(s => /^(First |Link clicks)/.test(s)) : [];
+    card.value = [...local, ...info, ...lines].join("\n");
+    el("save").href = "data:text/plain;charset=utf-8," + encodeURIComponent(card.value);
+    el("status").textContent = tr("Draft only. Nothing has been sent.", "仅生成草稿，尚未发送。");
+  }
+  function translate() {
+    const lang = tr("en", "zh-CN");
+    form.lang = draft.lang = lang;
+    document.querySelector("#feedback h2").textContent = tr("Feedback and support", "反馈与支持");
+    el("other-support").textContent = tr("Other support options", "其他支持方式");
+    el("lang").textContent = tr("中文", "English");
+    el("lang").lang = tr("zh-CN", "en");
+    el("feedback-intro").textContent = tr("How did your first check go? All five questions are optional. You can add a comment at the end in GitHub or your mail app.",
+      "第一次验收体验如何？五问均可跳过。可以在 GitHub 或邮件草稿末尾补充说明。");
+    el("host-label").textContent = tr("Host and version (optional)", "使用环境和版本（选填）");
+    versions();
+    stage.parentElement.firstChild.textContent = tr("My current step", "当前步骤");
+    Array.from(stage.options).forEach((o, i) => { o.text = steps[Number(zh)][i]; });
+    inputs.forEach((control, i) => {
+      const [question, en, cn] = questions[i];
+      const index = Math.max(0, control.selectedIndex);
+      control.previousSibling.textContent = (i + 1) + ". " + tr(...question);
+      control.replaceChildren(...[tr("Skip", "跳过"), ...tr(en, cn)].map((v, j) => new Option(v, String(j))));
+      control.selectedIndex = index;
+    });
+    el("feedback-privacy").textContent = tr(
+      "No automatic sending. GitHub opens a public issue draft with your selections in the URL, which may stay in browser history. Review and click Create, or use email and press Send to reach Jarvis@lynxworks.ai. Omit code, logs, credentials and customer data. If the draft opens empty, copy the text below.",
+      "不会自动发送。GitHub 通过网址接收选项，浏览记录可能保留。核对后点 Create 公开提交，或在邮件应用点发送至 Jarvis@lynxworks.ai。勿附源码、日志、凭据或客户数据。若草稿为空，请复制下方文本。");
+    issue.textContent = tr("Open GitHub issue draft", "生成 GitHub Issue 草稿");
+    mail.textContent = tr("Open email draft", "生成邮件草稿");
+    el("times").nextSibling.textContent = tr(" Include timestamps in my local copy only", " 仅在本地副本中附上时间记录");
+    el("copy").textContent = tr("Copy draft", "复制草稿");
+    el("save").textContent = tr("Save text", "保存文本");
+    card.setAttribute("aria-label", tr("Feedback draft", "反馈草稿"));
+    render();
+  }
+  el("lang").addEventListener("click", () => { zh = !zh; translate(); });
+  draft.addEventListener("change", render);
+  el("clear").addEventListener("click", render);
+  for (const link of [issue, mail]) link.addEventListener("click", () => {
+    el("status").textContent = tr("Review and submit the draft yourself. This page cannot confirm delivery.",
+      "请核对草稿并自行提交，本页无法确认送达。");
+  });
+  translate();
+  form.hidden = false;
+  if (copyHelp?.matches("p")) copyHelp.hidden = true;
+  window.addEventListener("pageshow", render);
+  if (location.protocol === "https:" || location.protocol === "http:") {
+    fetch("./agent.json", {credentials: "omit", referrerPolicy: "no-referrer", mode: "same-origin", cache: "no-cache"})
+      .then(r => r.ok ? r.json() : null).then(data => {
+        const claude = data?.distribution?.claudeCode;
+        if (data?.name !== "Poochon" || !/^\d+\.\d+\.\d+$/.test(claude?.version)) return;
+        setups.set("claude-mac", [claude.version, "Claude Code", "macOS"]);
+        // Linux public installation was verified for this version only.
+        setups.set("claude-linux", ["0.11.1", "Claude Code", "Linux"]);
+        versions();
+      }).catch(() => { /* The generic version option and both drafts remain available. */ });
+  }
+});
+</script>
+<h3 id="other-support">Other support options</h3>
 <ul>
   <li><a href="https://github.com/jinhui54/Poochon/issues/new/choose">Open a GitHub issue</a> for a public bug report, installation or upgrade problem, feature request, or QA feedback.</li>
   <li><a href="mailto:Jarvis@lynxworks.ai">Email Jarvis@lynxworks.ai</a> for support outside the public issue tracker.</li>
