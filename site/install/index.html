@@ -47,6 +47,19 @@
     <p>After a repair, return to that conversation and ask <code>$poochon Verify the fix.</code> <a href="../qa-report.html">See a green-CI example and its scoped repair retest</a>.</p>
     <p><a href="../access.html#first-check">First check and recovery</a> · <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
   </section>
+  <section id="known-limitations" class="panel warn" aria-labelledby="limits-title" style="overflow-wrap:anywhere">
+    <h2 id="limits-title">Known limitations · Poochon for Codex P04.15 and Claude Code 0.11.1</h2>
+    <p>Both downloads remain available. You can keep your current version and settings. Save the original Quality Report, Test Plan and Execution Evidence for the commit under review.</p>
+    <h3 id="reviewer-change">Both versions · A pending check can disappear after a reviewer change</h3>
+    <p>In both versions, a frozen follow-up check can disappear from the current report after a reviewer change, even if its evidence has not been accepted. An earlier pass covers only the checks already verified.</p>
+    <p>Before the handoff, save the list of outstanding checks. Afterwards, compare each item with the report and accepted evidence for the same task and commit. An execution receipt alone does not establish that the evidence was accepted. Keep any unresolved check open, even if the report no longer lists it.</p>
+    <h3 id="codex-registration">Codex P04.15 · A valid review submission can be refused</h3>
+    <p>When resuming a review or adding a check, you may see <code>REVIEWER_CONTINUATION_BLOCKED</code> or <code>REVIEWER_UNVERIFIED</code>. These messages alone do not identify the cause or tell you whether a test ran.</p>
+    <p>First check whether the handoff, registration or evidence was already accepted. If you confirm a step was not accepted, verify the active host call and the exact input file before resubmitting. Only the original session responsible for that step should resubmit it, and only that step. The original owner session handles the handoff. The assigned reviewer’s original session handles review submissions. If anything is uncertain, leave the step unverified. Do not switch identities, rerun tests or repeat production actions to clear the warning.</p>
+    <h3 id="claude-instructions">Claude Code 0.11.1 · Command arguments can leave Claude Code without instructions</h3>
+    <p>Adding a request after <code>/poochon:poochon</code> can cause Claude Code to substitute the first argument for <code>$0</code> in the command that reads the instructions. The command can return an empty section even when it exits successfully.</p>
+    <p>To avoid this specific trigger, describe the task in the conversation first, then invoke <code>/poochon:poochon</code> on its own. Ask Claude Code to confirm it read the correct section of the installed plugin’s <code>ASSURANCE.md</code> and that the section contains instructions. If the section is missing, empty or incorrect, stop and leave the affected work unverified. Keep permissions and plugin files unchanged.</p>
+  </section>
   <section class="panel" aria-labelledby="versions">
     <h2 id="versions">Official releases and checksums</h2>
     <p>Use the current release from GitHub when the website and GitHub show different versions. Use the kit and checksums from the same release. Stop if integrity verification fails, or if the installer finds conflicting or modified files.</p>
