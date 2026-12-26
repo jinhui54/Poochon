@@ -25,9 +25,13 @@
   <section class="panel accent" id="install" aria-labelledby="install-title">
     <h2 id="install-title">Install from Poochon's Marketplace</h2>
     <p><a href="./install/#known-limitations">Known limitations for Claude Code 0.11.1</a></p>
-    <p>Use Claude Code 2.1.355 or later, Python 3.10+ as <code>python3</code>, and Git in a trusted local project. Run the command in your terminal:</p>
+    <p>Use Claude Code 2.1.355 or later, Python 3.10+ as <code>python3</code>, and Git in a trusted local project. The Python that comes with macOS may be older, so run <code>python3 --version</code> first. Then run this command in your terminal:</p>
     <pre class="install-command"><code>claude plugin install poochon --marketplace jinhui54/Poochon</code></pre>
     <p>Restart Claude Code. Run <code>claude plugin list</code> to confirm Poochon 0.11.1. This is the <a href="https://github.com/jinhui54/Poochon/blob/main/.claude-plugin/marketplace.json">project's own Marketplace</a>, separate from Anthropic's official directory. Your normal Claude usage applies.</p>
+    <p>New to Poochon? Follow the <a href="./first-check.html">first check guide</a>, in English and Chinese.</p>
+    <h3 id="self-check">What the self-check result means</h3>
+    <p>Doctor, the plugin's local self-check, shows <code>NOT_VERIFIED</code> even when the installation is fine, because it has not tested your project. For the installation, look for <code>MATCHED_PLUGIN_MANIFEST</code>, which means the installed files match the list inside the plugin.</p>
+    <p>Doctor also shows a different version number. The plugin is 0.11.1 and the client inside it is build <code>r2.3-preview.3.3-p04.13</code>. Both are expected for this release.</p>
   </section>
   <section class="panel" aria-labelledby="first-check">
     <h2 id="first-check">Run your first independent check</h2>
@@ -50,7 +54,7 @@
   </section>
   <section class="panel" aria-labelledby="update">
     <h2 id="update">Update or remove</h2>
-    <p>Finish any current check. To update, run <code>claude plugin update poochon@poochon</code> and restart Claude Code. To remove it, run <code>claude plugin uninstall poochon@poochon</code>. Local reports and test cases stay in <code>~/.poochon</code>.</p>
+    <p>Finish any current check. To update, run <code>claude plugin update poochon@poochon</code> and restart Claude Code. To remove it, run <code>claude plugin uninstall poochon@poochon</code>. Poochon's Marketplace stays in your list. To remove that too, run <code>claude plugin marketplace remove poochon</code>. Local reports and test cases stay in <code>~/.poochon</code>.</p>
   </section>
 </main>
 <footer><div class="wrap">
