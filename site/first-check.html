@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Your first check with Poochon | 第一次用 Poochon</title>
+  <meta name="description" content="Install Poochon, check one small change, read the report, send feedback and remove it. For Claude Code 0.11.1 and Codex P04.15, in English and Chinese.">
+  <link rel="canonical" href="https://poochon.lynxworks.ai/first-check.html">
+  <link rel="alternate" type="application/json" href="/agent.json" title="Poochon agent discovery description">
+  <link rel="stylesheet" href="./cases.css">
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main navigation">
+  <a class="brand" href="./">Poochon</a>
+  <a href="#english">English</a>
+  <a href="#chinese" lang="zh-CN">中文</a>
+  <a href="./access.html#feedback">Feedback</a>
+</nav></header>
+<main class="wrap">
+<article id="english">
+  <p class="kicker">Free Alpha · Claude Code 0.11.1 · Codex P04.15</p>
+  <h1>Your first check with Poochon</h1>
+  <p class="lead">Poochon has a separate reviewer check your latest change against what you originally asked for, then gives you a report with evidence. Start with one small change.</p>
+  <section class="panel">
+    <h2>Before you start</h2>
+    <ul>
+      <li>A Mac. The full flow has only been verified on macOS.</li>
+      <li>Python 3.10 or later. The one that comes with macOS may be older, so run <code>python3 --version</code> first.</li>
+      <li>Claude Code 2.1.355 or later, or Codex, signed in.</li>
+      <li>A local Git project you trust, with one small change just committed.</li>
+      <li>Test data only. Do not connect to production.</li>
+    </ul>
+    <p>Poochon is free and needs no Poochon account. A check uses your own Claude or Codex allowance, and the amount depends on your project. Check your balance and any pay-as-you-go setting first, and stop whenever you like.</p>
+  </section>
+  <section class="panel accent">
+    <h2>1. Install</h2>
+    <h3>Claude Code</h3>
+    <p>Run this in your terminal, then restart Claude Code:</p>
+    <pre class="install-command"><code>claude plugin install poochon --marketplace jinhui54/Poochon</code></pre>
+    <p>Run <code>claude plugin list</code>. You should see version 0.11.1, enabled.</p>
+    <h3>Codex</h3>
+    <p>Open your project, copy the prompt from the <a href="./install/#setup">install page</a> and paste it into the conversation. <code>$poochon</code> should then appear in your Skills list.</p>
+    <p>If the self-check says <code>NOT_VERIFIED</code>, that alone does not mean the installation failed. It means your project has not been tested yet. <a href="./claude-code.html#self-check">What the self-check shows</a>.</p>
+  </section>
+  <section class="panel">
+    <h2>2. Check one small change</h2>
+    <p>Go back to the conversation where you asked for the change. Say in a sentence or two what a user should see, then add:</p>
+    <blockquote><p>Check that the change I just committed does what I asked for above. Use local test data only. Do not change my application code or access production. Tell me what you could not test.</p></blockquote>
+    <ul>
+      <li><strong>Claude Code:</strong> after that message, send <code>/poochon:poochon</code> on its own. In 0.11.1, adding text after the command can leave Claude Code without its instructions. Ask it to confirm that it read them, and stop if they are empty.</li>
+      <li><strong>Codex:</strong> start the same message with <code>$poochon</code>.</li>
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>3. Read the result</h2>
+    <p>Open the Quality Report and look for three things:</p>
+    <ol>
+      <li>It covers the commit you just made.</li>
+      <li>Each requirement shows what was expected, what happened and the evidence.</li>
+      <li>It lists what was not verified.</li>
+    </ol>
+    <p>A pass covers only the behavior, version and environment that were tested. If there is no report, treat the change as not verified.</p>
+  </section>
+  <section class="panel">
+    <h2>4. Check again after a fix</h2>
+    <p>Commit the fix, return to the same conversation and say:</p>
+    <blockquote><p>Use Poochon to verify the fix for the problem it found, and check that what worked before still works.</p></blockquote>
+    <p>In Codex, start the message with <code>$poochon</code>.</p>
+  </section>
+  <section class="panel warn">
+    <h2>Known limitations</h2>
+    <p>If the reviewer changes during a check, an unfinished item can disappear from the report. Save the list of open items first and compare it afterwards. Codex P04.15 can also refuse a valid review submission. Read the <a href="./install/#known-limitations">full list and what to do</a>.</p>
+  </section>
+  <section class="panel">
+    <h2>Tell us what didn't work</h2>
+    <p>Answer five optional questions on the <a href="./access.html#feedback">feedback page</a>. If installation failed, tell us which step you reached. GitHub feedback needs a sign-in and is public. You can also email <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>. Leave out source code, credentials, logs and customer data.</p>
+  </section>
+  <section class="panel">
+    <h2>Remove Poochon</h2>
+    <p><strong>Claude Code:</strong> the first command removes the plugin. The second removes its Marketplace from your list.</p>
+    <pre class="install-command"><code>claude plugin uninstall poochon@poochon
+claude plugin marketplace remove poochon</code></pre>
+    <p><strong>Codex:</strong> ask Codex to remove Poochon from its original install scope and keep your reports. <a href="https://github.com/jinhui54/Poochon/blob/main/INSTALL.md#remove-the-skill">Removal steps</a>.</p>
+    <p>Reports and test records stay in <code>~/.poochon</code>. You can delete that folder when you no longer need it, but this cannot be undone. If you installed Poochon in both tools, they share it.</p>
+  </section>
+</article>
+<article id="chinese" lang="zh-CN">
+  <h1>第一次用 Poochon</h1>
+  <p class="lead">Poochon 会安排一个独立的 Reviewer，对照您原来的需求检查刚写好的改动，再给出带证据的报告。先从一个小改动开始。</p>
+  <section class="panel">
+    <h2>开始之前</h2>
+    <ul>
+      <li>一台 Mac。完整流程只在 macOS 上验证过。</li>
+      <li>Python 3.10 或更新版本。Mac 自带的可能太旧，先运行 <code>python3 --version</code> 看一下。</li>
+      <li>已登录的 Claude Code 2.1.355 或更新版本，或 Codex。</li>
+      <li>一个您信任的本地 Git 项目，里面有一处刚提交的小改动。</li>
+      <li>只用测试数据，不要连接生产环境。</li>
+    </ul>
+    <p>Poochon 免费，不需要 Poochon 账号。检查会消耗您自己的 Claude 或 Codex 用量，多少取决于您的项目。开始前请先看余额和按量计费设置，也可以随时停下。</p>
+  </section>
+  <section class="panel accent">
+    <h2>1. 安装</h2>
+    <h3>Claude Code</h3>
+    <p>在终端运行下面这条命令，然后重启 Claude Code：</p>
+    <pre class="install-command"><code>claude plugin install poochon --marketplace jinhui54/Poochon</code></pre>
+    <p>运行 <code>claude plugin list</code>，应该看到版本 0.11.1，状态为已启用。</p>
+    <h3>Codex</h3>
+    <p>打开您的项目，从<a href="./install/#setup">安装页</a>复制安装提示，粘贴到对话里。完成后，应该能在 Skill 列表里看到 <code>$poochon</code>。</p>
+    <p>自检显示 <code>NOT_VERIFIED</code> 不代表安装失败，只表示还没有检查过您的项目。<a href="./claude-code.html#self-check">自检结果的含义（英文）</a>。</p>
+  </section>
+  <section class="panel">
+    <h2>2. 检查一个小改动</h2>
+    <p>回到您当初提出这个改动的对话。先用一两句话写清楚用户应该看到什么，再加上：</p>
+    <blockquote><p>请检查我刚提交的改动是否符合上面的需求。只用本地测试数据，不要改业务代码，不要访问生产环境。没测到的地方请写明。</p></blockquote>
+    <ul>
+      <li><strong>Claude Code：</strong>发出这段话后，再单独发送 <code>/poochon:poochon</code>。在 0.11.1 中，如果命令后面还有文字，Claude Code 可能读不到使用指引。请让它确认已经读到，内容为空就停下。</li>
+      <li><strong>Codex：</strong>在这段话开头加上 <code>$poochon</code>。</li>
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>3. 看结果</h2>
+    <p>打开质量报告，看三处：</p>
+    <ol>
+      <li>检查的是不是您刚才的那次提交。</li>
+      <li>每条需求的预期、实际结果和证据。</li>
+      <li>哪些地方没有验证。</li>
+    </ol>
+    <p>“通过”只适用于测过的行为、版本和环境。没有报告，就当作还没有验证。</p>
+  </section>
+  <section class="panel">
+    <h2>4. 修复后再查一次</h2>
+    <p>提交修复，回到同一个对话，发送：</p>
+    <blockquote><p>请用 Poochon 复验刚才发现的问题，并确认原来正常的功能没有受影响。</p></blockquote>
+    <p>在 Codex 里，请在开头加上 <code>$poochon</code>。</p>
+  </section>
+  <section class="panel warn">
+    <h2>已知限制</h2>
+    <p>检查过程中如果更换了 Reviewer，还没完成的项目可能从报告中消失。请先保存未完成的清单，之后再逐项核对。Codex P04.15 还可能误拒合法的评审登记。完整列表和处理办法见<a href="./install/#known-limitations">安装页（英文）</a>。</p>
+  </section>
+  <section class="panel">
+    <h2>告诉我们哪里不好用</h2>
+    <p>在<a href="./access.html#feedback">反馈页</a>回答五个问题，都可以跳过，页面上可以切换中文。没装成功也请告诉我们停在哪一步。选 GitHub 需要登录，内容会公开。也可以写邮件到 <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>。请不要附上源码、密钥、日志或客户资料。</p>
+  </section>
+  <section class="panel">
+    <h2>卸载</h2>
+    <p><strong>Claude Code：</strong>第一条命令移除插件，第二条把 Poochon 的插件来源从列表中移除。</p>
+    <pre class="install-command"><code>claude plugin uninstall poochon@poochon
+claude plugin marketplace remove poochon</code></pre>
+    <p><strong>Codex：</strong>请 Codex 按原来的安装范围移除 Poochon，并保留您的报告。<a href="https://github.com/jinhui54/Poochon/blob/main/INSTALL.md#remove-the-skill">移除步骤（英文）</a>。</p>
+    <p>报告和测试记录留在 <code>~/.poochon</code>。不再需要时可以自己删除，删除后无法恢复。如果两个工具都装过 Poochon，它们共用这个文件夹。</p>
+  </section>
+</article>
+</main>
+<footer><div class="wrap"><span>Poochon by LynxWorks.AI · Independently operated by Hui Jin</span><a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a></div></footer>
+</body>
+</html>

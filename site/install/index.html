@@ -24,6 +24,7 @@
       <li><a href="#setup"><strong>Install for Codex</strong></a> · P04.15 on macOS with signed-in Codex, Git and Python 3.10+.</li>
       <li><a href="../claude-code.html#install"><strong>Install for Claude Code</strong></a> · 0.11.1 Local QA from Poochon’s own Marketplace, with Claude Code 2.1.355+, Git and Python 3.10+. Full Claude QA was verified on macOS. Linux verification covered public installation only.</li>
     </ul>
+    <p>The Python that comes with macOS may be older than 3.10. Run <code>python3 --version</code> to check.</p>
     <p>For Claude Code, Remote QI and project-default QA are unavailable. Full execution of a saved case in a new check is unverified.</p>
   </section>
   <section class="panel accent" aria-labelledby="setup">
@@ -38,6 +39,7 @@
       <textarea id="install-prompt" rows="3" readonly spellcheck="false">Install Poochon P04.15 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.15/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.15/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.</textarea>
     </div>
     <p>Confirm the installed version and Skill in Codex. If the Skill does not appear, reopen the project in a new conversation. <a href="../access.html#install">Installation help</a></p>
+    <p>Doctor, the local self-check, shows <code>NOT_VERIFIED</code> until a project has been tested. For the installation, look for <code>MATCHED_INSTALL_RECEIPT</code>.</p>
   </section>
   <section class="panel" aria-labelledby="verify">
     <h2 id="verify">Check your first change</h2>
@@ -45,7 +47,7 @@
     <h3 id="codex-before-shipping">How do I verify Codex changes before shipping?</h3>
     <p>Keep the original requirement in view, pin the candidate commit and choose one important workflow and one boundary where it could fail. Ask the independent reviewer to record the expected business behavior before reading the builder’s tests. Run the workflow with local test data and read the result at the user-facing boundary. Use the report to decide what to ship and what still needs evidence.</p>
     <p>After a repair, return to that conversation and ask <code>$poochon Verify the fix.</code> <a href="../qa-report.html">See a green-CI example and its scoped repair retest</a>.</p>
-    <p><a href="../access.html#first-check">First check and recovery</a> · <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
+    <p><a href="../first-check.html">First check guide in English and Chinese</a> · <a href="../access.html#first-check">First check and recovery</a> · <a href="../access.html#usage">Privacy and optional activity sharing</a></p>
   </section>
   <section id="known-limitations" class="panel warn" aria-labelledby="limits-title" style="overflow-wrap:anywhere">
     <h2 id="limits-title">Known limitations · Poochon for Codex P04.15 and Claude Code 0.11.1</h2>
