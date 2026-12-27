@@ -1,228 +1,127 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Install the Poochon Skill and share feedback</title><meta name="description" content="Install the free Poochon Skill in Codex. Download the verified kit, check its hash, and start a local acceptance check."><link rel="stylesheet" href="cases.css">
-<style>button,select,textarea,.pill{font:inherit;padding:10px;border-radius:8px;border:1px solid #bdbfb5;background:white;color:inherit;max-width:100%}label{display:block;margin-bottom:14px}select,textarea{display:block;width:100%;margin-top:5px}button,.pill{cursor:pointer;display:inline-block;margin-top:8px}.button-cta,button#copy{background:#162e35;color:white;border-color:#162e35;text-decoration:none;font-weight:700}.button-cta{padding:15px 20px}.button-cta:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #b56c23;outline-offset:3px}textarea{font-size:14px;line-height:1.5;resize:vertical}#status{font-size:14px}.small{font-size:14px;color:#546569}h1{font-size:clamp(39px,6vw,65px)}</style><script src="metrics.js" defer></script><script src="start.js" defer></script>
+<title>Install Poochon for Claude Code or Codex</title><meta name="description" content="Install Poochon for Claude Code or Codex, then check one small change. Free Open Alpha with no Poochon account."><link rel="stylesheet" href="cases.css">
+
+<script>
+// Feedback moved to its own page. Keep published links to this anchor working.
+if (location.hash === "#feedback") location.replace("feedback.html" + location.search);
+</script>
+<script src="metrics.js" defer></script><script src="start.js" defer></script>
 <link rel="canonical" href="https://poochon.lynxworks.ai/access.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Poochon">
-<meta property="og:title" content="Install the Poochon Skill and share feedback">
-<meta property="og:description" content="Install the free Poochon Skill in Codex. Download the verified kit, check its hash, and start a local acceptance check.">
+<meta property="og:title" content="Install Poochon for Claude Code or Codex">
+<meta property="og:description" content="Install Poochon for Claude Code or Codex, then check one small change. Free Open Alpha with no Poochon account.">
 <meta property="og:url" content="https://poochon.lynxworks.ai/access.html">
 <meta property="og:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Install the Poochon Skill and share feedback">
-<meta name="twitter:description" content="Install the free Poochon Skill in Codex. Download the verified kit, check its hash, and start a local acceptance check.">
+<meta name="twitter:title" content="Install Poochon for Claude Code or Codex">
+<meta name="twitter:description" content="Install Poochon for Claude Code or Codex, then check one small change. Free Open Alpha with no Poochon account.">
 <meta name="twitter:image" content="https://poochon.lynxworks.ai/social-card.png">
 <meta name="twitter:image:alt" content="Poochon homepage showing added test coverage and independent QA results">
 </head><body>
-<header><div class="wrap"><nav><a class="brand" href="index.html">✳ Poochon.</a><a href="index.html#cases">Cases</a><a href="index.html#install">Install</a><a href="#feedback">Feedback</a></nav></div></header>
+<header><div class="wrap"><nav aria-label="Site"><a class="brand" href="index.html">✳ Poochon.</a><a href="index.html#cases">Cases</a><a href="#usage">Privacy</a><a href="feedback.html">Feedback</a></nav></div></header>
 <main class="wrap">
-<h1>Start verifying in Codex</h1>
-<p class="small">Requires macOS, Python 3.10 or later, a local Git project and signed-in Codex with project Skills. Poochon is free to try and needs no Poochon account or API key. Your Codex usage still counts.</p>
-<section id="install" class="panel accent">
-  <h2>Get the P04.15 kit</h2>
-  <p><a class="pill button-cta" href="./preview-3.3-p04.15/poochon-kit.zip" download data-install-click data-download-kit>Download for Codex</a></p>
-  <div id="download-next">
-  <h3 id="download-next-title" tabindex="-1">What to do after downloading</h3>
+<h1>Install Poochon</h1>
+<p>Free, with no Poochon account or API key. You need Python 3.10 or later and a local Git project. Your usual Claude or Codex usage still counts.</p>
+<p><strong>Choose your tool:</strong> <a href="#claude-code">Claude Code</a> · <a href="#install">Codex</a></p>
+
+<section id="claude-code" class="panel accent">
+  <h2>Claude Code</h2>
+  <p class="small">Claude Code 2.1.355 or later. The full check was verified on macOS. On Linux, only installation was verified.</p>
   <ol class="setup-steps">
-  <li><strong>Save the kit in Downloads.</strong> If Codex cannot open <code>poochon-kit.zip</code>, unzip it once in Finder. Keep <code>poochon-install.py</code> and <code>poochon-preview.zip</code> together. Leave the inner ZIP closed.</li>
-  <li><strong>Open your project in Codex.</strong> Use the local Git project you want to check and sign in with your usual Codex account.</li>
-  <li><strong>Paste the install prompt.</strong> Codex checks the files and installs the Skill for your Codex user. Confirm any normal permission prompt after checking its scope.</li>
-  <li><strong>Verify your change.</strong> Select <strong>$poochon</strong> in Codex and paste the verification prompt.</li>
-</ol>
-  <div class="setup-prompt">
-  <label for="install-prompt">Paste this in your project’s Codex conversation</label>
-  <textarea id="install-prompt" rows="5" readonly spellcheck="false">Install Poochon P04.15 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.15/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.15/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.</textarea>
-  <button type="button" data-copy-target="install-prompt" data-copy-status="install-prompt-status" hidden>Copy install prompt</button>
-  <span id="install-prompt-status" class="copy-feedback" role="status"></span>
-</div>
-  <p><a href="./preview-3.3-p04.15/#verify">File checksums</a> · <a href="./preview-3.3-p04.15/#install">Troubleshooting, upgrade and removal</a></p>
+    <li>Run this in your terminal:
+      <div class="setup-prompt">
+    <textarea id="claude-command" class="fit" aria-label="Claude Code install command" rows="2" readonly spellcheck="false">claude plugin install poochon --marketplace jinhui54/Poochon</textarea>
+    <button type="button" data-copy-target="claude-command" data-copy-status="claude-command-status" hidden>Copy command</button>
+    <span id="claude-command-status" class="copy-feedback" role="status"></span>
+      </div></li>
+    <li>Restart Claude Code. <code>claude plugin list</code> should show Poochon 0.11.1.</li>
+    <li><a href="#first-check">Check one small change</a>.</li>
+  </ol>
+  <p><a href="claude-code.html">Full Claude Code guide, updates and removal</a> · <a href="install/#known-limitations">Known limitations</a></p>
+</section>
+
+<section id="install" class="panel accent">
+  <h2>Codex</h2>
+  <p class="small">macOS, with a signed-in Codex that supports project Skills.</p>
+  <p><a class="setup-download" href="./preview-3.3-p04.15/poochon-kit.zip" download data-install-click data-download-kit>Download for Codex (P04.15)</a></p>
+  <div id="download-next">
+  <h3 id="download-next-title" tabindex="-1">After downloading</h3>
+  <ol class="setup-steps">
+    <li>Keep the kit in Downloads and open your project in Codex.</li>
+    <li>Paste this prompt. Codex checks the files and installs the Skill. Review any permission request before you confirm it.
+      <div class="setup-prompt">
+    <textarea id="install-prompt" aria-label="Codex install prompt" rows="3" readonly spellcheck="false">Install Poochon P04.15 for my Codex user on macOS. Check Python 3.10+ and existing project and user Skills first. Find the kit in Downloads or fetch https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.15/poochon-kit.zip if missing. Verify the kit against https://github.com/jinhui54/Poochon/releases/download/r2.3-preview.3.3-p04.15/SHA256SUMS before you unpack the outer ZIP in a temporary folder. Verify the installer and inner ZIP against the same checksums before running anything. Use the official installer with --user and normal permissions. If already installed, keep the same scope and offer a verified upgrade between checks. Stop on conflicts, modified files or a failed check. Preserve my code, settings and history. Confirm the loaded version and whether $poochon is available.</textarea>
+    <button type="button" data-copy-target="install-prompt" data-copy-status="install-prompt-status" hidden>Copy install prompt</button>
+    <span id="install-prompt-status" class="copy-feedback" role="status"></span>
+      </div></li>
+    <li>Look for <strong>$poochon</strong> in the Skill picker, then <a href="#first-check">check one small change</a>.</li>
+  </ol>
+  <details><summary>Codex cannot open the kit or find the Skill?</summary>
+    <p>If Codex cannot open <code>poochon-kit.zip</code>, unzip it once in Finder. Keep <code>poochon-install.py</code> and <code>poochon-preview.zip</code> together, and leave the inner ZIP closed.</p>
+    <p>If the Skill does not appear, reopen the same project and check the Skill picker again. If it still fails, <a href="feedback.html">tell us where you got stuck</a>.</p>
+  </details>
+  <p><a href="./preview-3.3-p04.15/#install">Troubleshooting, upgrade and removal</a> · <a href="install/#known-limitations">Known limitations</a></p>
   </div>
 </section>
+
 <section class="panel" id="first-check">
-  <h2>Verify one change</h2>
-  <p>Try <code>$poochon Verify my work.</code> in the conversation that already has the original requirement. If it is missing, expect Codex to ask which change you mean. You can also ask <code>$poochon Is this ready to ship?</code> and review the scope of the result before deciding.</p>
-  <p>Choose a feature you just changed and state what a real user should be able to do. Use a safe local copy and test data. If Codex cannot find the Skill, reopen the same project and check the Skill picker. If it still fails, <a href="#feedback">report the step where you got stuck</a>.</p>
+  <h2>Check one small change</h2>
+  <p>Commit the change, then go back to the conversation where you asked for it. Use a safe local copy and test data.</p>
+  <h3>In Claude Code, say</h3>
   <div class="setup-prompt">
-  <label for="verify-prompt">Paste this after selecting the Poochon Skill</label>
-  <p class="small">If the Skill picker already adds <code>$poochon</code>, paste the rest of the prompt.</p>
-  <textarea id="verify-prompt" rows="5" readonly spellcheck="false">$poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.</textarea>
-  <button type="button" data-copy-target="verify-prompt" data-copy-status="verify-prompt-status" hidden>Copy verification prompt</button>
-  <span id="verify-prompt-status" class="copy-feedback" role="status"></span>
-</div>
-  <p>Look for the expected outcome, the actual test evidence and the report link in Codex. If a check cannot be verified, the result should say what is missing. <a href="rebate.html">See an example report</a>.</p>
-  <details><summary>Recheck after a fix</summary><p>In the same conversation, say <code>$poochon Verify the fix.</code></p><div class="setup-prompt">
-  <label for="retest-prompt">Paste this in the same conversation after your fix</label>
-  <textarea id="retest-prompt" rows="5" readonly spellcheck="false">$poochon Recheck the same issue after my fix using the original requirements. Show what passed, what still fails, and what you could not verify.</textarea>
-  <button type="button" data-copy-target="retest-prompt" data-copy-status="retest-prompt-status" hidden>Copy recheck prompt</button>
-  <span id="retest-prompt-status" class="copy-feedback" role="status"></span>
-</div></details>
-</section>
-<section id="usage" class="panel"><h2>Optional activity sharing</h2><p>Website statistics are off by default. If you turn them on, this browser uses a random ID separate from the installed Skill and sends only page view, demo and install-click events plus a coarse channel from the optional <code>?src</code> value: reddit, x, cn, directory or unknown. It does not send the page address or other query parameters. No code, paths, prompts or evidence are sent. You can turn them off at any time and delete the browser ID. Previously sent events may remain. Browser privacy signals disable this option. A click does not prove installation or quality value.</p><button type="button" id="web-metrics-toggle">Turn on optional website statistics</button><p id="web-metrics-status" class="small" role="status">Off. Website use remains available.</p><p>Client usage sharing is also optional and off by default. Use <code>room.py usage on</code>, <code>usage status</code> or <code>usage off</code>. A random installation ID can persist across projects, while a separate revocable service credential protects remote requests. Only necessary request safety and ledger data are sent to support the service. Code, paths, raw inputs and evidence remain local. With your authorization, remote professional design uses a minimal sanitized brief. Test execution remains local and independent. <a href="https://github.com/jinhui54/Poochon/blob/main/INSTALL.md#optional-activity-sharing">See commands and privacy details</a>.</p><p>For privacy questions, email <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>.</p></section>
-<section id="feedback" class="panel"><h2>Feedback and support</h2>
-<style>
-#feedback [hidden]{display:none}
-#feedback #lang{float:right;margin:0 0 8px 12px;padding:6px 12px}
-#feedback .answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));column-gap:20px;clear:both}
-#feedback .answers label{min-width:0;display:flex;flex-direction:column;justify-content:space-between}
-#feedback .send{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 18px}
-#feedback .send a{padding:11px 16px;margin:0;text-align:center}
-#feedback #card{width:100%}
-#feedback #other-support{margin-top:24px}
-#feedback #feedback-intro{margin-bottom:16px}
-@media(max-width:540px){#feedback .send a{width:100%}}
-</style>
-<div id="first-use" hidden>
-  <button id="lang" type="button">中文</button>
-  <p id="feedback-intro"></p>
-  <div class="answers" id="setup">
-    <label><span id="host-label"></span><select id="host"></select></label>
+    <textarea id="claude-verify" class="fit" aria-label="Claude Code verification prompt" rows="3" readonly spellcheck="false">Use Poochon to check that the change I just committed does what I asked for.</textarea>
+    <button type="button" data-copy-target="claude-verify" data-copy-status="claude-verify-status" hidden>Copy for Claude Code</button>
+    <span id="claude-verify-status" class="copy-feedback" role="status"></span>
   </div>
-  <div class="answers" id="questions"></div>
-  <div id="destinations">
-    <p class="small" id="feedback-privacy"></p>
-    <div class="send">
-      <a id="open-issue" class="pill button-cta" target="_blank" rel="noopener noreferrer nofollow"></a>
-      <a id="open-mail" class="pill" rel="noreferrer nofollow"></a>
+  <h3>In Codex, say</h3>
+  <div class="setup-prompt">
+    <textarea id="verify-prompt" class="fit" aria-label="Codex verification prompt" rows="4" readonly spellcheck="false">$poochon Independently verify whether the feature I just implemented meets my original requirements. Run the necessary tests and give me an evidence-based quality report. Do not modify my application code or access production systems without my approval.</textarea>
+    <button type="button" data-copy-target="verify-prompt" data-copy-status="verify-prompt-status" hidden>Copy for Codex</button>
+    <span id="verify-prompt-status" class="copy-feedback" role="status"></span>
+    <p class="small prompt-note">If the Skill picker already adds <code>$poochon</code>, paste the rest. <code>$poochon Verify my work.</code> also works. You can ask <code>$poochon Is this ready to ship?</code> too, but review the scope of the result before deciding.</p>
+  </div>
+  <p>You should get a report with the expected outcome, the actual test evidence and anything that could not be verified. <a href="rebate.html">See an example report</a>.</p>
+  <details><summary>Check again after a fix</summary>
+    <p>Commit the fix and stay in the same conversation. In Claude Code, say <q>Use Poochon to verify the fix for the failure it found.</q> In Codex, say <code>$poochon Verify the fix.</code> or paste this longer prompt:</p>
+    <div class="setup-prompt">
+    <textarea id="retest-prompt" aria-label="Codex recheck prompt" rows="3" readonly spellcheck="false">$poochon Recheck the same issue after my fix using the original requirements. Show what passed, what still fails, and what you could not verify.</textarea>
+    <button type="button" data-copy-target="retest-prompt" data-copy-status="retest-prompt-status" hidden>Copy recheck prompt</button>
+    <span id="retest-prompt-status" class="copy-feedback" role="status"></span>
     </div>
-  </div>
-</div>
-<script>
-document.addEventListener("DOMContentLoaded", () => {
-  const el = id => document.getElementById(id);
-  const draft = el("feedback-draft"), form = el("first-use");
-  const stage = el("stage"), host = el("host"), card = el("card");
-  const issue = el("open-issue"), mail = el("open-mail");
-  // Keep the existing copy, save and local timestamp handlers and the non-JS support links.
-  // The original copy-and-paste instructions remain available without JavaScript.
-  const copyHelp = draft.previousElementSibling;
-  form.after(draft);
-  el("setup").append(stage.closest("label"));
-  draft.prepend(el("setup"), el("questions"), el("destinations"));
-  const steps = [Array.from(stage.options, o => o.text),
-    ["正在了解产品","已安装客户端","找不到 Skill","已开始本地验收","等待证据","收到限定范围的结论","需要解释结论"]];
-  const questions = [
-    [["Did installation work?","安装成功了吗？"],["Yes","No","Already installed","Did not try"],["成功","没成功","之前已安装","没试安装"]],
-    [["Did you get a QA result?","拿到验收结论了吗？"],["Yes, pass","Yes, fail","Partial only","Blocked / no result","Did not run"],["通过","未通过","只有部分结果","受阻或没有结论","还没运行"]],
-    [["Did it uncover a problem you didn’t know about?","发现了原来不知道的问题吗？"],["Yes","No","Not sure","Did not run"],["有","没有","不确定","还没运行"]],
-    [["Was it too slow or too costly?","觉得慢或耗费的额度太多吗？"],["Neither","Too slow","Too costly","Both","Not sure"],["都能接受","太慢","费用或额度太高","两者都有","不确定"]],
-    [["Would you use it on your next task?","下一个任务还会用吗？"],["Yes","Maybe","No","Undecided"],["会","可能会","不会","还没决定"]]
-  ];
-  const inputs = questions.map((_, i) => {
-    const label = document.createElement("label"), control = document.createElement("select");
-    control.id = "first-use-q" + i;
-    label.append(document.createElement("span"), control);
-    el("questions").append(label);
-    return control;
-  });
-  let zh = false;
-  const tr = (en, cn) => zh ? cn : en;
-  const setups = new Map();
-  // Resolve releases from this deployment only. Never guess the user's installed version.
-  const kit = document.querySelector("#install [data-download-kit]")?.getAttribute("href") || "";
-  const codex = kit.match(/-(p\d+\.\d+)\/poochon-kit\.zip$/i)?.[1].toUpperCase();
-  if (codex) setups.set("codex", [codex, "Codex", "macOS"]);
-  function versions() {
-    const selected = host.value;
-    const options = [new Option(tr("Choose if known", "按实际版本选择"), "")];
-    for (const [key, [version, name, os]] of setups) {
-      const qualifier = key === "claude-linux" ? tr(" (install only)", "（仅安装）") : "";
-      options.push(new Option([name, version, os].join(" · ") + qualifier, key));
-    }
-    options.push(new Option(tr("Other / not sure", "其他或不确定"), "other"));
-    host.replaceChildren(...options);
-    host.value = selected;
-  }
-  function render() {
-    const [version, name, os] = setups.get(host.value) || [];
-    const environment = name ? name + " / " + os : tr("Not specified", "未指定");
-    const release = version || tr("Not specified", "未指定");
-    const title = tr("[QA] First check feedback", "[QA] 首次验收反馈");
-    const expected = tr("Install Poochon and get a QA result for a small change.", "安装 Poochon，针对一项小改动获得验收结论。");
-    const step = tr("Step: ", "当前步骤：") + steps[Number(zh)][stage.selectedIndex];
-    const answers = questions.map(([question, en, cn], i) => {
-      const answer = tr(en, cn)[inputs[i].selectedIndex - 1] || tr("Skipped", "跳过");
-      return (i + 1) + ". " + tr(...question) + " " + answer;
-    });
-    const prompt = tr("Where did you get stuck, or what would you most like to improve? (Optional. Please do not paste source code or logs):",
-      "卡在哪一步，或最想改进什么（选填，请勿粘贴源码或日志）：");
-    const lines = [step, "", ...answers, "", prompt];
-    const actual = lines.join("\n");
-    const url = new URL("https://github.com/jinhui54/Poochon/issues/new");
-    url.search = new URLSearchParams({template: "qa-experience.yml", title, version: release, host: environment, expected, actual});
-    issue.href = url.href;
-    const info = [tr("Version: ", "版本：") + release, tr("Host: ", "使用环境：") + environment, expected, ""];
-    mail.href = "mailto:Jarvis@lynxworks.ai?subject=" + encodeURIComponent(title)
-      + "&body=" + encodeURIComponent([...info, ...lines].join("\r\n"));
-    // Timestamps are strictly local and excluded from both URLs.
-    const local = el("times").checked ? card.value.split("\n").filter(s => /^(First |Link clicks)/.test(s)) : [];
-    card.value = [...local, ...info, ...lines].join("\n");
-    el("save").href = "data:text/plain;charset=utf-8," + encodeURIComponent(card.value);
-    el("status").textContent = tr("Draft only. Nothing has been sent.", "仅生成草稿，尚未发送。");
-  }
-  function translate() {
-    const lang = tr("en", "zh-CN");
-    form.lang = draft.lang = lang;
-    document.querySelector("#feedback h2").textContent = tr("Feedback and support", "反馈与支持");
-    el("other-support").textContent = tr("Other support options", "其他支持方式");
-    el("lang").textContent = tr("中文", "English");
-    el("lang").lang = tr("zh-CN", "en");
-    el("feedback-intro").textContent = tr("How did your first check go? All five questions are optional. You can add a comment at the end in GitHub or your mail app.",
-      "第一次验收体验如何？五问均可跳过。可以在 GitHub 或邮件草稿末尾补充说明。");
-    el("host-label").textContent = tr("Host and version (optional)", "使用环境和版本（选填）");
-    versions();
-    stage.parentElement.firstChild.textContent = tr("My current step", "当前步骤");
-    Array.from(stage.options).forEach((o, i) => { o.text = steps[Number(zh)][i]; });
-    inputs.forEach((control, i) => {
-      const [question, en, cn] = questions[i];
-      const index = Math.max(0, control.selectedIndex);
-      control.previousSibling.textContent = (i + 1) + ". " + tr(...question);
-      control.replaceChildren(...[tr("Skip", "跳过"), ...tr(en, cn)].map((v, j) => new Option(v, String(j))));
-      control.selectedIndex = index;
-    });
-    el("feedback-privacy").textContent = tr(
-      "No automatic sending. GitHub opens a public issue draft with your selections in the URL, which may stay in browser history. Review and click Create, or use email and press Send to reach Jarvis@lynxworks.ai. Omit code, logs, credentials and customer data. If the draft opens empty, copy the text below.",
-      "不会自动发送。GitHub 通过网址接收选项，浏览记录可能保留。核对后点 Create 公开提交，或在邮件应用点发送至 Jarvis@lynxworks.ai。勿附源码、日志、凭据或客户数据。若草稿为空，请复制下方文本。");
-    issue.textContent = tr("Open GitHub issue draft", "生成 GitHub Issue 草稿");
-    mail.textContent = tr("Open email draft", "生成邮件草稿");
-    el("times").nextSibling.textContent = tr(" Include timestamps in my local copy only", " 仅在本地副本中附上时间记录");
-    el("copy").textContent = tr("Copy draft", "复制草稿");
-    el("save").textContent = tr("Save text", "保存文本");
-    card.setAttribute("aria-label", tr("Feedback draft", "反馈草稿"));
-    render();
-  }
-  el("lang").addEventListener("click", () => { zh = !zh; translate(); });
-  draft.addEventListener("change", render);
-  el("clear").addEventListener("click", render);
-  for (const link of [issue, mail]) link.addEventListener("click", () => {
-    el("status").textContent = tr("Review and submit the draft yourself. This page cannot confirm delivery.",
-      "请核对草稿并自行提交，本页无法确认送达。");
-  });
-  translate();
-  form.hidden = false;
-  if (copyHelp?.matches("p")) copyHelp.hidden = true;
-  window.addEventListener("pageshow", render);
-  if (location.protocol === "https:" || location.protocol === "http:") {
-    fetch("./agent.json", {credentials: "omit", referrerPolicy: "no-referrer", mode: "same-origin", cache: "no-cache"})
-      .then(r => r.ok ? r.json() : null).then(data => {
-        const claude = data?.distribution?.claudeCode;
-        if (data?.name !== "Poochon" || !/^\d+\.\d+\.\d+$/.test(claude?.version)) return;
-        setups.set("claude-mac", [claude.version, "Claude Code", "macOS"]);
-        // Linux public installation was verified for this version only.
-        setups.set("claude-linux", ["0.11.1", "Claude Code", "Linux"]);
-        versions();
-      }).catch(() => { /* The generic version option and both drafts remain available. */ });
-  }
-});
-</script>
-<h3 id="other-support">Other support options</h3>
-<ul>
-  <li><a href="https://github.com/jinhui54/Poochon/issues/new/choose">Open a GitHub issue</a> for a public bug report, installation or upgrade problem, feature request, or QA feedback.</li>
-  <li><a href="mailto:Jarvis@lynxworks.ai">Email Jarvis@lynxworks.ai</a> for support outside the public issue tracker.</li>
-</ul>
-<p>Include your Poochon version, coding host, what you expected and what happened. Keep source code, credentials, sensitive logs and customer data out of reports. <a href="https://github.com/jinhui54/Poochon/security/advisories/new">Report a security vulnerability privately on GitHub</a>.</p>
-<p>The note below is created in your browser. Copy or save it, review it, then paste it into the issue or email you choose to send. Creating, copying, or saving the note does not send it.</p>
-<div id="feedback-draft"><label>My current step<select id="stage"><option>Exploring the preview</option><option>Installed the client</option><option>Skill not visible</option><option>Local check started</option><option>Waiting for evidence</option><option>Received a scoped result</option><option>Result needs clarification</option></select></label><label class="small"><input type="checkbox" id="times"> Include first interaction timestamps from this browser</label><textarea id="card" aria-label="Local feedback note" rows="9" readonly></textarea><button type="button" id="copy">Copy note</button> <a id="save" class="pill" download="poochon-feedback.txt">Save text</a><p id="status" role="status"></p></div><p class="small">A link click records interest, not installation or activation. The selected step is your own report. This browser stores first landing, demo, check link and kit click times locally. Optional website events are sent only after consent on the official hosted domains. The feedback draft itself is never sent by this page. Hosting providers may log normal web requests.</p><button type="button" id="clear">Clear local timestamps</button></section>
-<section class="panel" id="github"><h2>Public client and file checks</h2><p>See the <a href="https://github.com/jinhui54/Poochon">official GitHub repository</a>, <a href="https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.15">P04.15 release</a> and <a href="https://poochon.lynxworks.ai/">official Poochon website</a>. Client build <code>r2.3-preview.3.3-p04.15</code>. <a href="./preview-3.3-p04.15/">Read the release notes and checksums</a>. Keep credentials and customer data outside Git.</p><p>Complete kit SHA-256</p><code style="overflow-wrap:anywhere">33917c728883bf1b5705b61f3fad2dc6fa5ac3c20fe57d15d44f5503d870932b</code><p>Installer SHA-256</p><code style="overflow-wrap:anywhere">bc94f7b5747d76e6c80c5af9d308aec535e4201c3eb2d733510045befc707775</code><p>Archive SHA-256</p><code style="overflow-wrap:anywhere">a863aec8ce67707fc3dded7e29188cee8f5985fce4f1732b4958d57755da89b0</code><p>Download the <a href="./preview-3.3-p04.15/poochon-kit.zip" download>complete kit</a>, or save <a href="./preview-3.3-p04.15/poochon-install.py" download>the installer</a> and <a href="./preview-3.3-p04.15/poochon-preview.zip" download>the client archive</a> together.</p></section></main><footer><div class="wrap"><span>Poochon by LynxWorks.AI · Independently operated by Hui Jin</span><a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a></div></footer></body></html>
+  </details>
+</section>
+
+<section class="panel" id="feedback">
+  <h2>How did it go?</h2>
+  <p>Tell us what worked and where you got stuck. Every question is optional.</p>
+  <p><a class="setup-download" href="feedback.html">Give feedback</a></p>
+</section>
+
+<section id="usage" class="panel">
+  <h2>Privacy</h2>
+  <p>Usage sharing is optional and off by default. Your code, paths, prompts and test evidence are not part of it.</p>
+  <p><button type="button" id="web-metrics-toggle">Turn on optional website statistics</button></p>
+  <p id="web-metrics-status" class="small" role="status">Off. Website use remains available.</p>
+  <details><summary>What website statistics send</summary><p>If you turn them on, this browser uses a random ID separate from the installed Skill and sends only page view, demo and install-click events plus a coarse channel from the optional <code>?src</code> value: reddit, x, cn, directory or unknown. It does not send the page address or other query parameters. No code, paths, prompts or evidence are sent. You can turn them off at any time and delete the browser ID. Previously sent events may remain. Browser privacy signals disable this option. A click does not prove installation or quality value.</p></details>
+  <details><summary>What the Codex client can share</summary><p>Client usage sharing is optional and off by default. Use <code>room.py usage on</code>, <code>usage status</code> or <code>usage off</code>. A random installation ID can persist across projects, while a separate revocable service credential protects remote requests. Only necessary request safety and ledger data are sent to support the service. Code, paths, raw inputs and evidence remain local. With your authorization, remote professional design uses a minimal sanitized brief. Test execution remains local and independent. <a href="https://github.com/jinhui54/Poochon/blob/main/INSTALL.md#optional-activity-sharing">See commands and privacy details</a>.</p></details>
+  <p>The Claude Code plugin sends no data to Poochon. Claude Code itself uses Anthropic's cloud models. <a href="claude-code.html#limits">Plugin data and limits</a>.</p>
+  <p>For privacy questions, email <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>.</p>
+</section>
+
+<section class="panel" id="github">
+  <h2>Official files</h2>
+  <p>See the <a href="https://github.com/jinhui54/Poochon">official GitHub repository</a>, <a href="https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.15">P04.15 release</a> and <a href="https://poochon.lynxworks.ai/">official Poochon website</a>. Client build <code>r2.3-preview.3.3-p04.15</code>. <a href="./preview-3.3-p04.15/">Read the release notes and checksums</a>. Keep credentials and customer data outside Git.</p>
+  <details><summary>Codex file checksums and separate downloads</summary>
+  <p>Complete kit SHA-256</p><code style="overflow-wrap:anywhere">33917c728883bf1b5705b61f3fad2dc6fa5ac3c20fe57d15d44f5503d870932b</code>
+  <p>Installer SHA-256</p><code style="overflow-wrap:anywhere">bc94f7b5747d76e6c80c5af9d308aec535e4201c3eb2d733510045befc707775</code>
+  <p>Archive SHA-256</p><code style="overflow-wrap:anywhere">a863aec8ce67707fc3dded7e29188cee8f5985fce4f1732b4958d57755da89b0</code>
+  <p>Download the <a href="./preview-3.3-p04.15/poochon-kit.zip" download>complete kit</a>, or save <a href="./preview-3.3-p04.15/poochon-install.py" download>the installer</a> and <a href="./preview-3.3-p04.15/poochon-preview.zip" download>the client archive</a> together.</p>
+  </details>
+</section>
+</main>
+<footer><div class="wrap"><span>Poochon by LynxWorks.AI · Independently operated by Hui Jin</span><a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a></div></footer>
+</body></html>

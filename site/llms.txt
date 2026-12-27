@@ -34,7 +34,7 @@ One Poochon, multiple coding agents. Free Open Alpha. No Poochon account require
 - [P04.15 install guide and checksums](https://poochon.lynxworks.ai/preview-3.3-p04.15/#install)
 - [Official Codex Kit](https://poochon.lynxworks.ai/preview-3.3-p04.15/poochon-kit.zip)
 - [GitHub P04.15 release](https://github.com/jinhui54/Poochon/releases/tag/r2.3-preview.3.3-p04.15)
-- [Download help and local feedback draft](https://poochon.lynxworks.ai/access.html#feedback)
+- [Feedback and support](https://poochon.lynxworks.ai/feedback.html)
 - [Public feedback and installation issues](https://github.com/jinhui54/Poochon/issues/new/choose)
 - Support email: [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai)
 - [Private security reports](https://github.com/jinhui54/Poochon/security/advisories/new)

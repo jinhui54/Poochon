@@ -94,27 +94,16 @@
     });
     refresh();
   }
-  if (!el("feedback-draft")) return;
-  const render = () => {
-    const lines = ["Poochon Skill feedback", "My reported step | " + el("stage").value];
-    if (el("times").checked) {
+  // The feedback page can add these local times to a copy. They are never sent.
+  window.poochonLocalTimes = {
+    lines() {
       const labels = {"Landing Viewed":"First page view", "Demo Started":"First demo interaction", "Demo Completed":"First demo boundary completion", "Check Started":"First check link click", "Install Clicked":"First kit link click"};
-      for (const name of names) lines.push(labels[name] + " | " + (trail[name] ? new Date(trail[name]).toISOString() : "not recorded"));
-      lines.push("Link clicks do not confirm installation or activation.");
+      return [...names.map(name => labels[name] + " | " + (trail[name] ? new Date(trail[name]).toISOString() : "not recorded")),
+        "Link clicks do not confirm installation or activation."];
+    },
+    clear() {
+      try { localStorage.removeItem(firstKey); } catch (_) {}
+      for (const name of names) delete trail[name];
     }
-    el("card").value = lines.join("\n");
-    el("status").textContent = "Your draft stays here until you share it.";
-    el("save").href = "data:text/plain;charset=utf-8," + encodeURIComponent(el("card").value);
   };
-  el("feedback-draft").addEventListener("change", render);
-  el("copy").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(el("card").value); el("status").textContent = "Copied. Share it only if you choose."; }
-    catch (_) { el("card").select(); el("status").textContent = "Press ⌘C or Ctrl+C to copy the selected text."; }
-  });
-  el("clear").addEventListener("click", () => {
-    try { localStorage.removeItem(firstKey); } catch (_) {}
-    for (const name of names) delete trail[name];
-    render();
-  });
-  render();
 })();

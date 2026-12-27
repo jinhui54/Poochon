@@ -87,7 +87,7 @@
     {"url": "https://poochon.lynxworks.ai/checkout.html", "scope": "Historical independent checkout review using an isolated database and a payment stub."}
   ],
   "support": {
-    "feedback": "https://poochon.lynxworks.ai/access.html#feedback",
+    "feedback": "https://poochon.lynxworks.ai/feedback.html",
     "publicIssues": "https://github.com/jinhui54/Poochon/issues/new/choose",
     "email": "Jarvis@lynxworks.ai",
     "privateSecurityReports": "https://github.com/jinhui54/Poochon/security/advisories/new"
