@@ -4,6 +4,7 @@
 .github/ISSUE_TEMPLATE/feature-request.yml
 .github/ISSUE_TEMPLATE/installation-upgrade.yml
 .github/ISSUE_TEMPLATE/qa-experience.yml
+.github/workflows/macos-upgrade.yml
 .github/workflows/public-quality.yml
 CASES.md
 CHANGELOG.md
