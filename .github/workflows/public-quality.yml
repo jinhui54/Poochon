@@ -30,3 +30,25 @@ jobs:
       - name: Run public client, installation and shared host tests offline
         run: |
           sudo /usr/bin/unshare --net -- /usr/bin/sudo -u "$USER" -- "$(command -v python3)" -EsB -m unittest discover -s tests
+  macos-upgrade:
+    name: macOS upgrade tests
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      # Linux skips the atomic upgrade tests. A skip here means they did not run anywhere.
+      - name: Run installation and Reviewer tests with no skips
+        run: |
+          set -o pipefail
+          for name in test_installation.py test_reviewer_continuation.py; do
+            python3 -EsB -m unittest discover -s tests -p "$name" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+            if grep -q 'skipped=' "$RUNNER_TEMP/tests.log"; then
+              echo 'A test was skipped on macOS.' >&2
+              exit 1
+            fi
+          done
