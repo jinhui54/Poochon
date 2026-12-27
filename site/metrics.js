@@ -94,16 +94,9 @@
     });
     refresh();
   }
-  // The feedback page can add these local times to a copy. They are never sent.
-  window.poochonLocalTimes = {
-    lines() {
-      const labels = {"Landing Viewed":"First page view", "Demo Started":"First demo interaction", "Demo Completed":"First demo boundary completion", "Check Started":"First check link click", "Install Clicked":"First kit link click"};
-      return [...names.map(name => labels[name] + " | " + (trail[name] ? new Date(trail[name]).toISOString() : "not recorded")),
-        "Link clicks do not confirm installation or activation."];
-    },
-    clear() {
-      try { localStorage.removeItem(firstKey); } catch (_) {}
-      for (const name of names) delete trail[name];
-    }
-  };
+  el("clear-local-times")?.addEventListener("click", event => {
+    try { localStorage.removeItem(firstKey); } catch (_) {}
+    for (const name of names) delete trail[name];
+    event.target.textContent = "Local click times cleared";
+  });
 })();

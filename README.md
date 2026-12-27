@@ -85,7 +85,7 @@ To exit, follow [removal instructions](INSTALL.md). Review saved evidence separa
 
 ## Feedback and contributions
 
-[Open a GitHub issue](https://github.com/jinhui54/Poochon/issues/new/choose) for a public report or email [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai) for support. The [website feedback note](https://poochon.lynxworks.ai/access.html#feedback) stays in your browser until you share it. Include the Poochon version, host and expected and actual behavior. Leave out source code, credentials, sensitive logs and customer data. Use the [private security reporting channel](https://github.com/jinhui54/Poochon/security/advisories/new) for vulnerabilities.
+[Open a GitHub issue](https://github.com/jinhui54/Poochon/issues/new/choose) for a public report or email [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai) for support. You can also use the [website feedback form](https://poochon.lynxworks.ai/feedback.html). No account is needed. Include the Poochon version, host and expected and actual behavior. Leave out source code, credentials, sensitive logs and customer data. Use the [private security reporting channel](https://github.com/jinhui54/Poochon/security/advisories/new) for vulnerabilities.
 
 See [contribution guidelines](CONTRIBUTING.md) for feedback, documentation changes and pull requests.
 

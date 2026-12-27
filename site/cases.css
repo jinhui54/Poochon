@@ -51,21 +51,11 @@ h1,h2{font-family:Georgia,Times New Roman,serif;font-weight:500}h1{letter-spacin
 .small { font-size: .875rem; color: #546569; }
 .panel details { margin: 0 0 15px; }
 .panel summary { cursor: pointer; font-weight: 650; }
-.panel summary:focus-visible, .panel button:focus-visible, .choice input:focus-visible + span { outline: 3px solid #ad571d; outline-offset: 3px; }
+.panel summary:focus-visible, .panel button:focus-visible { outline: 3px solid #ad571d; outline-offset: 3px; }
 .panel details[open] > summary { margin-bottom: 10px; }
 #github code { overflow-wrap: anywhere; }
-#usage button, .button-plain { display: inline-block; padding: .6rem 1rem; border: 1px solid #849594; border-radius: .5rem; font: inherit; color: var(--ink); background: #fff; text-decoration: none; cursor: pointer; }
+#usage button { display: inline-block; padding: .6rem 1rem; border: 1px solid #849594; border-radius: .5rem; font: inherit; color: var(--ink); background: #fff; text-decoration: none; cursor: pointer; }
 
-.feedback-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.question { min-width: 0; margin: 0 0 20px; padding: 0; border: 0; }
-.question legend { margin-bottom: 8px; padding: 0; font-weight: 650; }
-.choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.choice { position: relative; cursor: pointer; }
-.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.choice span { display: block; padding: .55rem .9rem; border: 1px solid #849594; border-radius: 99px; background: #fff; }
-.choice input:checked + span { color: #fff; background: #173238; border-color: #173238; }
-.send { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 15px; }
-#card { display: block; width: 100%; margin: 0 0 10px; padding: .75rem; border: 1px solid #849594; border-radius: .5rem; font: inherit; font-size: .875rem; resize: vertical; }
 .setup-prompt .fit { field-sizing: content; }
 .prompt-note { margin-top: 10px; }
 main.wrap { padding-top: 42px; padding-bottom: 48px; }
