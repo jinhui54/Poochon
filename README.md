@@ -10,7 +10,7 @@
 
 One Poochon, multiple coding agents. **Free Open Alpha. No Poochon account required.** [Install for Codex on macOS](https://poochon.lynxworks.ai/install/) · [Install for Claude Code 0.11.1](https://poochon.lynxworks.ai/claude-code.html#install) · [Supported Platforms](https://poochon.lynxworks.ai/install/#platforms)
 
-[First check guide in English and Chinese](https://poochon.lynxworks.ai/first-check.html) · [Known limitations for Codex P04.15 and Claude Code 0.11.1](https://poochon.lynxworks.ai/install/#known-limitations)
+[Known limitations for Codex P04.15 and Claude Code 0.11.1](https://poochon.lynxworks.ai/install/#known-limitations)
 
 [See a task-management QA report](https://poochon.lynxworks.ai/task-qa.html) with Codex self-tests, two additional browser checks, and a historical Poochon comparison on the same app revision. Preview 3.2 did not verify reviewer identity for that comparison. The additional checks passed and found no new bugs.
 
@@ -85,7 +85,7 @@ To exit, follow [removal instructions](INSTALL.md). Review saved evidence separa
 
 ## Feedback and contributions
 
-[Open a GitHub issue](https://github.com/jinhui54/Poochon/issues/new/choose) for a public report or email [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai) for support. The [website feedback note](https://poochon.lynxworks.ai/feedback.html) stays in your browser until you share it. Include the Poochon version, host and expected and actual behavior. Leave out source code, credentials, sensitive logs and customer data. Use the [private security reporting channel](https://github.com/jinhui54/Poochon/security/advisories/new) for vulnerabilities.
+[Open a GitHub issue](https://github.com/jinhui54/Poochon/issues/new/choose) for a public report or email [Jarvis@lynxworks.ai](mailto:Jarvis@lynxworks.ai) for support. You can also use the [website feedback form](https://poochon.lynxworks.ai/feedback.html). No account is needed. Include the Poochon version, host and expected and actual behavior. Leave out source code, credentials, sensitive logs and customer data. Use the [private security reporting channel](https://github.com/jinhui54/Poochon/security/advisories/new) for vulnerabilities.
 
 See [contribution guidelines](CONTRIBUTING.md) for feedback, documentation changes and pull requests.
 

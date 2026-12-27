@@ -4,6 +4,10 @@
 <script>
 // Feedback moved to its own page. Keep published links to this anchor working.
 if (location.hash === "#feedback") location.replace("feedback.html" + location.search);
+// Links to the feedback privacy note open it.
+addEventListener("DOMContentLoaded", () => {
+  if (location.hash === "#feedback-data") document.getElementById("feedback-data").open = true;
+});
 </script>
 <script src="metrics.js" defer></script><script src="start.js" defer></script>
 <link rel="canonical" href="https://poochon.lynxworks.ai/access.html">
@@ -97,7 +101,7 @@ if (location.hash === "#feedback") location.replace("feedback.html" + location.s
 
 <section class="panel" id="feedback">
   <h2>How did it go?</h2>
-  <p>Tell us what worked and where you got stuck. Every question is optional.</p>
+  <p>Tell us where you got stuck or what would make Poochon better. No account needed.</p>
   <p><a class="setup-download" href="feedback.html">Give feedback</a></p>
 </section>
 
@@ -108,6 +112,14 @@ if (location.hash === "#feedback") location.replace("feedback.html" + location.s
   <p id="web-metrics-status" class="small" role="status">Off. Website use remains available.</p>
   <details><summary>What website statistics send</summary><p>If you turn them on, this browser uses a random ID separate from the installed Skill and sends only page view, demo and install-click events plus a coarse channel from the optional <code>?src</code> value: reddit, x, cn, directory or unknown. It does not send the page address or other query parameters. No code, paths, prompts or evidence are sent. You can turn them off at any time and delete the browser ID. Previously sent events may remain. Browser privacy signals disable this option. A click does not prove installation or quality value.</p></details>
   <details><summary>What the Codex client can share</summary><p>Client usage sharing is optional and off by default. Use <code>room.py usage on</code>, <code>usage status</code> or <code>usage off</code>. A random installation ID can persist across projects, while a separate revocable service credential protects remote requests. Only necessary request safety and ledger data are sent to support the service. Code, paths, raw inputs and evidence remain local. With your authorization, remote professional design uses a minimal sanitized brief. Test execution remains local and independent. <a href="https://github.com/jinhui54/Poochon/blob/main/INSTALL.md#optional-activity-sharing">See commands and privacy details</a>.</p></details>
+  <details id="feedback-data"><summary>What happens to feedback you send</summary>
+    <p>When you press Send on the <a href="feedback.html">feedback page</a>, your message, topic, page language, the time and your email address, if you add one, go to Poochon’s own service, hosted on Render. Only Poochon’s operator can read them, to fix problems and reply to you. We delete them within 12 months. Backup copies can last about 7 days longer. They are not published or sent to an AI model.</p>
+    <p>The service does not save your network address with your message. Hosting providers may log normal web requests. Your unsent text stays in this browser tab. To have a message deleted, email <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>.</p>
+  </details>
+  <details><summary>What this website keeps in your browser</summary>
+    <p>This browser stores your first landing, demo, check link and kit click times locally. They stay in this browser. A click records interest, not installation or activation. Optional website events are sent only after consent on the official hosted domains.</p>
+    <p><button type="button" id="clear-local-times">Clear local click times</button></p>
+  </details>
   <p>The Claude Code plugin sends no data to Poochon. Claude Code itself uses Anthropic's cloud models. <a href="claude-code.html#limits">Plugin data and limits</a>.</p>
   <p>For privacy questions, email <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>.</p>
 </section>
