@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Email support or prepare a local feedback note
-    url: https://poochon.lynxworks.ai/access.html#feedback
-    about: Find the support email or copy a note to share yourself.
+  - name: Send feedback without a GitHub account
+    url: https://poochon.lynxworks.ai/feedback.html
+    about: Use the website form or find the support email.

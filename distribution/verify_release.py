@@ -244,8 +244,6 @@ def main():
                 require(folder + "/poochon-kit.zip" in text, f"Missing download in {name}")
             if name == "access.html":
                 check_displayed_hashes(text, meta)
-                version = 'const codexVersion = "%s";' % tag.rsplit("-", 1)[-1].upper()
-                require(version in (SITE / "feedback.js").read_text(), "Stale version in feedback.js")
             if name.endswith(".html"):
                 for href in re.findall(r'href="([^"]*poochon-kit\.zip)"', text):
                     require(urljoin(WEB + name, href) in (WEB + folder + "/poochon-kit.zip",
