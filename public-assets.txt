@@ -48,6 +48,7 @@ site/demo.js
 site/feedback.css
 site/feedback.html
 site/feedback.js
+site/first-check.html
 site/index.html
 site/install.js
 site/install/index.html

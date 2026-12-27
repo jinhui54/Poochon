@@ -27,6 +27,7 @@ One Poochon, multiple coding agents. Free Open Alpha. No Poochon account require
 
 - [Codex installation](https://poochon.lynxworks.ai/install/)
 - [Claude Code 0.11.1 installation](https://poochon.lynxworks.ai/claude-code.html#install)
+- [First check guide in English and Chinese](https://poochon.lynxworks.ai/first-check.html)
 - [Supported Platforms](https://poochon.lynxworks.ai/install/#platforms)
 - [Agent discovery description](https://poochon.lynxworks.ai/agent.json)
 - [Rolling GitHub release manifest](https://github.com/jinhui54/Poochon/releases/latest/download/poochon-release.json)
