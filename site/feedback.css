@@ -39,6 +39,17 @@ textarea { min-height: 170px; resize: vertical; }
 [aria-invalid=true] { border-color: #a5341a; box-shadow: inset 0 0 0 1px #a5341a; }
 .error { margin: 7px 0 0; color: #a5341a; font-size: .9rem; font-weight: 600; }
 .hint { margin: 16px 0 0; color: var(--muted); font-size: .875rem; }
+#form.trial-mode textarea { min-height: 96px; }
+#form.trial-mode > label { margin-top: 18px; }
+#form.trial-mode > label:first-child { margin-top: 0; }
+#form .permission { display: flex; gap: 12px; margin-top: 22px; font-weight: 600; cursor: pointer; }
+.permission input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--ink); }
+#form.trial-mode .hint { margin-top: 10px; }
+#trial-privacy a { display: block; margin-top: 4px; }
+#trial-intro h1 { font-size: clamp(2.35rem, 5.2vw, 4.5rem); }
+.intro .public-version { font-size: 1rem; }
+.intro #trial-hint { margin-top: 18px; font-size: .95rem; }
+.public-version a { display: block; width: fit-content; margin-top: 6px; color: var(--ink); font-weight: 700; }
 #count { margin-top: 7px; text-align: right; }
 #send { width: 100%; min-height: 54px; margin-top: 28px; border: 0; background: var(--ink); color: #fff; font-weight: 750; transition: background .15s; }
 #send:hover { background: #31585d; }

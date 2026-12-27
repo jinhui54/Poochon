@@ -6,7 +6,9 @@
 if (location.hash === "#feedback") location.replace("feedback.html" + location.search);
 // Links to the feedback privacy note open it.
 addEventListener("DOMContentLoaded", () => {
-  if (location.hash === "#feedback-data") document.getElementById("feedback-data").open = true;
+  if (["#feedback-data", "#trial-data"].includes(location.hash)) {
+    document.getElementById(location.hash.slice(1)).open = true;
+  }
 });
 </script>
 <script src="metrics.js" defer></script><script src="start.js" defer></script>
@@ -115,6 +117,15 @@ addEventListener("DOMContentLoaded", () => {
   <details id="feedback-data"><summary>What happens to feedback you send</summary>
     <p>When you press Send on the <a href="feedback.html">feedback page</a>, your message, topic, page language, the time and your email address, if you add one, go to Poochon’s own service, hosted on Render. Only Poochon’s operator can read them, to fix problems and reply to you. We delete them within 12 months. Backup copies can last about 7 days longer. They are not published or sent to an AI model.</p>
     <p>The service does not save your network address with your message. Hosting providers may log normal web requests. Your unsent text stays in this browser tab. To have a message deleted, email <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>.</p>
+  </details>
+  <details id="trial-data">
+    <summary>New version trial requests and email · 新版试用预约与邮件</summary>
+    <p>On the <a href="feedback.html">feedback page</a>, choosing a trial of the next version requires a contact email, your setup choice and separate consent. An example of a missed issue is optional. Sending ordinary feedback does not opt you in. Only Jarvis uses these details to assess your request and reply by email. No marketing list, public posting or AI processing.</p>
+    <p>When you submit, the same feedback service on Render stores your details, the consent text version, topic, language and time. We delete the record within 12 months. Backups may last about 7 days longer. After Jarvis replies, correspondence in his mailbox is not automatically deleted on that schedule. You may withdraw or ask to delete the request and email correspondence at <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a>.</p>
+    <div lang="zh-CN">
+      <p>在<a href="feedback.html">反馈页</a>预约试用新版，需要填写联系邮箱、选择使用环境并单独勾选同意。最近遗漏的问题选填。普通反馈不代表同意预约联系。仅 Jarvis 使用上述信息评估本次预约并邮件回复。不会加入营销名单、公开或发给 AI 处理。</p>
+      <p>提交时，托管在 Render 的同一反馈服务会保存上述信息、同意文案版本、话题、语言和时间。记录在 12 个月内删除，备份可能多保留约 7 天。Jarvis 回复后，邮箱里的往来邮件不会随这 12 个月期限自动删除。您可以随时发邮件至 <a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a> 撤回预约或要求删除预约记录及往来邮件。</p>
+    </div>
   </details>
   <details><summary>What this website keeps in your browser</summary>
     <p>This browser stores your first landing, demo, check link and kit click times locally. They stay in this browser. A click records interest, not installation or activation. Optional website events are sent only after consent on the official hosted domains.</p>
