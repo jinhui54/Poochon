@@ -46,6 +46,8 @@ site/checkout.html
 site/claude-code.html
 site/demo.js
 site/first-check.html
+site/feedback.html
+site/feedback.js
 site/index.html
 site/install.js
 site/install/index.html
