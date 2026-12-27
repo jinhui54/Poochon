@@ -40,7 +40,6 @@ textarea { min-height: 170px; resize: vertical; }
 .error { margin: 7px 0 0; color: #a5341a; font-size: .9rem; font-weight: 600; }
 .hint { margin: 16px 0 0; color: var(--muted); font-size: .875rem; }
 #count { margin-top: 7px; text-align: right; }
-.trap { position: absolute; left: -9999px; }
 #send { width: 100%; min-height: 54px; margin-top: 28px; border: 0; background: var(--ink); color: #fff; font-weight: 750; transition: background .15s; }
 #send:hover { background: #31585d; }
 #send:disabled { background: #5f7679; cursor: progress; }

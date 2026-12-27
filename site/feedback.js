@@ -81,7 +81,7 @@
     if (sending || !validate()) return;
     const address = email.value.trim();
     const body = JSON.stringify({v: 1, topic: topic.value, message: message.value.trim(), email: address,
-      language: tr("en", "zh"), website: el("website").value});
+      language: tr("en", "zh")});
     sending = true;
     el("failure").hidden = true;
     for (const field of [send, topic, message, email]) field.disabled = true;
