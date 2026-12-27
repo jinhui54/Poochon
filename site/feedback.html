@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Poochon feedback and support</title>
+  <meta name="description" content="Tell us how Poochon worked for you, or get help. Every question is optional and nothing is sent until you submit it.">
+  <link rel="canonical" href="https://poochon.lynxworks.ai/feedback.html">
+  <link rel="stylesheet" href="cases.css">
+  <script src="metrics.js" defer></script>
+  <script src="feedback.js" defer></script>
+</head>
+<body>
+<header><div class="wrap"><nav aria-label="Site"><a class="brand" href="index.html">✳ Poochon.</a><a href="index.html#cases" data-zh="案例">Cases</a><a href="access.html" data-zh="安装">Install</a></nav></div></header>
+<main class="wrap">
+<div class="feedback-title">
+  <h1 data-zh="用得怎么样？">How did it go?</h1>
+  <button id="lang" class="button-plain" type="button" lang="zh-CN" hidden>中文</button>
+</div>
+
+<section id="form" class="panel accent" hidden>
+  <p data-zh="点选符合的答案，不想答的直接跳过。">Tap the answers that fit. Skip anything you like.</p>
+  <div id="questions"></div>
+  <div class="send">
+    <a id="open-issue" class="setup-download" target="_blank" rel="noopener noreferrer nofollow" data-zh="在 GitHub 上继续">Continue on GitHub</a>
+    <a id="open-mail" class="button-plain" rel="noreferrer nofollow" data-zh="用邮件发送">Send by email</a>
+  </div>
+  <p class="small" data-zh="这里只生成草稿，您可以在草稿里补充说明，提交后才会发出。GitHub 需要登录，内容会公开，您的选项会出现在网址和浏览记录里。邮件发送至 Jarvis@lynxworks.ai。请不要附上源码、日志、凭据或客户数据。">Both open a draft where you can add a comment. Nothing is sent until you submit it. GitHub needs a sign-in, is public, and puts your answers in the page address, which may stay in browser history. Email goes to Jarvis@lynxworks.ai. Leave out code, logs, credentials and customer data.</p>
+  <details id="draft">
+    <summary data-zh="草稿没打开，或内容是空的？复制文本">Draft did not open, or is empty? Copy the text</summary>
+    <textarea id="card" aria-label="Feedback draft" rows="10" readonly></textarea>
+    <div class="send">
+      <button type="button" id="copy" class="button-plain" data-zh="复制">Copy</button>
+      <a id="save" class="button-plain" download="poochon-feedback.txt" data-zh="保存为文件">Save as a file</a>
+    </div>
+    <p><label class="small"><input type="checkbox" id="times"> <span data-zh="在这份文本中附上本浏览器记录的首次点击时间">Add this browser’s first click times to this text</span></label></p>
+  </details>
+  <p id="status" class="small" role="status"></p>
+</section>
+
+<section id="support" class="panel">
+  <h2 data-zh="需要帮助？">Need help?</h2>
+  <ul>
+    <li><a href="mailto:Jarvis@lynxworks.ai" data-zh="发邮件给 Jarvis@lynxworks.ai">Email Jarvis@lynxworks.ai</a></li>
+    <li><a href="https://github.com/jinhui54/Poochon/issues/new/choose" data-zh="在 GitHub 公开报告问题或提建议">Report a problem or request a feature publicly on GitHub</a></li>
+    <li><a href="https://github.com/jinhui54/Poochon/security/advisories/new" data-zh="在 GitHub 私下报告安全漏洞">Report a security vulnerability privately on GitHub</a></li>
+  </ul>
+  <p data-zh="请写明 Poochon 版本、使用的工具、预期结果和实际情况。不要附上源码、凭据、敏感日志或客户数据。">Include your Poochon version, coding tool, what you expected and what happened. Keep source code, credentials, sensitive logs and customer data out of reports.</p>
+</section>
+
+<details id="local-data">
+  <summary data-zh="本页在浏览器中保存什么">What this page keeps in your browser</summary>
+  <p class="small" data-zh="本浏览器会在本地记录首次访问、试用演示、点击检查链接和下载安装包的时间。点击只代表感兴趣，不代表已经安装或启用。本页不会自行发送反馈草稿。只有您同意后，官方网站才会发送可选的网站统计。托管服务商可能记录普通的网页请求。">This browser stores your first landing, demo, check link and kit click times locally. A click records interest, not installation or activation. This page never sends the feedback draft itself. Optional website events are sent only after consent on the official hosted domains. Hosting providers may log normal web requests.</p>
+  <p><button type="button" id="clear" class="button-plain" data-zh="清除本地时间记录" hidden>Clear local times</button> <a href="access.html#usage" data-zh="隐私说明与统计设置（英文）">Privacy and statistics settings</a></p>
+</details>
+</main>
+<footer><div class="wrap"><span>Poochon by LynxWorks.AI · Independently operated by Hui Jin</span><a href="mailto:Jarvis@lynxworks.ai">Jarvis@lynxworks.ai</a></div></footer>
+</body>
+</html>
