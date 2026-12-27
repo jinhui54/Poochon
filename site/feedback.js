@@ -62,12 +62,18 @@
     return !wrong;
   }
 
+  // Half of an emoji cannot be encoded for a link or stored. Cutting text can leave one behind.
+  const whole = text => text.replace(/\p{Surrogate}/gu, "");
+
   function fail(text) {
     el("failure-text").textContent = text;
-    el("mail").href = "mailto:Jarvis@lynxworks.ai?subject=" + encodeURIComponent("[Poochon] " + topic.selectedOptions[0].text)
-      + "&body=" + encodeURIComponent(message.value.trim().replace(/\r?\n/g, "\r\n").slice(0, 1500));
     el("copy").textContent = tr("copy your message", "复制内容");
     el("failure").hidden = false;
+    const full = message.value.trim().replace(/\r?\n/g, "\r\n");
+    const start = full.length <= 1500 ? full
+      : full.slice(0, 1500) + tr("\r\n[Cut here. Please copy the full message from the page.]", "\r\n[后面的内容放不下，请从网页复制全文。]");
+    el("mail").href = "mailto:Jarvis@lynxworks.ai?subject=" + encodeURIComponent("[Poochon] " + topic.selectedOptions[0].text)
+      + "&body=" + encodeURIComponent(whole(start));
   }
 
   form.addEventListener("input", event => {
@@ -80,7 +86,7 @@
     event.preventDefault();
     if (sending || !validate()) return;
     const address = email.value.trim();
-    const body = JSON.stringify({v: 1, topic: topic.value, message: message.value.trim(), email: address,
+    const body = JSON.stringify({v: 1, topic: topic.value, message: whole(message.value).trim(), email: address,
       language: tr("en", "zh")});
     sending = true;
     el("failure").hidden = true;
