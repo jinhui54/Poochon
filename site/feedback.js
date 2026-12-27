@@ -4,11 +4,8 @@
   const draftKey = "poochon.feedback.draft.v1";
   const el = id => document.getElementById(id);
   const form = el("form"), topic = el("topic"), message = el("message"), email = el("email"), send = el("send");
-  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   let zh = /^zh\b/i.test(navigator.language || "");
   let sending = false;
-  // A retry of the same words reuses this ID, so a lost reply cannot create a second copy.
-  let id = newId();
   const tr = (en, cn) => zh ? cn : en;
 
   function translate() {
@@ -75,7 +72,6 @@
 
   form.addEventListener("input", event => {
     if (event.target.id === "message" || event.target.id === "email") showError(event.target.id, "");
-    id = newId();
     updateCount();
     saveDraft();
   });
@@ -84,7 +80,7 @@
     event.preventDefault();
     if (sending || !validate()) return;
     const address = email.value.trim();
-    const body = JSON.stringify({v: 1, id, topic: topic.value, message: message.value.trim(), email: address,
+    const body = JSON.stringify({v: 1, topic: topic.value, message: message.value.trim(), email: address,
       language: tr("en", "zh"), website: el("website").value});
     sending = true;
     el("failure").hidden = true;
@@ -103,7 +99,6 @@
     if (status === 204) {
       clearDraft();
       form.reset();
-      id = newId();
       updateCount();
       form.hidden = true;
       el("done-text").textContent = address
@@ -112,9 +107,14 @@
       el("done").hidden = false;
       el("done").focus();
     } else if (status === 429) {
-      fail(tr("Too many messages are coming in right now. Your text is still here. Try again in a few minutes.", "现在留言太多。您写的内容还在，请过几分钟再试。"));
+      fail(tr("Your message was not sent. Too many messages are coming in, and this can last from a minute to a day or longer. Your text is still here. Email is the surest way to reach us.", "留言没有送达。现在留言太多，可能一分钟后恢复，也可能要一天或更久。您写的内容还在，建议改用邮件。"));
+    } else if (status === 503) {
+      fail(tr("Your message was not sent because the service is busy. Your text is still here. Try again in a minute, or use email.", "服务正忙，留言没有送达。您写的内容还在，请过一分钟再试，或改用邮件。"));
+    } else if (status >= 400 && status < 500) {
+      fail(tr("Your message was not sent. Your text is still here. Please use email instead.", "留言没有送达。您写的内容还在，请改用邮件。"));
     } else {
-      fail(tr("We couldn’t confirm that your message arrived. Your text is still here, so you can try again.", "没能确认留言是否送达。您写的内容还在，可以再试一次。"));
+      // The service treats the same words sent again as one message.
+      fail(tr("We couldn’t confirm that your message arrived, so please assume it didn’t. Your text is still here. Try again, or use email.", "没能确认留言是否送达，请先当作没有送达。您写的内容还在，可以再试一次，或改用邮件。"));
     }
   });
 
