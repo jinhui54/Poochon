@@ -18,8 +18,18 @@
 </header>
 <main>
   <div class="intro">
-    <h1 data-zh="哪里可以更好？">What should we fix?</h1>
-    <p data-zh="遇到问题、有想法或有疑问，都可以直接写在这里。您的留言会直接交给 Poochon 的开发者。">Stuck, have an idea, or just curious? Write it here. Your message goes straight to the person who builds Poochon.</p>
+    <div id="regular-intro">
+      <h1 data-zh="哪里可以更好？">What should we fix?</h1>
+      <p data-zh="遇到问题、有想法或有疑问，都可以直接写在这里。您的留言会直接交给 Poochon 的开发者。">Stuck, have an idea, or just curious? Write it here. Your message goes straight to the person who builds Poochon.</p>
+    </div>
+    <div id="trial-intro" hidden>
+      <h1 data-zh="预约试用新版">Request a trial</h1>
+      <p data-zh="留下您的使用环境和邮箱，方便 Jarvis 评估并回复本次预约。申请不保证入选、开始日期或使用效果。">Apply to try the next version of Poochon. Jarvis will use your details to review your request and reply by email. Access, timing and results are not guaranteed.</p>
+    </div>
+    <p class="public-version"><span data-zh="当前公开版无需预约，现在就能安装。">The public version is available now. No trial request needed.</span>
+      <a href="https://poochon.lynxworks.ai/install/" target="_blank" rel="noopener noreferrer" data-zh="安装当前公开版">Install the public version</a>
+    </p>
+    <p id="trial-hint" data-zh="想试用下一个版本？请在话题中选择“预约试用新版”。">For the next release, choose “Next version trial” in the form.</p>
   </div>
 
   <div class="card">
@@ -30,26 +40,52 @@
           <option value="problem" data-zh="遇到了问题">Something isn’t working</option>
           <option value="idea" data-zh="想提个建议">I have a suggestion</option>
           <option value="question" data-zh="想问个问题">I have a question</option>
+          <option value="trial" data-zh="预约试用新版">Next version trial</option>
           <option value="other" data-zh="其他">Something else</option>
         </select>
       </div>
 
-      <label for="message" data-zh="您想说什么？">Your message</label>
+      <label for="setup" class="trial" hidden data-zh="您是否在 Mac 上使用 Claude Code 和官方 Claude 模型？（必填）">Do you use Claude Code on a Mac with official Claude models? (required)</label>
+      <div class="select trial" hidden>
+        <select id="setup" aria-describedby="setup-error" autocomplete="off">
+          <option value="" data-zh="请选择">Choose an answer</option>
+          <option value="yes" data-zh="是">Yes</option>
+          <option value="no" data-zh="否">No</option>
+          <option value="unsure" data-zh="不确定">Not sure</option>
+        </select>
+      </div>
+      <p id="setup-error" class="error" hidden></p>
+
+      <label for="message" id="regular-label" data-zh="您想说什么？">Your message</label>
+      <label for="message" class="trial" hidden data-zh="最近漏掉的问题（选填，限 500 字）">What did you miss recently? (optional, 500 characters max)</label>
       <textarea id="message" rows="6" maxlength="4000" required aria-describedby="message-error count"
-        placeholder="What happened, or what would you change?" data-zh-placeholder="发生了什么，或者您希望怎样改进？"></textarea>
+        data-en-placeholder="What happened, or what would you change?" placeholder="What happened, or what would you change?" data-zh-placeholder="发生了什么，或者您希望怎样改进？"></textarea>
       <p id="message-error" class="error" hidden></p>
       <p id="count" class="hint" hidden></p>
 
-      <label for="email"><span data-zh="邮箱">Email</span> <small data-zh="选填，想收到回复再留">optional, if you’d like a reply</small></label>
+      <label for="email" id="regular-email"><span data-zh="邮箱">Email</span> <small data-zh="选填，想收到回复再留">optional, if you’d like a reply</small></label>
+      <label for="email" class="trial" hidden data-zh="联系邮箱（必填）">Contact email (required)</label>
       <input id="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com" aria-describedby="email-error">
       <p id="email-error" class="error" hidden></p>
+
+      <div class="trial" hidden>
+        <label class="permission">
+          <input id="consent" type="checkbox" autocomplete="off" aria-describedby="consent-error trial-privacy">
+          <span data-zh="我同意 Jarvis 仅为评估本次新版试用预约及邮件回复使用上述信息。">I agree that Jarvis may use my details only to assess this trial request and reply by email.</span>
+        </label>
+        <p id="consent-error" class="error" hidden></p>
+        <p class="hint" id="trial-privacy">
+          <span data-zh="不会订阅营销邮件。可随时撤回或要求删除。">No marketing emails. You can withdraw or request deletion at any time.</span>
+          <a href="access.html#trial-data" target="_blank" rel="noopener noreferrer" data-zh="预约信息和往来邮件如何保存">How we handle trial requests and email</a>
+        </p>
+      </div>
+      <p class="hint"><span data-zh="请勿填写源码、日志、凭据或客户数据。">Leave out source code, logs, credentials and customer data.</span> <a id="feedback-privacy" href="access.html#feedback-data" data-zh="我们如何保存留言（英文）">How we handle your message</a></p>
 
       <button id="send" type="submit" data-zh="提交">Send</button>
       <div id="failure" role="alert" hidden>
         <p id="failure-text"></p>
         <p><a id="mail" href="mailto:Jarvis@lynxworks.ai" data-zh="改用邮件发送">Send it by email</a> <span data-zh="至 Jarvis@lynxworks.ai，或">to Jarvis@lynxworks.ai, or</span> <button id="copy" type="button" data-zh="复制内容">copy your message</button></p>
       </div>
-      <p class="hint"><span data-zh="请不要填写密码、源码或客户数据。">Leave out passwords, source code and customer data.</span> <a href="access.html#feedback-data" data-zh="我们如何保存留言（英文）">How we handle your message</a></p>
     </form>
 
     <div id="done" tabindex="-1" hidden>
